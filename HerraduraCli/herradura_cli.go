@@ -7682,8 +7682,8 @@ var paramSets = []paramSet{
 	{"hcred", 64, "", false, "demo", "research construction; its Stern-F half below 2^24", "py go c java", ""},
 	{"hcred", 128, "", false, "demo", "research construction; its Stern-F half below 2^24", "py go c java", ""},
 	{"hcred", 256, "demo", true, "demo", "research construction; its Stern-F half ~2^24 by BJMM, ~2^38 by Prange (SECURITY.md)", "py go c java", ""},
-	{"hpks-stern", 2304, "128", false, "demo-only", "~2^137 classical (BJMM), ~2^106 quantum (Grover-over-Prange); SecurityProofs-5.md 11.8.3", "py go c java", ""},
-	{"hpke-stern", 2304, "128", false, "demo-only", "~2^137 classical (BJMM), ~2^106 quantum (Grover-over-Prange); SecurityProofs-5.md 11.8.3", "py go c java", ""},
+	{"hpks-stern", 2304, "128", false, "demo-only", "~2^133 classical (depth-3 BJMM), ~2^106 quantum (Grover-over-Prange); SecurityProofs-5.md 11.8.3", "py go c java", ""},
+	{"hpke-stern", 2304, "128", false, "demo-only", "~2^133 classical (depth-3 BJMM), ~2^106 quantum (Grover-over-Prange); SecurityProofs-5.md 11.8.3", "py go c java", ""},
 	{"hpke-stern-kem", -1, "128", true, "demo-only", "2^128 classical by its parameters (BIKE-128)", "py go c java", ""},
 	{"hpks-zkp-nl", 8, "demo", true, "demo", "demonstration keypair; no security claim", "py go c java", ""},
 }

@@ -10,31 +10,6 @@ New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
 ---
 
-### #429: re-estimate the long Stern form (N = 2304) against sieving-style ISD
-
-Found by #428 (SecurityProofs-10.md §11.83.2).  `--level 128`'s Stern set, N = 2304,
-k = 1152, t = 144, rests on §11.8.9's estimator: BJMM 137.4 bits, 9.4 above the
-128-bit crossing (N = 2144).  That estimator models Prange, Dumer and BJMM only.  It does
-not model sieving-style ISD (Guo–Johansson–Nguyen 2023; Ducas–Esser–Etinski–Kirshanova,
-Eurocrypt 2024, which beats BJMM asymptotically) or depth-3 BJMM.  2026's concrete
-sieving-ISD gains are of the margin's size: ePrint 2026/633 reports 5–12 bits over the
-earlier sieving-ISD and 7–9 bits off HQC's state of the art.
-
-To do:
-- estimate N = 2304 / t = 144 (rate 1/2, t/N = 0.0625) under sieving-ISD and depth-3
-  BJMM.  Write the cost formulas into the gate, not as cited numbers, as §11.8.9 did for
-  BJMM, and hold them to a published point (e.g. a Classic McEliece or HQC figure from
-  the source papers) as a control;
-- if the 128-bit claim fails, pick the next N = 256·m that clears with a stated margin.
-  That changes the long form's key, signature and PEM sizes, so it is a MAJOR,
-  wire-format change with a MIGRATING.md entry.  Otherwise record the margin.
-
-The row stays demo-only either way.  This is about the `--level 128` claim, not a rating.
-
-Status: **OPEN**
-
----
-
 ### #257: the width extrapolation for both trail axes (merges #252 and #254)
 
 **This item is the merger of TODO #252 and TODO #254**, closed in v5.2.4.  Both had been

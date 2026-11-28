@@ -667,8 +667,9 @@ and round `i`'s challenge is `(ch_st mod 2^32) mod 3`.
 
 `genpkey --algo hpks-stern --level 128` (and `hpke-stern`) makes a key at
 N = 2304, k = N/2 = 1152 parity rows, error weight t = N/16 = 144: about
-2^137 classical by BJMM and 2^106 by Grover-over-Prange
-(`SecurityProofsCode/stern_f_parameter_selection.py`). Its vectors are
+2^133 classical by depth-3 BJMM and 2^106 by Grover-over-Prange
+(`SecurityProofsCode/stern_f_parameter_selection.py`,
+`SecurityProofsCode/stern_l_sieving_isd.py`; TODO #429). Its vectors are
 wider than the 256-bit BitArray, so every value is an N-bit string, N/8
 octets big-endian, integer bit `i` at octet `N/8 - 1 - i/8`, bit `i mod 8`.
 The protocol is the short form's (same commitments, challenge rule,

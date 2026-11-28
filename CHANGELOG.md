@@ -4,7 +4,7 @@ All notable changes to the Herradura Cryptographic Suite are documented here.
 
 ## [20.0.0] - 2026-11-27
 
-**One release for nineteen development steps (TODO #410–#428, and #415's redesign of
+**One release for twenty development steps (TODO #410–#429, and #415's redesign of
 HPKS-Ring), eight of them breaking.**  Each breaking change has its own MIGRATING.md
 section: #412 (§54), #413 (§55), #417 (§56), #419 and #420 (§57), #421 (§58), #422
 (§59), #423 (§60) and #415 (§61).  #421 and #422 were interim steps on the ring that
@@ -609,6 +609,27 @@ Messages are unchanged: missing, not a regular file, damaged.  `test_ots_state.s
 shown to fire: a Go or Java build with the deadline set to an hour hangs on that cell
 and times out.  A FIFO with a writer attached is refused at once by both.  Item 2 of #427
 (the Arduino IDE path) stays open.  Not MAJOR.
+
+### #429: the long Stern form against sieving-style ISD and depth-3 BJMM
+
+`SecurityProofsCode/stern_l_sieving_isd.py` (a new findings gate) writes two attacks into
+cost formulas and costs `--level 128`'s instance, N = 2304, k = 1152, t = 144
+(SecurityProofs-10.md §11.84).  The first is sieving-style ISD, after
+Ducas–Esser–Etinski–Kirshanova, Eurocrypt 2024, with GJN and coded-hash near-neighbour
+searches.  The second is depth-3 BJMM.
+- **Calibration:** asymptotically, all five models land within 0.0003 of DEEK24's Table 1.
+  Depth-2 BJMM misses it, which shows the check can fail.  Depth-3 BJMM meets BIKE's
+  three levels within 2 bits.
+- **Sieving trails BJMM at Stern's weight.**  The asymptotic exponent is 0.0572 against
+  depth-2 BJMM's 0.0570.  At N = 2304, sieving costs 2^152.4 concretely, and still
+  2^140.4 after 2026/633's full 12-bit gain.  Control: at R = 0.4 on the GV distance, the
+  same code puts sieving under BJMM.
+- **Depth-3 BJMM binds at 2^133.5:** 5.5 bits over 128, down from 9.4.  The 128-bit
+  crossing moves from N = 2144 to N = 2240.  N = 2304 keeps its claim, so the parameter
+  set is unchanged (no MAJOR).  The ~2^137 headline becomes ~2^133 in SECURITY.md,
+  SPEC.md §11.1, SecurityProofs-4/5/7, the generated CLI parameter-set notes, the
+  tutorial and the benchmark notes.
+- **Residual risk:** Both–May and May–Ozerov are not modelled at this weight.
 
 ### #428: six months of cryptography and cryptanalysis, held to the suite
 

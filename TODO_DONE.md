@@ -28166,3 +28166,28 @@ algorithm (refuted, ePrint 2026/1693).  Not verified: a paywalled Stern linkable
 anonymity attack.
 
 Status: **DONE v20.0.0** — six months of literature reviewed against every SECURITY.md row (SecurityProofs-10.md §11.83); no rating moves; one action filed as TODO #429.
+
+---
+
+### #429: re-estimate the long Stern form (N = 2304) against sieving-style ISD
+
+Found by #428 (SecurityProofs-10.md §11.83.2).  `--level 128`'s Stern set, N = 2304,
+k = 1152, t = 144, rests on §11.8.9's estimator: BJMM 137.4 bits, 9.4 above the
+128-bit crossing (N = 2144).  That estimator models Prange, Dumer and BJMM only.  It does
+not model sieving-style ISD (Guo–Johansson–Nguyen 2023; Ducas–Esser–Etinski–Kirshanova,
+Eurocrypt 2024, which beats BJMM asymptotically) or depth-3 BJMM.  2026's concrete
+sieving-ISD gains are of the margin's size: ePrint 2026/633 reports 5–12 bits over the
+earlier sieving-ISD and 7–9 bits off HQC's state of the art.
+
+To do:
+- estimate N = 2304 / t = 144 (rate 1/2, t/N = 0.0625) under sieving-ISD and depth-3
+  BJMM.  Write the cost formulas into the gate, not as cited numbers, as §11.8.9 did for
+  BJMM, and hold them to a published point (e.g. a Classic McEliece or HQC figure from
+  the source papers) as a control;
+- if the 128-bit claim fails, pick the next N = 256·m that clears with a stated margin.
+  That changes the long form's key, signature and PEM sizes, so it is a MAJOR,
+  wire-format change with a MIGRATING.md entry.  Otherwise record the margin.
+
+The row stays demo-only either way.  This is about the `--level 128` claim, not a rating.
+
+Status: **DONE v20.0.0** — `SecurityProofsCode/stern_l_sieving_isd.py` writes DEEK24's sieving-ISD (GJN and coded-hash near-neighbour searches) and depth-3 BJMM into cost formulas, calibrated to DEEK24 Table 1 within 0.0003 and to BIKE's levels within 2 bits; at t/N = 1/16 sieving trails BJMM (152.4 concrete, 140.4 even less 2026/633's 12 bits), depth-3 BJMM binds at 2^133.5, so N = 2304 keeps 128 bits with 5.5 over the bar (SecurityProofs-10.md §11.84); no parameter change.

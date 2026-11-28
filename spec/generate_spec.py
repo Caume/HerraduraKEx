@@ -468,7 +468,7 @@ SECURITY = {
                               "count and instance hardness are independent axes -- 219 rounds over the "
                               "deployed N=256 is still ~24-38 bits and still demo-only.  The 128-bit "
                               "instance is the long form, N=2304 (genpkey --level 128, TODO #382; "
-                              "SPEC.md 11.1): 256-bit commitments, ~2^137 classical by BJMM.",
+                              "SPEC.md 11.1): 256-bit commitments, ~2^133 classical by depth-3 BJMM (TODO #429).",
                         source=["herradura.h:1383-1392", "herradura/herradura.go:1108-1110",
                                 "TODO.md #236"]),
     "hybrid-rnl-stern": dict(status="demo-only", quantum_resistant="conjectured",
@@ -2039,7 +2039,7 @@ _GF_PH = {32: "2^8", 64: "2^11", 128: "2^23", 256: "2^36"}
 # TODO #382: SecurityProofsCode/stern_f_parameter_selection.py's BJMM / Prange
 # figures (k = N/2, t = N/16); 2304 is the long form's 128-bit set.
 _STERN_SEC = {256: "~2^24 by BJMM, ~2^38 by Prange (SECURITY.md)"}
-_STERN_LONG = (2304, "~2^137 classical (BJMM), ~2^106 quantum (Grover-over-Prange); "
+_STERN_LONG = (2304, "~2^133 classical (depth-3 BJMM), ~2^106 quantum (Grover-over-Prange); "
                      "SecurityProofs-5.md 11.8.3")
 
 PARAM_LEVEL_NOTES = {a: "the GF(2^n)* family is demo-only at every width "

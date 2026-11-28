@@ -2567,7 +2567,7 @@ def hpke_stern_f_encap_with_e(seed: 'BitArray', n: int = None):
 #
 # The 128-bit parameter set is N = 2304, k = N/2 = 1152, t = N/16 = 144
 # (SecurityProofsCode/stern_f_parameter_selection.py: 2^137 by BJMM, 2^106 by
-# Grover-over-Prange).  Its vectors are wider than BitArray's 256-bit capacity,
+# Grover-over-Prange; stern_l_sieving_isd.py: 2^133.5 by depth-3 BJMM, TODO #429).  Its vectors are wider than BitArray's 256-bit capacity,
 # so this path carries them as integers (N/8 big-endian bytes on the wire) and
 # keeps BitArray for the 256-bit values only.  The protocol is the short form's
 # (commit, Fiat-Shamir challenge, respond; same ds tags, same weight check);
