@@ -4,7 +4,7 @@ All notable changes to the Herradura Cryptographic Suite are documented here.
 
 ## [20.0.0] - 2026-11-27
 
-**One release for eighteen development steps (TODO #410–#427, and #415's redesign of
+**One release for nineteen development steps (TODO #410–#428, and #415's redesign of
 HPKS-Ring), eight of them breaking.**  Each breaking change has its own MIGRATING.md
 section: #412 (§54), #413 (§55), #417 (§56), #419 and #420 (§57), #421 (§58), #422
 (§59), #423 (§60) and #415 (§61).  #421 and #422 were interim steps on the ring that
@@ -609,6 +609,28 @@ Messages are unchanged: missing, not a regular file, damaged.  `test_ots_state.s
 shown to fire: a Go or Java build with the deadline set to an hour hangs on that cell
 and times out.  A FIFO with a writer attached is refused at once by both.  Item 2 of #427
 (the Arduino IDE path) stays open.  Not MAJOR.
+
+### #428: six months of cryptography and cryptanalysis, held to the suite
+
+A literature review of June–November 2026, in SecurityProofs-10.md §11.83.  It maps about
+35 papers, preprints and informal reports to the SECURITY.md rows they could affect, and
+checks each against our code and parameters.  **No rating moves.**
+- **Needs action, filed as TODO #429:** the long Stern form's 128-bit claim (N = 2304) has
+  9.4 bits over the BJMM crossing.  Its estimator does not model sieving-style ISD, whose
+  2026 concrete gains (ePrint 2026/633) are of that size.
+- **Documented:**
+  - **HKEX-RNL** against the CRYPTO 2026 ring-isometry hybrid attacks.  Those gain up
+    to 14 bits on sparse secrets and about 1 on ML-KEM.  Ours are dense CBD(1), and
+    primal uSVP at beta = 704 gives the 206 / 187 recorded, re-checked.
+  - **XMSS/WOTS:** a Kelsey–Kohno herding variant (ePrint 2026/2635) applies to any
+    256-bit Merkle–Damgård digest.  HFSCX-256(msg) is one, and the cost stays above 128.
+  - **AI-assisted cryptanalysis** is getting cheaper for new designs.
+- **Not credited:**
+  - a single-author claim of a polynomial-time quantum attack on Module-LWE over
+    power-of-two rings (arXiv 2605.17412: internally inconsistent, no experiments);
+  - Simon's DCP algorithm (refuted with Lean 4 code, ePrint 2026/1693).
+- **Not applicable:** the seed-derived Stern attack (DCC 2024).  Every round of ours
+  draws r and pi fresh from the RNG.
 
 ### #427, item 2: the demos build as Arduino IDE sketches
 

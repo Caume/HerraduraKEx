@@ -28123,3 +28123,46 @@ Neither is a security gap; both are recorded so they are not lost.
 Not MAJOR: no wire format or CLI surface.
 
 Status: **DONE v20.0.0** — Go and Java open the one-time-signature state first under a 3 s deadline, so a swapped-in FIFO is refused, not a hang; every Arduino demo sketch compiles under arduino-cli over the Herradura32 library, gated in CI.
+
+---
+
+### #428: do the last six months of cryptography and cryptanalysis touch this suite?
+
+A literature review, June–November 2026, held to what the suite actually ships.  Every
+result is mapped to the assumption it could move (SECURITY.md's rows and the
+SecurityProofs sections behind them), then verified against our parameters and code
+where that is possible, not only cited.
+
+- **Sources, in order of weight:** peer-reviewed papers (CRYPTO, Eurocrypt, Asiacrypt,
+  CHES, FSE/ToSC, TCHES, PKC, CCS, USENIX); IACR ePrint and arXiv preprints, with their
+  code and proofs; NIST PQC and IETF CFRG material; then informal work (blogs, mailing
+  lists, talks, repositories).  Informal claims are assessed on their merit, not
+  dismissed: a claim that would matter is reproduced or bounded before it is recorded.
+- **Areas:**
+  - lattice attacks and estimators (HKEX-RNL, ZKP-RNL);
+  - code-based attacks: ISD, QC-MDPC/BIKE decoding failures and weak keys, Stern
+    (HPKE-Stern-KEM, HPKS-Stern-F, HPKS-Ring);
+  - hash-based signatures (HPKS-WOTS, HPKS-XMSS);
+  - ARX / modular-addition-with-constant and chi cryptanalysis, and automated trail
+    search (NL-FSCX v1/v2/v3, HSKE-NL-A1/A2/A3, twk, HFSCX-256 under MMO);
+  - Fiat-Shamir and MPC-in-the-head (ZKBoo/KKW, HCRED, HPKS-ZKP-NL);
+  - discrete log in GF(2^n) and quantum resource estimates (the classical quartet,
+    OPRF, aPAKE);
+  - side channels against the constant-time claims (SECURITY.md's implementation table).
+- **Output:** a dated findings table (source, kind, merit, affected row, verdict:
+  no impact / documented / needs action), with a SecurityProofs section for any result
+  that moves a number.  Any "needs action" becomes its own TODO, not a silent edit to a
+  rating.
+
+**Done (v20.0.0): SecurityProofs-10.md §11.83.**  About 35 sources, June–November 2026,
+mapped to rows and checked against code and parameters.  One needs action (TODO #429:
+N = 2304's ISD margin against sieving-style ISD).  Documented, with no rating change:
+- HKEX-RNL against 2026's ring-isometry hybrids (dense CBD(1) secrets; at most about 14
+  bits of 78);
+- the Kelsey–Kohno exposure of XMSS/WOTS's plain HFSCX-256 digest (still above 128);
+- AI-assisted cryptanalysis.
+Not credited: the Luo Module-LWE claim (inconsistent, unreviewed) and Simon's DCP
+algorithm (refuted, ePrint 2026/1693).  Not verified: a paywalled Stern linkable-ring
+anonymity attack.
+
+Status: **DONE v20.0.0** — six months of literature reviewed against every SECURITY.md row (SecurityProofs-10.md §11.83); no rating moves; one action filed as TODO #429.
