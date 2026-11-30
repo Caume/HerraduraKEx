@@ -902,7 +902,23 @@ $CLI dec --algo hske-nla1 --ad "header-v1" \
 All four CLIs accept the same `--aead` and `--ad` flags. AEAD PEMs are
 cross-language compatible — see `CliTest/test_aead.sh` for a 16-way interop test.
 
-`hske-nla1 --aead` operates on a single 32-byte block. For **arbitrary-length**
+`hske-nla3` takes the same two flags (TODO #430). Its authenticated mode,
+HSKE-NL-A3-AEAD, is encrypt-then-MAC over a counter keystream from the NL-FSCX
+v3 permutation, with an HMAC-HFSCX-256 tag (SPEC.md §9.2). Use it when you want
+the cipher SECURITY.md recommends together with a tag:
+
+```bash
+$CLI enc --algo hske-nla3 --aead --ad "header-v1" \
+         --key alice_sk.pem --in msg.bin --out ct_a3.pem
+$CLI dec --algo hske-nla3 --ad "header-v1" \
+         --key alice_sk.pem --in ct_a3.pem --out recovered.bin
+```
+
+Both `--aead` modes write the same ciphertext layout. An `hske-nla1` artifact
+fails `dec --algo hske-nla3`'s tag check, and the reverse, so pass the `--algo`
+the ciphertext was made with.
+
+Both `--aead` modes operate on a single 32-byte block. For **arbitrary-length**
 single-pass authenticated encryption, use the `hske-duplex` algorithm (a
 MonkeyDuplex sponge AEAD over `nl_fscx_revolve_v2`):
 
@@ -1926,7 +1942,7 @@ for a 14-way cross-language interop test.
 | HPKS | 110 B | DLP in GF(2^256) — quantum-broken | Fastest |
 | ML-DSA-44 (reference) | 2,420 B | Module-LWE | NIST standard |
 | ZKP-RNL (n=256) | **12,292 B** | Ring-LWR (heuristic) | Smallest post-quantum option here |
-| HPKS-Stern-F (rounds=219) | 35,118 B | SD(N,t) + NL-FSCX v1 PRF | **Demo params** (N=256, ~24–38 bits); `--level 128` is N=2304 (~2^137, 147,249 B at 219 rounds) |
+| HPKS-Stern-F (rounds=219) | 35,118 B | SD(N,t) + NL-FSCX v1 PRF | **Demo params** (N=256, ~24–38 bits); `--level 128` is N=2304 (~2^133, 147,249 B at 219 rounds) |
 | ZKP-NL (n=8, R=219) | 40,085 B | NL-FSCX OWF | CLI default (the only CLI width); toy parameters |
 | ZKP-NL (n=256, R=219) | 920 KB | NL-FSCX OWF | Library only; awaits ZKB++ (~180 KB est.) |
 

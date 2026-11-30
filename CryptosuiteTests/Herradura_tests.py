@@ -2437,6 +2437,60 @@ def aead_decrypt(key, nonce, ad, ct, tag):
     return _aead_xor_ks(seed, base, ct)
 
 
+# TODO #430: HSKE-NL-A3-AEAD.  Same names and signatures as the suite's, so
+# check_suite_parity.py's census holds this copy to the shipped encrypt and
+# cross-verifies the decrypt both ways against the SHIPPED one.
+#   K_enc = HFSCX-256-DS(0x33, 0x01 || K);  K_mac = HFSCX-256-DS(0x33, 0x02 || K)
+#   ks_i  = nl_fscx_revolve_v3(nonce ^ i, K_enc, R3);  ct = pt ^ ks
+#   tag   = HMAC-HFSCX-256(K_mac, DS || nonce || len(ad) || ad || len(ct) || ct)
+_A3_AEAD_DS = b'HSKE-NL-A3-AEAD-v1'
+
+
+def _a3_hmac(key, data):
+    ik = bytes(k ^ 0x36 for k in key); ok = bytes(k ^ 0x5C for k in key)
+    return hfscx_256(ok + hfscx_256(ik + data))
+
+
+def _a3_subkeys(key):
+    kb = key.uint.to_bytes(_AEAD_BLEN, 'big')
+    k_enc = hfscx_256(b'\x33\x01' + kb)
+    return BitArray(_AEAD_N, int.from_bytes(k_enc, 'big')), hfscx_256(b'\x33\x02' + kb)
+
+
+def _a3_xor_ks(k_enc, nonce, data):
+    blen = _AEAD_BLEN
+    out = bytearray()
+    for i in range((len(data) + blen - 1) // blen):
+        ks   = nl_fscx_revolve_v3(BitArray(_AEAD_N, nonce.uint ^ i), k_enc, _R3_VALUE)
+        out += bytes(d ^ k for d, k in zip(data[i*blen:(i+1)*blen],
+                                           ks.uint.to_bytes(blen, 'big')))
+    return bytes(out)
+
+
+def _a3_tag(k_mac, nonce, ad, ct):
+    return _a3_hmac(k_mac, _A3_AEAD_DS + nonce.uint.to_bytes(_AEAD_BLEN, 'big')
+                    + len(ad).to_bytes(8, 'big') + ad
+                    + len(ct).to_bytes(8, 'big') + ct)
+
+
+def hske_nla3_aead_encrypt(key, pt, ad=b'', nonce=None):
+    # The nonce is REQUIRED here (the suite's draws one when it is omitted):
+    # this copy is pinned by [28]'s vector and by check_suite_parity.py, and a
+    # draw would sit in [27]'s span of the numbered-test census.
+    if nonce is None:
+        raise ValueError("harness hske_nla3_aead_encrypt needs an explicit nonce")
+    k_enc, k_mac = _a3_subkeys(key)
+    ct = _a3_xor_ks(k_enc, nonce, pt)
+    return nonce, ct, _a3_tag(k_mac, nonce, ad, ct)
+
+
+def hske_nla3_aead_decrypt(key, nonce, ct, tag, ad=b''):
+    k_enc, k_mac = _a3_subkeys(key)
+    if _a3_tag(k_mac, nonce, ad, ct) != bytes(tag):
+        return None
+    return _a3_xor_ks(k_enc, nonce, ct)
+
+
 def test_hske_nl_aead():
     print("[28] HSKE-NL-AEAD (TODO #95) — round-trip, tamper rejection, cross-language KAT  [NEW]")
     n = _AEAD_N
@@ -2450,10 +2504,18 @@ def test_hske_nl_aead():
                               '37a2d2f3820ac4b6ee086d6b657734a37af5228e93'
               and kat_tag.hex() == '77f81d25cb1a4832a07a699839531025'
                                    '654fa30343aa85b7d17738efd2361839')
+    # TODO #430: HSKE-NL-A3-AEAD under the same key and nonce, ad "hdr".
+    _, kat3_ct, kat3_tag = hske_nla3_aead_encrypt(
+        kat_key, b'HSKE-NL-A3-AEAD cross-language vector, 44 B!', b'hdr', nonce=kat_nonce)
+    kat3_ok = (kat3_ct.hex() == 'd5853f791872b5fa4c01316041739c288a0c024f9059d099'
+                                '649da2342ab57020559f8248c7bd69a401d342dc'
+               and kat3_tag.hex() == 'd2b8b4dede6984b3003481a348143d2c'
+                                     '1587e642cc25f79248dee1175af33af6')
 
     # Round-trip + tamper rejection over random inputs of irregular lengths
     trials = min(_iters(50), 50)
     rt_ok = tamper_ok = 0
+    rt3_ok = tamper3_ok = cross_ok = 0
     for t in range(trials):
         key   = BitArray.random(n); nonce = BitArray.random(n)
         pt    = os.urandom(1 + (t * 7) % 97)
@@ -2471,9 +2533,33 @@ def test_hske_nl_aead():
                 and aead_decrypt(key, bad_n, ad, ct, tag) is None
                 and aead_decrypt(bad_key, nonce, ad, ct, tag) is None):
             tamper_ok += 1
+
+        # TODO #430: the same five axes against HSKE-NL-A3-AEAD, on the same
+        # (key, nonce, ad, pt); the round-trip is the accept-control.  Then each
+        # scheme's artifact handed to the OTHER's decrypt: both are format tag 2
+        # on the wire, so only the tag keeps them apart.
+        _, ct3, tag3 = hske_nla3_aead_encrypt(key, pt, ad, nonce=nonce)
+        if hske_nla3_aead_decrypt(key, nonce, ct3, tag3, ad) == pt:
+            rt3_ok += 1
+        bad_ct3  = bytes([ct3[0] ^ 1]) + ct3[1:]
+        bad_tag3 = bytes([tag3[0] ^ 1]) + tag3[1:]
+        if (hske_nla3_aead_decrypt(key, nonce, bad_ct3, tag3, ad) is None
+                and hske_nla3_aead_decrypt(key, nonce, ct3, bad_tag3, ad) is None
+                and hske_nla3_aead_decrypt(key, nonce, ct3, tag3, ad + b'x') is None
+                and hske_nla3_aead_decrypt(key, bad_n, ct3, tag3, ad) is None
+                and hske_nla3_aead_decrypt(bad_key, nonce, ct3, tag3, ad) is None):
+            tamper3_ok += 1
+        if (hske_nla3_aead_decrypt(key, nonce, ct, tag, ad) is None
+                and aead_decrypt(key, nonce, ad, ct3, tag3) is None):
+            cross_ok += 1
     status = "PASS" if kat_ok and rt_ok == trials and tamper_ok == trials else "FAIL"
     print(f"    kat={'PASS' if kat_ok else 'FAIL'}  roundtrip={rt_ok}/{trials}  "
           f"tamper_reject={tamper_ok}/{trials}  [{status}]")
+    status3 = ("PASS" if kat3_ok and rt3_ok == trials and tamper3_ok == trials
+               and cross_ok == trials else "FAIL")
+    print(f"    HSKE-NL-A3-AEAD (TODO #430): kat={'PASS' if kat3_ok else 'FAIL'}  "
+          f"roundtrip={rt3_ok}/{trials}  tamper_reject={tamper3_ok}/{trials}  "
+          f"a1_a3_cross_reject={cross_ok}/{trials}  [{status3}]")
     print()
 
 
@@ -4672,7 +4758,7 @@ if __name__ == '__main__':
         "test_zkp_nl_correctness": 67, "test_fpe_correctness": 6,
         "test_twk_correctness": 6, "test_accumulator_correctness": 6,
         "test_masked_hske": 1, "test_ratchet_forward_secrecy": 1,
-        "test_hske_nl_aead": 7, "test_hdrbg": 3, "test_wots_xmss": 45, "test_hpkst": 2,
+        "test_hske_nl_aead": 29, "test_hdrbg": 3, "test_wots_xmss": 45, "test_hpkst": 2,
         "bench_fscx": 8, "bench_hkex_gf_pow": 9, "bench_hkex_handshake": 9,
         "bench_hske_roundtrip": 8, "bench_hpke_roundtrip": 9,
         "bench_nl_fscx_revolve": 17, "bench_hske_nl_a1_roundtrip": 8,

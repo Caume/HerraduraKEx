@@ -107,6 +107,7 @@ drbg_, haccum_, ratchet_, fpe_, twk_, qcmdpc_. Key public entry points:
   int  hpke_encrypt(const BitArray *pt, const BitArray *pub, BitArray *R, BitArray *ct, FILE *urnd);
   int  hpke_decrypt(const BitArray *ct, const BitArray *R, const BitArray *priv, BitArray *pt);
   void hske_nl_aead_encrypt(...); int hske_nl_aead_decrypt(...);
+  void hske_nla3_aead_encrypt(...); int hske_nla3_aead_decrypt(...);   /* #430 */
   void hske_nl_v2_duplex_encrypt(...); int hske_nl_v2_duplex_decrypt(...);
   void hske_nl_v3_duplex_encrypt(...); int hske_nl_v3_duplex_decrypt(...);   /* #255 */
   void nl_fscx_revolve_v3_ba(...);     void nl_fscx_revolve_v3_inv_ba(...);
@@ -243,13 +244,15 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
   enc/dec --algo {hske,hske-nla1,hske-nla2,hske-nla3,hske-duplex,hske-duplex3,
                   hpke,hpke-nl,hpke-nl3,hpke-stern-kem}
            --key|--pubkey FILE --in FILE --out FILE [--aead] [--ad STR]
-    --aead/--ad apply to hske-nla1 (and both duplex variants are inherently AEAD).
+    --aead/--ad apply to hske-nla1 and hske-nla3 (TODO #430; both duplex variants
+    are inherently AEAD).  Both --aead modes write ciphertext format tag 2; an A1
+    artifact fails A3's tag check and the reverse (distinct DS and subkeys).
     Every other algo encrypts ONE block (32 bytes; hske-nla1 without --aead, the
     key's width) and refuses longer input with "enc: --algo <a> encrypts one
     <k>-byte block; --in is <l> bytes (...)"; shorter input comes back zero-padded.
-    --ad is refused at enc and dec on any algo but hske-duplex, hske-duplex3 and
-    hske-nla1, --aead on any but hske-nla1, and dec hske-nla1 --ad on a non-AEAD
-    ciphertext; --ad '' counts as given (TODO #378; they used to be dropped).
+    --ad is refused at enc and dec on any algo but hske-duplex, hske-duplex3,
+    hske-nla1 and hske-nla3, --aead on any but hske-nla1 and hske-nla3, and dec
+    hske-nla1/hske-nla3 --ad on a non-AEAD ciphertext; --ad '' counts as given (TODO #378; they used to be dropped).
     hske-nla1 was 256-BIT ONLY from v9.0.0 (TODO #313) to v9.4.0: below 256 the
     four ports produced four different keystreams and, A1 having no
     authentication tag, dec wrote garbage and exited 0.  Since v9.5.0 (TODO #314
@@ -263,7 +266,7 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
     refuses the other's artifact at the parser.  All four CLIs ship both duplex
     versions.
     NO INTEGRITY (TODO #414, v20.0.0): only hske-duplex, hske-duplex3, hske-nla1
-    --aead and encfile carry a tag.  Every other algo decrypts a modified
+    --aead, hske-nla3 --aead (TODO #430) and encfile carry a tag.  Every other algo decrypts a modified
     ciphertext or a wrong key to wrong bytes with exit 0, and enc and dec print
     "<sub>: warning: --algo <a> has no integrity check: ..." to stderr (the text
     is the spec's enc_integrity table).  hske, hske-nla1, hpke and hpke-stern-kem

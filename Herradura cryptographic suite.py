@@ -2567,7 +2567,7 @@ def hpke_stern_f_encap_with_e(seed: 'BitArray', n: int = None):
 #
 # The 128-bit parameter set is N = 2304, k = N/2 = 1152, t = N/16 = 144
 # (SecurityProofsCode/stern_f_parameter_selection.py: 2^137 by BJMM, 2^106 by
-# Grover-over-Prange).  Its vectors are wider than BitArray's 256-bit capacity,
+# Grover-over-Prange; stern_l_sieving_isd.py: 2^133.5 by depth-3 BJMM, TODO #429).  Its vectors are wider than BitArray's 256-bit capacity,
 # so this path carries them as integers (N/8 big-endian bytes on the wire) and
 # keeps BitArray for the 256-bit values only.  The protocol is the short form's
 # (commit, Fiat-Shamir challenge, respond; same ds tags, same weight check);
@@ -5334,6 +5334,83 @@ def hske_nl_aead_decrypt(key: BitArray, nonce: BitArray, ct: bytes, tag: bytes,
     if not hmac.compare_digest(bytes(tag), expected):
         return None
     return _hske_nl_aead_xor_keystream(seed, base, ct)
+
+
+# ---------------------------------------------------------------------------
+# 430 — HSKE-NL-A3-AEAD: integrity for HSKE-NL-A3 (TODO #430)
+#
+# Encrypt-then-MAC over a counter keystream from the NL-FSCX v3 permutation
+# (HSKE-NL-A3's block function), 256-bit keys only:
+#   K_enc = HFSCX-256-DS(0x33, 0x01 || K)
+#   K_mac = HFSCX-256-DS(0x33, 0x02 || K)
+#   ks_i  = nl_fscx_revolve_v3(nonce XOR i, K_enc, R3_VALUE)
+#   ct    = pt XOR ks                              (keystream truncated to len(pt))
+#   tag   = HMAC-HFSCX-256(K_mac,
+#               DS || nonce || len(ad)_be8 || ad || len(ct)_be8 || ct)
+# DS = "HSKE-NL-A3-AEAD-v1" differs from HSKE-NL-AEAD's, and the two subkeys
+# are hash outputs rather than K, so an A1 --aead tag never verifies here.
+# Confidentiality needs v3 only as a PRF in the forward direction, under the
+# same conjecture HSKE-NL-A3 is rated on (TODO #345).  Never reuse a
+# (key, nonce) pair: as in A1, a repeat is a two-time pad.
+# ---------------------------------------------------------------------------
+
+_A3_AEAD_DS = b'HSKE-NL-A3-AEAD-v1'
+_A3_AEAD_SUBKEY_DS = 0x33   # HFSCX-256-DS byte of the two A3-AEAD subkeys
+
+
+def _hske_nla3_aead_subkeys(key: BitArray) -> tuple:
+    """(K_enc as a BitArray, K_mac as 32 bytes) for one 256-bit key."""
+    if key.nbits != KEYBITS:
+        raise ValueError("HSKE-NL-A3-AEAD needs a %d-bit key, got %d"
+                         % (KEYBITS, key.nbits))
+    kb    = key.uint.to_bytes(KEYBITS // 8, 'big')
+    k_enc = hfscx_256_ds(_A3_AEAD_SUBKEY_DS, b'\x01' + kb)
+    k_mac = hfscx_256_ds(_A3_AEAD_SUBKEY_DS, b'\x02' + kb)
+    return BitArray(KEYBITS, int.from_bytes(k_enc, 'big')), k_mac
+
+
+def _hske_nla3_aead_xor_keystream(k_enc: BitArray, nonce: BitArray,
+                                  data: bytes) -> bytes:
+    """XOR data with the v3 counter keystream (truncated to len(data))."""
+    blen = KEYBITS // 8
+    out  = bytearray()
+    for i in range((len(data) + blen - 1) // blen):
+        chunk = data[i * blen:(i + 1) * blen]
+        ks    = nl_fscx_revolve_v3(BitArray(KEYBITS, nonce.uint ^ i), k_enc, R3_VALUE)
+        out  += bytes(d ^ k for d, k in zip(chunk, ks.uint.to_bytes(blen, 'big')))
+    return bytes(out)
+
+
+def _hske_nla3_aead_tag(k_mac: bytes, nonce: BitArray, ad: bytes, ct: bytes) -> bytes:
+    """HMAC-HFSCX-256 tag over DS || nonce || len(ad) || ad || len(ct) || ct."""
+    data = (_A3_AEAD_DS + nonce.uint.to_bytes(KEYBITS // 8, 'big')
+            + len(ad).to_bytes(8, 'big') + ad
+            + len(ct).to_bytes(8, 'big') + ct)
+    return hmac_hfscx_256(k_mac, data)
+
+
+def hske_nla3_aead_encrypt(key: BitArray, pt: bytes, ad: bytes = b'',
+                           nonce: 'BitArray | None' = None) -> tuple:
+    """HSKE-NL-A3-AEAD encrypt (TODO #430).  Returns (nonce, ct, tag): nonce is
+    a fresh random 256-bit BitArray unless supplied (never reuse a (key, nonce)
+    pair), ct is len(pt) bytes, tag is 32 bytes."""
+    if nonce is None:
+        nonce = BitArray.random(KEYBITS)
+    k_enc, k_mac = _hske_nla3_aead_subkeys(key)
+    ct  = _hske_nla3_aead_xor_keystream(k_enc, nonce, pt)
+    tag = _hske_nla3_aead_tag(k_mac, nonce, ad, ct)
+    return nonce, ct, tag
+
+
+def hske_nla3_aead_decrypt(key: BitArray, nonce: BitArray, ct: bytes, tag: bytes,
+                           ad: bytes = b'') -> 'bytes | None':
+    """Verify-then-decrypt.  Returns the plaintext, or None if the tag does not
+    authenticate (ct, ad) under (key, nonce).  Tag comparison is constant-time."""
+    k_enc, k_mac = _hske_nla3_aead_subkeys(key)
+    expected = _hske_nla3_aead_tag(k_mac, nonce, ad, ct)
+    if not hmac.compare_digest(bytes(tag), expected):
+        return None
+    return _hske_nla3_aead_xor_keystream(k_enc, nonce, ct)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -18,7 +18,7 @@
 #            derivation patched, and exits 3 if the patch is never reached.
 # Covered: hpks, hpks-nl, rnl-sigma, hpks-stern (N = 256 and 2304), hpks-ring
 # (both widths), hpks-wots, hpks-xmss, HCRED proofs and credentials,
-# hske-nla1 --aead, hske-duplex, hske-duplex3, encfile / decfile, and pkey
+# hske-nla1 --aead, hske-nla3 --aead (TODO #430), hske-duplex, hske-duplex3, encfile / decfile, and pkey
 # --decrypt; nl-zkboo / nl-zkbpp are test_raw_body_diff.sh's wrongA cells.
 # The modes with NO tag cannot refuse a wrong key, so their cells (TODO #414)
 # assert the opposite and say so: exit 0 with garbage, the stderr warning the
@@ -232,7 +232,7 @@ b[len(b) // 2] ^= 1
 open(sys.argv[2], 'w').write(t[0] + '\n' + base64.encodebytes(bytes(b)).decode() + t[0].replace('BEGIN', 'END') + '\n')
 PYEOF
 }
-for a in "hske-nla1 --aead:p32" "hske-duplex:p3k" "hske-duplex3:p3k"; do
+for a in "hske-nla1 --aead:p32" "hske-nla3 --aead:p32" "hske-duplex:p3k" "hske-duplex3:p3k"; do
     alg=${a%%:*}; p=${a##*:}; t=${alg%% *}
     $G enc --algo $alg --key "$TMP/k1.pem" --in "$TMP/$p" --out "$TMP/ct_$t" >/dev/null 2>&1
     need "$TMP/ct_$t" "enc $alg" || continue
@@ -242,7 +242,7 @@ for a in "hske-nla1 --aead:p32" "hske-duplex:p3k" "hske-duplex3:p3k"; do
     PLAIN="$TMP/$p" cell "$t with one bit flipped" BAD dec --algo $t --key "$TMP/k1.pem" --in "$TMP/ct_${t}_x" --out "$TMP/o"
 done
 # The warning is printed only where there is no tag (TODO #414): its control.
-for a in "hske-nla1 --aead" hske-duplex hske-duplex3; do
+for a in "hske-nla1 --aead" "hske-nla3 --aead" hske-duplex hske-duplex3; do
     t=${a%% *}; r=""; ok=1
     for l in "${LANGS[@]}"; do
         eval "${CLI[$l]} enc --algo $a --key '$TMP/k1.pem' --in '$TMP/p32' --out '$TMP/q'" 2>"$TMP/e1" >/dev/null; rc1=$?

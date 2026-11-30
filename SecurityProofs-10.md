@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.82** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17
+> - **Part 10 — §11.43–§11.84** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD
 
 ---
 
@@ -2030,3 +2030,175 @@ With a sample of 96 and no key below, the share of the class below the ceiling a
 **Still open:** the floor at n = 256. A carry-receiving cycle needs rows that wider widths have more of, so a floor at n = 17 is not a floor at n = 256. This pass covers one width, and a sample rather than the class. TODO #257's item (3) stays open, now as a lower bound on the carry-receiving cycles at widths past 17.
 
 **Unchanged:** every v3 rating. HSKE-NL-A3's status already reads "linear axis only", and SECURITY.md already quotes 1.77× as a ceiling.
+
+## 11.83 The literature, June–November 2026 — TODO #428 (v20.0.0)
+
+A review of six months of public cryptography and cryptanalysis, held to what the suite ships. Each result is mapped to the SECURITY.md row whose assumption it could move, then checked against our parameters and code where that is possible. Peer-reviewed papers and ePrint/arXiv preprints come first. Informal work is assessed on its merit, not dismissed. Searches ran on 2026-11-28. Most ePrint PDFs refused automated download (HTTP 403), so for those papers the abstract is the source, and a verdict here rests on the abstract plus our own code and numbers.
+
+**Verdicts.** *No impact*: the result does not reach a shipped assumption. *Documented*: it touches one, with no change to a rating or number. *Needs action*: it can move a number, so it becomes its own TODO.
+
+### 11.83.1 Lattices (HKEX-RNL, ZKP-RNL)
+
+| source | kind | claim | our check | verdict |
+|---|---|---|---|---|
+| Luo, arXiv 2605.17412 (v1 2026-05-17, v2 05-25) | single-author preprint | polynomial-time quantum attack on Module-LWE over power-of-two cyclotomics, via a tower PIP and short-generator recovery | Our ring is Z_q[x]/(x^1024 + 1), so it would be in scope. Merit is low. The module-to-ideal step is exactly the gap Module-LWE's hardness rests on, and the text leaves it to a heuristic bound and GRH. It is internally inconsistent: success 0.99 in the abstract against 0.90 in Theorem 4.1, γ ≈ 21 against ≈ 103, and two different classical costs. It reports no experiment, and three prerequisite parts are cited but not included. | no impact; watch |
+| Simon, ePrint 2026/1591; Gupte, Ragavan, Zhandry, ePrint 2026/1693 | preprint and refutation | a polynomial-time quantum algorithm for the dihedral coset problem | 2026/1693 proves the algorithm uses only the top third of the Fourier labels and so cannot recover the secret, with Lean 4 code. 2026/1591 has been revised seven times (last 2026-11-03) with a note answering it, and is not withdrawn. | no impact |
+| ePrint 2026/366 + 2026/279 (merged, CRYPTO 2026) | peer-reviewed | hybrid attacks that use the coefficient isometries of power-of-two cyclotomics: up to 13–14.2 bits for SPARSE secrets, about 1 bit for ML-KEM | HKEX-RNL's secret is CBD(1), {−1, 0, 1} with about N/2 nonzero, so it is dense, not FHE-sparse. Its binding attack is primal uSVP at β = 704: 0.292 · 704 = 205.6 and 0.265 · 704 = 186.6, matching SECURITY.md's 206 / 187. Even the sparse-secret 14 bits would leave 191 / 172 against 128. | documented: our estimator has no hybrid-MITM model (§11.83.7) |
+| ePrint 2026/1060 | preprint | hybrid dual with May's MITM, up to 18 bits on sparse-ternary FHE | sparse-secret regime, as above | documented |
+| ePrint 2026/2117, 2026/2388; 2025/2189 (CRYPTO 2026) | preprints / peer-reviewed | provable dual attack (still short of the heuristic one); provable sieving; quantum 3-tuple sieve at time exponent 0.2846 | Our quantum Core-SVP uses 0.265, below 0.2846, so the 3-sieve does not lower it. | no impact |
+| ePrint 2026/2078 (Radical Ring-LWR) | preprint | existing failure-probability estimators for power-of-two cyclotomics are insufficient | HKEX-RNL's reconciliation failure is measured (0 in 6000 trials), not bounded analytically. It is a correctness figure for an unauthenticated one-shot exchange, not a key-reuse oracle. | documented |
+
+### 11.83.2 Codes (HPKS-Stern-F, HPKS-Ring, HPKE-Stern-KEM)
+
+| source | kind | claim | our check | verdict |
+|---|---|---|---|---|
+| ePrint 2026/633 (progressive sieving-ISD); 2026/1498 (MAGE); 2026/1411 (quantum ISD circuits) | preprints | concrete ISD gains: 5–12 bits over the earlier sieving-ISD and 7–9 bits on HQC; about 3 bits on HQC from amortized elimination; 22% fewer qubits | §11.8.9's table puts the long form, N = 2304, t = 144, at BJMM 137.4, **9.4 bits** above 128. Its estimator models Prange, Dumer and BJMM, but not sieving-style ISD (Ducas, Esser, Etinski, Kirshanova 2024, which 2026/633 builds on) or depth-3 BJMM. A gain of the reported size would put the 128-bit set at or below its bar. | **needs action: TODO #429** (done: §11.84 — sieving stays above depth-3 BJMM, which binds at 2^133.5) |
+| ePrint 2026/2935 (TRIKE) | preprint | near-codeword decoding failures give key recovery for TRIKE's QC-MDPC structure, and weak-key filtering does not stop them | TRIKE's matrix structure differs from BIKE's. Our KEM runs BIKE-128's parameters and decoder, and near-codewords at those parameters are already measured (§11.8.10, TODO #250). The row is demo-only. | no impact |
+| Sādhanā 51 (2026), "Cryptanalysis of post-quantum linkable ring signature schemes" | journal | an anonymity attack on a linkable ring signature built on an N-member extension of Stern | Paywalled, so the mechanism was not read. HPKS-Ring is a different construction (#415): one proof over diag([H_i \| s_i]), a per-round block shuffle τ, per-block π_i, and salted c1 / c2. | not verified; documented |
+| Chailloux, Etinski, DCC 92 (2024) | peer-reviewed (older; surfaced by the search) | Stern signatures that derive r and π pseudo-randomly from seeds, with deterministic commitments, fall in 2^(λ/2) | Every round draws r and π fresh from the RNG: `herradura.h` `hpks_stern_f_sign` (short form) and the long form's per-round `fread`, which is also salted. | not applicable |
+
+### 11.83.3 Hash-based signatures (HPKS-WOTS, HPKS-XMSS)
+
+| source | kind | claim | our check | verdict |
+|---|---|---|---|---|
+| Strenzke, ePrint 2026/2635 | preprint | a Kelsey–Kohno herding variant gives multi-target second preimages on LMS/XMSS message digests: about 2^156–2^166 compression calls for SHA-256 at 2^64 signatures, against a nominal 2^256. The key/index prefix does not stop it; SHAKE256 sets are unaffected. | Our digest is HFSCX-256(msg), a Merkle–Damgård hash with a 256-bit chaining value and length strengthening, with no key, index or randomizer prefix (`hpks_wots_sign`). Structurally it has the same exposure, and its multi-target cost is generic, 2^(256 − T) over 2^T signed digests. Both stay above the 128-bit bar. A chosen-message collision at 2^128 already binds, as for any hash-then-sign. | documented |
+| NIST SP 800-208 revision (CSRC project page) | standards | in progress; would allow key export | Our XMSS state rules (#419, #420) are stricter than export | no impact |
+
+### 11.83.4 Symmetric (NL-FSCX v1/v2/v3, HSKE-NL-A1/A2/A3, twk, HFSCX-256)
+
+| source | kind | claim | our check | verdict |
+|---|---|---|---|---|
+| ePrint 2026/775 | preprint | DDT/LAT construction for modular addition; carry probability tends to 1/2 | As far as the abstract shows, there is no constant-addition model and nothing past Lipmaa–Moriai, Wallen or Schulte-Geers. Our v1/v2/v3 round tables are exact (§11.34–§11.53). | no impact |
+| ePrint 2026/3041, 2026/2107, 2026/2998 | preprints | collisions on 6-round Keccak variants, χ transition conditions, Keccak-DM | These are specific to Keccak-f's θ/ρ/π, which v3 does not have. v3's χ floor is a one-round proof (§11.34.3), and none of them touches it. | no impact |
+| ePrint 2026/2959 (ToSC 2026) | peer-reviewed | free-start collisions on full AES-256-DM / -MMO at 2^60 | the same reading as HFSCX-256's row: a free-start collision needs a chaining value the attacker sets, and plain hashing does not allow that | no impact |
+
+### 11.83.5 Fiat–Shamir and MPC-in-the-head (ZKBoo/KKW, HCRED, HPKS-ZKP-NL), OPRF/PAKE, DLP
+
+| source | kind | claim | our check | verdict |
+|---|---|---|---|---|
+| Fenzi, ePrint 2026/1838 (after Khovratovich–Rothblum–Soukhanov 2025) | preprint | Fiat–Shamir fails when the prover chooses a program expressive enough to evaluate the hash | Our ZKBoo/KKW relations are fixed circuits chosen by the scheme, not by the prover | no impact |
+| ePrint 2025/1745 | preprint | faults on the MPCitH challenge computation | an implementation attack; these rows are demo-only | no impact |
+| ePrint 2026/2928, 2026/2043 | preprints | key recovery and selective-abort attacks on Dark-Matter / HE-based OPRFs | our OPRF and aPAKE are GF(2^n) Diffie–Hellman, demo-only for Pohlig–Hellman (SECURITY.md) | no impact |
+| Babbush et al. (2026); Eurocrypt 2026 ECDLP circuit (1,193 logical qubits) | whitepaper / peer-reviewed | lower quantum cost for 256-bit ECDLP | The classical quartet is already demo-only, for a classical ~2^36.5 Pohlig–Hellman key recovery. No 2026 binary-field DLP record was found. | no impact |
+
+### 11.83.6 Implementations and informal work
+
+- **Side channels.** No 2026 result targets Go's `math/big`, Java's `BigInteger` or our samplers. SECURITY.md's implementation table already declares Go and Java not audited, and Python not constant-time. *No impact.*
+- **AI-assisted cryptanalysis** (Anthropic, July 2026: key recovery on a weakened HAWK variant and an improved 7-round AES-128 attack; an independent team reached HAWK by another route; MiniMax, November 2026: 55 challenge keys, unverified). Merit: the HAWK result is reported by two teams and concerns a reduced variant, and the MiniMax claim is unchecked. It does not attack anything here. It does mean the cost of cryptanalysing a new, little-reviewed design is falling, and the NL-FSCX family is exactly that. That strengthens, rather than changes, SECURITY.md's stance that every production-track row rests on a named conjecture. *Documented.*
+- **Trackers** (M. Green's bits-of-work bibliography; postquantum.com and fprox on the DCP dispute) were used to find sources and cross-check status, not as evidence.
+
+### 11.83.7 What it changes
+
+**Needs action, filed as TODO #429:** the long Stern form's 128-bit claim, N = 2304, has 9.4 bits over the BJMM crossing, and the estimator behind it models neither sieving-style ISD nor depth-3 BJMM. 2026's concrete sieving-ISD gains are of that size.
+
+**Documented, no rating moves:**
+- HKEX-RNL's margin to 2026's ring-structure hybrid attacks: dense CBD(1) secrets, at most about 14 bits even at the sparse-secret upper end, against 78 bits of headroom. The estimator also lacks a hybrid-MITM model.
+- XMSS/WOTS message hashing has the Kelsey–Kohno exposure of any 256-bit Merkle–Damgård digest, still above the bar.
+- The trend in AI-assisted cryptanalysis.
+
+**Not verified:** the Sādhanā anonymity attack (paywalled). The two quantum-lattice claims are not credited: one is refuted, the other is internally inconsistent and unreviewed.
+
+**Caveats:** six months, public sources only, and abstracts where PDFs were refused. A "no impact" here means no result found reaches the assumption, not that the assumption is proven.
+
+**Sources.**
+- **Lattices:**
+  - [arXiv 2605.17412](https://arxiv.org/abs/2605.17412)
+  - [ePrint 2026/1591](https://eprint.iacr.org/2026/1591)
+  - [ePrint 2026/1693](https://eprint.iacr.org/2026/1693)
+  - [ePrint 2026/366](https://eprint.iacr.org/2026/366)
+  - [ePrint 2026/279](https://eprint.iacr.org/2026/279)
+  - [ePrint 2026/1060](https://eprint.iacr.org/2026/1060)
+  - [ePrint 2026/2117](https://eprint.iacr.org/2026/2117)
+  - [ePrint 2026/2388](https://eprint.iacr.org/2026/2388.pdf)
+  - [ePrint 2025/2189](https://eprint.iacr.org/2025/2189.pdf)
+  - [ePrint 2026/2078](https://eprint.iacr.org/2026/2078)
+- **Codes:**
+  - [ePrint 2026/633](https://eprint.iacr.org/2026/633)
+  - [ePrint 2026/1498](https://eprint.iacr.org/2026/1498)
+  - [ePrint 2026/1411](https://eprint.iacr.org/2026/1411)
+  - [ePrint 2026/2935](https://eprint.iacr.org/2026/2935)
+  - [Sādhanā 2026](https://link.springer.com/article/10.1007/s12046-026-03281-8)
+  - [arXiv 2408.15843](https://arxiv.org/abs/2408.15843)
+- **Hash-based signatures:**
+  - [ePrint 2026/2635](https://eprint.iacr.org/2026/2635)
+  - [NIST stateful HBS project](https://csrc.nist.gov/projects/stateful-hash-based-signatures)
+- **Symmetric:**
+  - [ePrint 2026/775](https://eprint.iacr.org/2026/775)
+  - [ePrint 2026/3041](https://eprint.iacr.org/2026/3041)
+  - [ePrint 2026/2107](https://eprint.iacr.org/2026/2107.pdf)
+  - [ePrint 2026/2998](https://eprint.iacr.org/2026/2998.pdf)
+  - [ePrint 2026/2959](https://eprint.iacr.org/2026/2959)
+- **Fiat–Shamir, MPC-in-the-head and OPRF:**
+  - [ePrint 2026/1838](https://eprint.iacr.org/2026/1838)
+  - [ePrint 2025/1745](https://eprint.iacr.org/2025/1745.pdf)
+  - [ePrint 2026/2928](https://eprint.iacr.org/2026/2928.pdf)
+  - [ePrint 2026/2043](https://eprint.iacr.org/2026/2043.pdf)
+- **Quantum cost and AI-assisted cryptanalysis:**
+  - [Quantum ECC estimates (postquantum.com)](https://postquantum.com/security-pqc/algorithm-quantum-ecc/)
+  - [AI cryptanalysis (postquantum.com)](https://postquantum.com/security-pqc/ai-cryptanalysis-hawk-aes/)
+- **Trackers:**
+  - [bits-of-work bibliography](https://bitsofwork.org/bibliography.html)
+
+## 11.84 Stern-L against sieving-style ISD and depth-3 BJMM — TODO #429 (v20.0.0)
+
+§11.83.2 found that the long Stern form's 128-bit set, N = 2304, k = 1152, t = 144, had 9.4 bits over 128 by depth-2 BJMM, and that the estimator behind that figure (§11.8.9) modelled neither sieving-style ISD nor depth-3 BJMM. 2026's concrete sieving gains (ePrint 2026/633: 5–12 bits over non-progressive sieving, 7–9 off HQC's state of the art) are of the margin's size. `SecurityProofsCode/stern_l_sieving_isd.py` writes both attacks as cost formulas and costs the instance.
+
+**The models.** Sieving-ISD follows Ducas–Esser–Etinski–Kirshanova (Eurocrypt 2024, "DEEK24"), Algorithms 2 and 3 with Theorem 3.1:
+- Puncture the code to n′ positions, where e must put weight w′.
+- Sieve N weight-w′ codewords through a tower of n′ − k codes, with N set by DEEK24's list-size constraint (C 2).
+- The cost is the near-neighbour search over the two success probabilities.
+
+Two near-neighbour searches are modelled. GJN's deterministic filters (Lemma 4.2) are what 2026/633's progressive sieve builds on. DEEK24's coded-hash LSF is Theorem 4.3. DEEK24's best variant, RPC, sits 0.0006 under coded hashing at the worst case, so it is not modelled separately. Depth-3 BJMM fixes, at each merge level, as many syndrome bits as that level has representations.
+
+**Calibration.** The same formulas, run asymptotically and maximised over the rate on the Gilbert–Varshamov distance, reproduce DEEK24's Table 1 to within 0.0003:
+
+| model | ours | DEEK24 Table 1 |
+|---|---|---|
+| Prange | 0.1207 | 0.1207 |
+| MMT | 0.1115 | 0.1116 |
+| BJMM (depth 3) | 0.1018 | 0.1020 |
+| Sieving-ISD, GJN filters | 0.1169 | 0.1169 |
+| Sieving-ISD, coded hash | 0.1006 | 0.1007 |
+
+Depth-2 BJMM lands at 0.1053, so the check tells the depths apart (the gate's control). Run concretely, depth-3 BJMM meets BIKE's three published levels to within 2 bits (+1.6, +0.9, +1.2), as depth 2 does.
+
+**At Stern's weight, R = 1/2 and t/N = 1/16, sieving-ISD trails BJMM.** These are asymptotic exponents, times 2304, before polynomial factors:
+
+| model | exponent | × 2304 |
+|---|---|---|
+| Prange | 0.06551 | 150.9 |
+| MMT | 0.06077 | 140.0 |
+| BJMM depth 2 | 0.05698 | 131.3 |
+| BJMM depth 3 | 0.05563 | 128.2 |
+| Sieving-ISD, GJN filters | 0.06202 | 142.9 |
+| Sieving-ISD, coded hash | 0.05721 | 131.8 |
+
+DEEK24's sieving gains are at full distance. At R = 0.4 on the GV distance, the same code puts coded-hash sieving under BJMM (0.1002 against 0.1016), which is the gate's second control. Stern's weight is about 0.57 of the GV distance, and there the best sieve is 0.5 bits behind depth-2 BJMM and 3.6 bits behind depth 3.
+
+**Concretely, at N = 2304** (§11.8.9's polynomial conventions; the sieve also pays for its n′ − k layers):
+
+| attack | log2 cost |
+|---|---|
+| BJMM depth 2 (§11.8.9) | 137.4 |
+| **BJMM depth 3** | **133.5** |
+| Sieving-ISD (best of the two searches; GJN filters at n′ = 1203, w′ = 10) | 152.4 |
+| Sieving-ISD less 2026/633's full 12 progressive bits | 140.4 |
+
+**The finding.** The binding attack is depth-3 BJMM, not sieving. Sieving-ISD stays 6.9 bits above depth-3 BJMM even after the top of 2026/633's reported gain.
+
+N = 2304 keeps its 128-bit claim at **2^133.5, 5.5 bits over 128**, down from §11.8.9's 9.4. Depth 3 moves the 128-bit crossing from N = 2144 to N = 2240 (step 32). The parameter set is unchanged; changing it would be a MAJOR, wire-format change, and the instance still clears its bar.
+
+The headline figure moves from ~2^137 to ~2^133 in:
+- SECURITY.md, SPEC.md §11.1 and SecurityProofs-4's tables;
+- the generated parameter-set notes in all four CLIs;
+- the tutorial and the benchmark notes.
+
+**Caveats.**
+- These are heuristic cost models: DEEK24's Binary-Sieve Heuristic and BJMM's usual independence assumptions.
+- Memory is unconstrained, and polynomial factors carry a few bits of error, which BIKE's calibration bounds to about 2.
+- The progressive sieve is modelled only as its reported gain. 2026/633's PDF refused automated download, so the 5–12 bits come from its abstract, taken at the top end.
+- Both–May and May–Ozerov are not modelled (galactic at these lengths, §11.8.3). Their worst-case exponent, 0.0951, is 7% under BJMM's at full distance. Their gain at t/N = 1/16 is unmeasured here, and it is the residual risk to the 5.5-bit margin.
+
+**Sources.**
+- **The model's source:** [DEEK24, "Asymptotics and Improvements of Sieving for Codes" (ePrint 2023/1577)](https://eprint.iacr.org/2023/1577), Algorithms 2–4, Theorems 3.1 and 4.3, Lemma 4.2, Table 1.
+- **The reported gain:** [ePrint 2026/633](https://eprint.iacr.org/2026/633), from its abstract.

@@ -275,7 +275,7 @@ TOOLS = {
                 "key": {"type": "string", "description": "Session-key PEM path (symmetric algos)."},
                 "pubkey": {"type": "string", "description": "Recipient public-key PEM path (asymmetric algos)."},
                 "in": {"type": "string"}, "out": {"type": "string"},
-                "aead": {"type": "boolean", "description": "hske-nla1 only: authenticated encryption."},
+                "aead": {"type": "boolean", "description": "hske-nla1 or hske-nla3 only: authenticated encryption (format tag 2)."},
                 "ad": {"type": "string", "description": "Associated data (requires aead=true)."},
             },
         }),

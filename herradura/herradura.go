@@ -1962,6 +1962,89 @@ func HskeNlAeadDecrypt(key, nonce *BitArray, ad, ct, tag []byte) ([]byte, bool) 
 }
 
 // ---------------------------------------------------------------------------
+// HSKE-NL-A3-AEAD: integrity for HSKE-NL-A3 (TODO #430)
+//
+// Encrypt-then-MAC over a counter keystream from the NL-FSCX v3 permutation
+// (HSKE-NL-A3's block function), 256-bit keys only:
+//
+//	K_enc = HFSCX-256-DS(0x33, 0x01 || K)
+//	K_mac = HFSCX-256-DS(0x33, 0x02 || K)
+//	ks_i  = NlFscxRevolveV3(nonce XOR i, K_enc, R3Value)
+//	ct    = pt XOR ks   (truncated to len(pt))
+//	tag   = HMAC-HFSCX-256(K_mac, DS || nonce || len(ad)_be8 || ad || len(ct)_be8 || ct)
+//
+// DS = "HSKE-NL-A3-AEAD-v1" differs from HSKE-NL-AEAD's and the subkeys are
+// hash outputs, so an A1 --aead tag never verifies here.  Never reuse a
+// (key, nonce) pair: a repeat is a two-time pad.
+// ---------------------------------------------------------------------------
+
+const hskeNla3AeadDS = "HSKE-NL-A3-AEAD-v1"
+
+// A3AeadSubkeyDS is the HFSCX-256-DS byte of the two A3-AEAD subkeys.
+const A3AeadSubkeyDS = 0x33
+
+func hskeNla3AeadSubkeys(key, nonce *BitArray) (*BitArray, []byte) {
+	if key.Size() != 256 {
+		baFail(baErr(BaEWidth, "hske_nla3_aead: key"))
+	}
+	if nonce.Size() != 256 {
+		baFail(baErr(BaEWidth, "hske_nla3_aead: nonce"))
+	}
+	buf := append([]byte{0x01}, key.Bytes()...)
+	kEnc := NewFromBytes(Hfscx256DS(A3AeadSubkeyDS, buf, nil), 0, 256)
+	buf[0] = 0x02
+	kMac := Hfscx256DS(A3AeadSubkeyDS, buf, nil)
+	return kEnc, kMac
+}
+
+func hskeNla3AeadXorKs(kEnc, nonce *BitArray, in []byte) []byte {
+	out := make([]byte, len(in))
+	for off, i := 0, uint32(0); off < len(in); off, i = off+32, i+1 {
+		ks := NlFscxRevolveV3(nonce.XorUint(uint64(i)), kEnc, R3Value).Bytes()
+		end := off + 32
+		if end > len(in) {
+			end = len(in)
+		}
+		for j := off; j < end; j++ {
+			out[j] = in[j] ^ ks[j-off]
+		}
+	}
+	return out
+}
+
+func hskeNla3AeadTag(kMac []byte, nonce *BitArray, ad, ct []byte) []byte {
+	buf := make([]byte, 0, len(hskeNla3AeadDS)+32+8+len(ad)+8+len(ct))
+	buf = append(buf, hskeNla3AeadDS...)
+	buf = append(buf, nonce.Bytes()...)
+	buf = binary.BigEndian.AppendUint64(buf, uint64(len(ad)))
+	buf = append(buf, ad...)
+	buf = binary.BigEndian.AppendUint64(buf, uint64(len(ct)))
+	buf = append(buf, ct...)
+	return HmacHfscx256(kMac, buf)
+}
+
+// HskeNla3AeadEncrypt is HSKE-NL-A3-AEAD (TODO #430).  Returns (ct, tag): ct
+// is len(pt) bytes, tag is 32 bytes.  The caller supplies a fresh random
+// 256-bit nonce (e.g. NewRandBitArray(256)).
+func HskeNla3AeadEncrypt(key, nonce *BitArray, ad, pt []byte) ([]byte, []byte) {
+	kEnc, kMac := hskeNla3AeadSubkeys(key, nonce)
+	ct := hskeNla3AeadXorKs(kEnc, nonce, pt)
+	return ct, hskeNla3AeadTag(kMac, nonce, ad, ct)
+}
+
+// HskeNla3AeadDecrypt verifies then decrypts.  Returns (pt, true) on success
+// or (nil, false) if the tag does not authenticate (ct, ad) under (key,
+// nonce).  The tag comparison is constant-time.
+func HskeNla3AeadDecrypt(key, nonce *BitArray, ad, ct, tag []byte) ([]byte, bool) {
+	kEnc, kMac := hskeNla3AeadSubkeys(key, nonce)
+	expected := hskeNla3AeadTag(kMac, nonce, ad, ct)
+	if subtle.ConstantTimeCompare(tag, expected) != 1 {
+		return nil, false
+	}
+	return hskeNla3AeadXorKs(kEnc, nonce, ct), true
+}
+
+// ---------------------------------------------------------------------------
 // HSKE-NL-V2-Duplex: MonkeyDuplex-style single-pass AEAD (TODO #95 Option 2)
 //
 // Sponge permutation: NlFscxRevolveV2(state, tweak, I_VALUE)

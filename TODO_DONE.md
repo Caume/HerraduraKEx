@@ -28123,3 +28123,137 @@ Neither is a security gap; both are recorded so they are not lost.
 Not MAJOR: no wire format or CLI surface.
 
 Status: **DONE v20.0.0** — Go and Java open the one-time-signature state first under a 3 s deadline, so a swapped-in FIFO is refused, not a hang; every Arduino demo sketch compiles under arduino-cli over the Herradura32 library, gated in CI.
+
+---
+
+### #428: do the last six months of cryptography and cryptanalysis touch this suite?
+
+A literature review, June–November 2026, held to what the suite actually ships.  Every
+result is mapped to the assumption it could move (SECURITY.md's rows and the
+SecurityProofs sections behind them), then verified against our parameters and code
+where that is possible, not only cited.
+
+- **Sources, in order of weight:** peer-reviewed papers (CRYPTO, Eurocrypt, Asiacrypt,
+  CHES, FSE/ToSC, TCHES, PKC, CCS, USENIX); IACR ePrint and arXiv preprints, with their
+  code and proofs; NIST PQC and IETF CFRG material; then informal work (blogs, mailing
+  lists, talks, repositories).  Informal claims are assessed on their merit, not
+  dismissed: a claim that would matter is reproduced or bounded before it is recorded.
+- **Areas:**
+  - lattice attacks and estimators (HKEX-RNL, ZKP-RNL);
+  - code-based attacks: ISD, QC-MDPC/BIKE decoding failures and weak keys, Stern
+    (HPKE-Stern-KEM, HPKS-Stern-F, HPKS-Ring);
+  - hash-based signatures (HPKS-WOTS, HPKS-XMSS);
+  - ARX / modular-addition-with-constant and chi cryptanalysis, and automated trail
+    search (NL-FSCX v1/v2/v3, HSKE-NL-A1/A2/A3, twk, HFSCX-256 under MMO);
+  - Fiat-Shamir and MPC-in-the-head (ZKBoo/KKW, HCRED, HPKS-ZKP-NL);
+  - discrete log in GF(2^n) and quantum resource estimates (the classical quartet,
+    OPRF, aPAKE);
+  - side channels against the constant-time claims (SECURITY.md's implementation table).
+- **Output:** a dated findings table (source, kind, merit, affected row, verdict:
+  no impact / documented / needs action), with a SecurityProofs section for any result
+  that moves a number.  Any "needs action" becomes its own TODO, not a silent edit to a
+  rating.
+
+**Done (v20.0.0): SecurityProofs-10.md §11.83.**  About 35 sources, June–November 2026,
+mapped to rows and checked against code and parameters.  One needs action (TODO #429:
+N = 2304's ISD margin against sieving-style ISD).  Documented, with no rating change:
+- HKEX-RNL against 2026's ring-isometry hybrids (dense CBD(1) secrets; at most about 14
+  bits of 78);
+- the Kelsey–Kohno exposure of XMSS/WOTS's plain HFSCX-256 digest (still above 128);
+- AI-assisted cryptanalysis.
+Not credited: the Luo Module-LWE claim (inconsistent, unreviewed) and Simon's DCP
+algorithm (refuted, ePrint 2026/1693).  Not verified: a paywalled Stern linkable-ring
+anonymity attack.
+
+Status: **DONE v20.0.0** — six months of literature reviewed against every SECURITY.md row (SecurityProofs-10.md §11.83); no rating moves; one action filed as TODO #429.
+
+---
+
+### #429: re-estimate the long Stern form (N = 2304) against sieving-style ISD
+
+Found by #428 (SecurityProofs-10.md §11.83.2).  `--level 128`'s Stern set, N = 2304,
+k = 1152, t = 144, rests on §11.8.9's estimator: BJMM 137.4 bits, 9.4 above the
+128-bit crossing (N = 2144).  That estimator models Prange, Dumer and BJMM only.  It does
+not model sieving-style ISD (Guo–Johansson–Nguyen 2023; Ducas–Esser–Etinski–Kirshanova,
+Eurocrypt 2024, which beats BJMM asymptotically) or depth-3 BJMM.  2026's concrete
+sieving-ISD gains are of the margin's size: ePrint 2026/633 reports 5–12 bits over the
+earlier sieving-ISD and 7–9 bits off HQC's state of the art.
+
+To do:
+- estimate N = 2304 / t = 144 (rate 1/2, t/N = 0.0625) under sieving-ISD and depth-3
+  BJMM.  Write the cost formulas into the gate, not as cited numbers, as §11.8.9 did for
+  BJMM, and hold them to a published point (e.g. a Classic McEliece or HQC figure from
+  the source papers) as a control;
+- if the 128-bit claim fails, pick the next N = 256·m that clears with a stated margin.
+  That changes the long form's key, signature and PEM sizes, so it is a MAJOR,
+  wire-format change with a MIGRATING.md entry.  Otherwise record the margin.
+
+The row stays demo-only either way.  This is about the `--level 128` claim, not a rating.
+
+Status: **DONE v20.0.0** — `SecurityProofsCode/stern_l_sieving_isd.py` writes DEEK24's sieving-ISD (GJN and coded-hash near-neighbour searches) and depth-3 BJMM into cost formulas, calibrated to DEEK24 Table 1 within 0.0003 and to BIKE's levels within 2 bits; at t/N = 1/16 sieving trails BJMM (152.4 concrete, 140.4 even less 2026/633's 12 bits), depth-3 BJMM binds at 2^133.5, so N = 2304 keeps 128 bits with 5.5 over the bar (SecurityProofs-10.md §11.84); no parameter change.
+
+---
+
+### #430: integrity for HSKE-NL-A3
+
+**Why.**  HSKE-NL-A3 (`enc --algo hske-nla3`) is the symmetric variant SECURITY.md says to
+prefer, yet it is one of the `enc` algos with NO integrity check (TODO #414's table marks it
+`'none'`): a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0.  The
+only authenticated paths today are `hske-duplex`, `hske-duplex3`, `hske-nla1 --aead`
+(ciphertext format tag 2, TODO #95) and `encfile`.  So the recommended cipher and an
+authenticated cipher are currently two different choices.  A3 is also DETERMINISTIC
+(identical `(P, K)` gives identical `E`) and single-block: `_encode_sym_ct` writes it as
+format tag 0, one n-bit block and no nonce.
+
+**What to build.**  An authenticated mode for A3 behind the existing `--aead` / `--ad`
+flags, which TODO #378's `_aead_flags_ok` today restricts to `hske-nla1`.
+
+* **Construction.**  The recommendation is encrypt-then-MAC with the tag computed the way
+  HSKE-NL-AEAD computes it (`_hske_nl_aead_tag`: HFSCX-256-MAC over
+  `DS || nonce || ad_len || ad || ct_len || ct`), under:
+  * a MAC subkey derived from K, never K itself;
+  * a DS string of its own (not `HSKE-NL-AEAD-v1`), so an A1 tag never verifies as an A3 tag;
+  * a fresh nonce mixed into the cipher's input, so the authenticated mode also removes the
+    determinism constraint.
+  SIV (tag = MAC(AD || P), then the tag tweaks the encryption) is the alternative if
+  nonce-misuse resistance is wanted.  Either way, write the choice down in SPEC.md before
+  writing code.
+* **Multi-block.**  The authenticated mode should accept arbitrary-length input, as A1's
+  does.  Decide whether that means a mode of operation over the v3 permutation or keeps A3
+  single-block, and state it in SPEC.md.
+* **Wire format.**  This needs a new ciphertext format tag for `hske-nla3` beside tag 0.
+  That means:
+  * a `PEM_DER_ITEMS` row and a `PEM_DER_FIELD_CAPS` row in `spec/generate_spec.py`;
+  * a template in `CliTest/lib_der_fixtures.sh` and a cell in
+    `CliTest/test_canonical_encoding_matrix.sh`;
+  * a pinned artifact in `KAT/pem/`.
+* **Versioning.**  This is new surface that breaks nothing: existing tag-0 A3 ciphertexts
+  keep decrypting, so it is a MINOR bump, not MAJOR.
+
+**Where it has to land.**
+* All four CLIs: the enc/dec paths, the `_aead_flags_ok` restriction, and the TODO #414
+  integrity entry for `hske-nla3`, which goes from `'none'` to `'aead-flag'` along with its
+  warning text.
+* `herradura.h` and the Go, Python and Java suites, plus the cli_support entries and flag
+  matrix in `spec/`.
+* The suite parity censuses (`check_language_parity.py`) and the KAT vectors.
+* SECURITY.md's HSKE-NL-A3 row, SPEC.md's integrity note (TODO #414), and llms.txt.
+
+**Tests (CLAUDE.md rules).**
+* Every rejection test starts with an accept-control: a good tag decrypts, and the output
+  bytes are compared.
+* Each of these must be refused, with each negative control shown to fire:
+  * a ciphertext bit flip;
+  * a tag bit flip;
+  * an AD change;
+  * the wrong key;
+  * an A1 `--aead` tag offered as A3.
+* Run everything at a second width as well as 256 (TODO #313's lesson).
+* Add a 4x4 cross-CLI case in the style of `CliTest/test_aead.sh`.
+* On the Python harness's copy, cross-verify both ways against the SHIPPED verifier
+  (TODO #416).
+
+**Out of scope.**  This item covers integrity only.  It changes nothing in A3's
+confidentiality conjecture (TODO #345) or the v3 round itself.
+
+Status: **DONE v20.0.0** — `enc --algo hske-nla3 --aead [--ad]` is HSKE-NL-A3-AEAD in all four suites and CLIs: encrypt-then-MAC, with a v3 counter keystream under K_enc and an HMAC-HFSCX-256 tag under K_mac, both hashed from K with DS byte 0x33 (SPEC.md §9.2; the user chose CTR + EtM over SIV).  Two departures from the plan above.  First, it reuses ciphertext format tag 2, the A1 --aead layout, instead of a new tag: no PEM/DER row changes, and the tag's domain separation keeps A1 and A3 apart, which every test below asserts.  Second, `enc` stays single-block like every other `enc --algo`, while the library functions take any length.  256-bit only, so no second width applies; a 64-bit key is refused.  Tests: harness [28] and Java [33], check_suite_parity.py, test_aead.sh (128 checks), KAT/pem/n1024_nla3_aead_ct.pem, test_wrong_secret_matrix.sh and test_single_block_enc.sh.

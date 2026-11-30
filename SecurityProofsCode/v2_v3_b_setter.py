@@ -208,6 +208,7 @@ EXPECTED = {
     (SG, 'main', 'v2', 'preshared'): (2, 'a2'),
     (PY, '_v2_dplex_perm_bytes', 'v2', 'tweak_ba'): (1, 'duplex'),
     (PY, '_v2_dplex_perm_bytes', 'v3', 'tweak_ba'): (1, 'duplex'),
+    (PY, '_hske_nla3_aead_xor_keystream', 'v3', 'k_enc'): (1, 'a3_aead'),
     (PY, 'fpe_decrypt', 'v2', '_fpe_twk_derive_b(_FPE_DS, key, ctx)'): (1, 'fpe_twk'),
     (PY, 'fpe_encrypt', 'v2', '_fpe_twk_derive_b(_FPE_DS, key, ctx)'): (1, 'fpe_twk'),
     (PY, 'fpe_v3_decrypt', 'v3', '_fpe_twk_v3_derive_b(_FPE_V3_DS, key, ctx)'): (1, 'fpe_twk3'),
@@ -272,12 +273,14 @@ EXPECTED = {
     (J + 'HerraduraNl.java', 'hskeNlA2Encrypt', 'v2', 'key'): (1, 'a2'),
     (J + 'HerraduraNl.java', 'hskeNlA3Decrypt', 'v3', 'key'): (1, 'a3'),
     (J + 'HerraduraNl.java', 'hskeNlA3Encrypt', 'v3', 'key'): (1, 'a3'),
+    (J + 'HerraduraNl.java', 'hskeNla3AeadXorKs', 'v3', 'kEnc'): (1, 'a3_aead'),
     (J + 'HerraduraNl.java', 'nlFscxV3', 'v2', 'b'): (1, 'round'),
     (J + 'HerraduraNl.java', 'nlFscxV3Inv', 'v2', 'b'): (1, 'round'),
     (J + 'KatVerify.java', 'verifyV3', 'v3', 'BitArray.fromBigInteger(key, Herradura.N)'): (5, 'kat'),
     (J + 'SelfTest.java', 'main', 'v2', 'BitArray.fromBigInteger(key, Herradura.N)'): (1, 'test'),
     (H, '_v2dplex_perm', 'v2', 'd->tw'): (1, 'duplex'),
     (H, '_v2dplex_perm', 'v3', 'd->tw'): (1, 'duplex'),
+    (H, '_hske_nla3_aead_xor_ks', 'v3', 'k_enc'): (1, 'a3_aead'),
     (H, 'fpe_decrypt', 'v2', 'B'): (1, 'fpe_twk'),
     (H, 'fpe_encrypt', 'v2', 'B'): (1, 'fpe_twk'),
     (H, 'fpe_v3_decrypt', 'v3', 'B'): (1, 'fpe_twk3'),
@@ -306,6 +309,7 @@ EXPECTED = {
     (GO, 'TwkV3Encrypt', 'v3', 'twkV3DeriveB(key, sector, bidx)'): (1, 'fpe_twk3'),
     (GO, 'v2dplexPerm', 'v2', 'tw'): (1, 'duplex'),
     (GO, 'v2dplexPerm', 'v3', 'tw'): (1, 'duplex'),
+    (GO, 'hskeNla3AeadXorKs', 'v3', 'kEnc'): (1, 'a3_aead'),
 }
 
 # The 32-bit suites: fixed-width demos, B in a register, so a per-file call count.
@@ -340,6 +344,9 @@ SITES = {
            "random key: §3-§4"),
     "a3": ("the key holder (the key itself)", "none, by design (v3 has no weak class)",
            "§7"),
+    "a3_aead": ("the key holder, through k_enc = HFSCX-256-DS(0x33, 0x01 || key) "
+                "(TODO #430; the counter-XOR nonce is A, not B)",
+                "none, by design (v3 has no weak class)", "§7"),
     "hpke_nl": ("the SENDER, through R (decrypt: B = R^a)",
                 "encrypt redraws r past the short-arc class; decrypt refuses it", "§6"),
     "hpke_nl3": ("the SENDER, through R", "none, by design", "§7"),

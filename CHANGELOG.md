@@ -4,7 +4,7 @@ All notable changes to the Herradura Cryptographic Suite are documented here.
 
 ## [20.0.0] - 2026-11-27
 
-**One release for eighteen development steps (TODO #410–#427, and #415's redesign of
+**One release for twenty-one development steps (TODO #410–#430, and #415's redesign of
 HPKS-Ring), eight of them breaking.**  Each breaking change has its own MIGRATING.md
 section: #412 (§54), #413 (§55), #417 (§56), #419 and #420 (§57), #421 (§58), #422
 (§59), #423 (§60) and #415 (§61).  #421 and #422 were interim steps on the ring that
@@ -610,6 +610,49 @@ shown to fire: a Go or Java build with the deadline set to an hour hangs on that
 and times out.  A FIFO with a writer attached is refused at once by both.  Item 2 of #427
 (the Arduino IDE path) stays open.  Not MAJOR.
 
+### #429: the long Stern form against sieving-style ISD and depth-3 BJMM
+
+`SecurityProofsCode/stern_l_sieving_isd.py` (a new findings gate) writes two attacks into
+cost formulas and costs `--level 128`'s instance, N = 2304, k = 1152, t = 144
+(SecurityProofs-10.md §11.84).  The first is sieving-style ISD, after
+Ducas–Esser–Etinski–Kirshanova, Eurocrypt 2024, with GJN and coded-hash near-neighbour
+searches.  The second is depth-3 BJMM.
+- **Calibration:** asymptotically, all five models land within 0.0003 of DEEK24's Table 1.
+  Depth-2 BJMM misses it, which shows the check can fail.  Depth-3 BJMM meets BIKE's
+  three levels within 2 bits.
+- **Sieving trails BJMM at Stern's weight.**  The asymptotic exponent is 0.0572 against
+  depth-2 BJMM's 0.0570.  At N = 2304, sieving costs 2^152.4 concretely, and still
+  2^140.4 after 2026/633's full 12-bit gain.  Control: at R = 0.4 on the GV distance, the
+  same code puts sieving under BJMM.
+- **Depth-3 BJMM binds at 2^133.5:** 5.5 bits over 128, down from 9.4.  The 128-bit
+  crossing moves from N = 2144 to N = 2240.  N = 2304 keeps its claim, so the parameter
+  set is unchanged (no MAJOR).  The ~2^137 headline becomes ~2^133 in SECURITY.md,
+  SPEC.md §11.1, SecurityProofs-4/5/7, the generated CLI parameter-set notes, the
+  tutorial and the benchmark notes.
+- **Residual risk:** Both–May and May–Ozerov are not modelled at this weight.
+
+### #428: six months of cryptography and cryptanalysis, held to the suite
+
+A literature review of June–November 2026, in SecurityProofs-10.md §11.83.  It maps about
+35 papers, preprints and informal reports to the SECURITY.md rows they could affect, and
+checks each against our code and parameters.  **No rating moves.**
+- **Needs action, filed as TODO #429:** the long Stern form's 128-bit claim (N = 2304) has
+  9.4 bits over the BJMM crossing.  Its estimator does not model sieving-style ISD, whose
+  2026 concrete gains (ePrint 2026/633) are of that size.
+- **Documented:**
+  - **HKEX-RNL** against the CRYPTO 2026 ring-isometry hybrid attacks.  Those gain up
+    to 14 bits on sparse secrets and about 1 on ML-KEM.  Ours are dense CBD(1), and
+    primal uSVP at beta = 704 gives the 206 / 187 recorded, re-checked.
+  - **XMSS/WOTS:** a Kelsey–Kohno herding variant (ePrint 2026/2635) applies to any
+    256-bit Merkle–Damgård digest.  HFSCX-256(msg) is one, and the cost stays above 128.
+  - **AI-assisted cryptanalysis** is getting cheaper for new designs.
+- **Not credited:**
+  - a single-author claim of a polynomial-time quantum attack on Module-LWE over
+    power-of-two rings (arXiv 2605.17412: internally inconsistent, no experiments);
+  - Simon's DCP algorithm (refuted with Lean 4 code, ePrint 2026/1693).
+- **Not applicable:** the seed-derived Stern attack (DCC 2024).  Every round of ours
+  draws r and pi fresh from the RNG.
+
 ### #427, item 2: the demos build as Arduino IDE sketches
 
 #425 moved the 32-bit routines into the `Herradura32` library
@@ -638,6 +681,43 @@ about 4.5 h at 8 threads).  All 96 sit exactly on the ceiling, none above and no
 So floor = ceiling on the worst class at n = 17, in sample.  A control moves one slope
 just below the ceiling and one just above, and the gate counts both, so a key below the
 ceiling would show.  SecurityProofs-10.md §11.82; TODO #257 stays open past n = 17.
+
+### #430: `hske-nla3 --aead`, integrity for the recommended cipher
+
+SECURITY.md recommends HSKE-NL-A3, but it had no tag, so the recommended cipher and an
+authenticated one were two different choices.  `enc --algo hske-nla3 --aead [--ad X]`
+is now **HSKE-NL-A3-AEAD** (SPEC.md §9.2), in all four suites and CLIs:
+- **Construction:** encrypt-then-MAC.
+  - The keystream is `ks_i = nl_fscx_revolve_v3(nonce ⊕ i, K_enc, 160)`, A3's own
+    permutation in counter mode.
+  - The tag is `HMAC-HFSCX-256(K_mac, "HSKE-NL-A3-AEAD-v1" ‖ nonce ‖ |AD| ‖ AD ‖ |C| ‖ C)`.
+  - The subkeys are `K_enc, K_mac = HFSCX-256-DS(0x33, 0x01 / 0x02 ‖ K)`; DS byte 0x33 is
+    new.
+  - Confidentiality needs v3 only as a forward PRF, under A3's existing conjecture, so no
+    rating moves.  The nonce must not repeat under one key, as for A1.
+- **Wire format:** `enc` writes ciphertext format tag 2, `(2, nonce, E, tag, n)`, the
+  layout `hske-nla1 --aead` already uses, so no PEM/DER table changed.  The layout does
+  not say which algo made it.  The DS string and the hash-derived subkeys do: an A1
+  artifact fails A3's check and the reverse, and every test below asserts that.
+- **Compatibility:** nothing breaks.  Format-tag-0 A3 ciphertexts decrypt as before; `dec
+  --algo hske-nla3 --ad` of one is refused.
+- **CLI surface:**
+  - `--aead` and `--ad` now take `hske-nla3`, and their refusal messages name it.
+  - The integrity table makes `hske-nla3` `aead-flag`.  Every untagged mode's warning now
+    lists `hske-nla3 --aead` among the tagged options.
+- **Tests** (each rejection has its accept-control; each new control was shown to fire
+  against a verifier that skips the tag):
+  - Harness [28] (C/Go/Python) and Java [33] gain a pinned A3 vector, the five tamper axes
+    and an A1↔A3 cross-refusal.
+  - `check_suite_parity.py` holds the Python harness's copy to the shipped encrypt, and
+    cross-verifies the decrypt both ways.  It asserts six rejections against the SHIPPED
+    decrypt.
+  - `CliTest/test_aead.sh` runs its 4×4 matrix for both algos, with an untampered
+    re-encoding as the tamper cells' control.  It also refuses each algo's artifact under
+    the other, at 128 checks in all.
+  - `KAT/pem/n1024_nla3_aead_ct.pem` is a pinned artifact that every CLI must decrypt to
+    `message_n1024.bin`, and must refuse under a wrong `--ad` or as `hske-nla1`.
+  - `test_wrong_secret_matrix.sh` and `test_single_block_enc.sh` gain the A3 cells.
 
 ## [19.0.0] - 2026-11-24
 

@@ -70,6 +70,7 @@ from primitives import (
     hfscx_256, hfscx_256_ds, hmac_hfscx_256, _HFSCX256_IV_BYTES, hpks_nl_challenge,
     rnl_kdf_seed, hske_nla1_encrypt, hske_nla1_decrypt,
     hske_nl_aead_encrypt, hske_nl_aead_decrypt,
+    hske_nla3_aead_encrypt, hske_nla3_aead_decrypt,
     hske_nl_v2_duplex_encrypt, hske_nl_v2_duplex_decrypt,
     hske_nl_v3_duplex_encrypt, hske_nl_v3_duplex_decrypt,
     HDrbg, drbg_seed, drbg_generate, drbg_reseed, DRBG_MAX_BLOCKS,
@@ -1253,9 +1254,9 @@ _PARAM_SETS = (
     ('hcred', 256, 'demo', True, 'demo',
      'research construction; its Stern-F half ~2^24 by BJMM, ~2^38 by Prange (SECURITY.md)', 'py go c java', None),
     ('hpks-stern', 2304, '128', False, 'demo-only',
-     '~2^137 classical (BJMM), ~2^106 quantum (Grover-over-Prange); SecurityProofs-5.md 11.8.3', 'py go c java', None),
+     '~2^133 classical (depth-3 BJMM), ~2^106 quantum (Grover-over-Prange); SecurityProofs-5.md 11.8.3', 'py go c java', None),
     ('hpke-stern', 2304, '128', False, 'demo-only',
-     '~2^137 classical (BJMM), ~2^106 quantum (Grover-over-Prange); SecurityProofs-5.md 11.8.3', 'py go c java', None),
+     '~2^133 classical (depth-3 BJMM), ~2^106 quantum (Grover-over-Prange); SecurityProofs-5.md 11.8.3', 'py go c java', None),
     ('hpke-stern-kem', -1, '128', True, 'demo-only',
      '2^128 classical by its parameters (BIKE-128)', 'py go c java', None),
     ('hpks-zkp-nl', 8, 'demo', True, 'demo',
@@ -1279,13 +1280,13 @@ _PARAM_LEVEL_NOTES = {
 # warning enc/dec print to stderr when there is no tag.
 _ENC_INTEGRITY = {
     'hske': ('none',
-        '--algo hske has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping ciphertext bit j flips plaintext bits j and j +/- n/4 under every key); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead or encfile (TODO #414)'),
+        '--algo hske has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping ciphertext bit j flips plaintext bits j and j +/- n/4 under every key); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)'),
     'hske-nla1': ('aead-flag',
-        '--algo hske-nla1 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (without --aead, flipping ciphertext bit j flips plaintext bit j); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead or encfile (TODO #414)'),
+        '--algo hske-nla1 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (without --aead, flipping ciphertext bit j flips plaintext bit j); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)'),
     'hske-nla2': ('none',
-        '--algo hske-nla2 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (a flipped bit scrambles about half the block, and nothing detects it); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead or encfile (TODO #414)'),
-    'hske-nla3': ('none',
-        '--algo hske-nla3 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (a flipped bit scrambles about half the block, and nothing detects it); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead or encfile (TODO #414)'),
+        '--algo hske-nla2 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (a flipped bit scrambles about half the block, and nothing detects it); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)'),
+    'hske-nla3': ('aead-flag',
+        '--algo hske-nla3 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (without --aead, a flipped bit scrambles about half the block, and nothing detects it); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)'),
     'hske-duplex': ('tag',
         None),
     'hske-duplex3': ('tag',
@@ -2539,7 +2540,7 @@ def _decode_hybrid_response(path):
 
 def _encode_sym_ct(algo, E_int, nbits, nonce_int=None, tag_int=None):
     nbytes = nbits // 8
-    if algo == 'hske-nla1' and nonce_int is not None and tag_int is not None:
+    if algo in ('hske-nla1', 'hske-nla3') and nonce_int is not None and tag_int is not None:
         der = der_seq(der_int(2),               # format tag 2: NLA1 AEAD (TODO #95)
                       der_int(nonce_int, nbytes),
                       der_int(E_int, nbytes),
@@ -2930,7 +2931,9 @@ _SYM_256_ALGOS = ('hske', 'hske-nla2', 'hske-nla3')
 # other algorithm has nowhere to put associated data and no tag, so a flag
 # given there would be dropped without a word -- the ciphertext of
 # `enc --algo hske --ad X` was byte-for-byte that of no --ad.
-_AD_ALGOS = ('hske-duplex', 'hske-duplex3', 'hske-nla1')
+_AD_ALGOS = ('hske-duplex', 'hske-duplex3', 'hske-nla1', 'hske-nla3')
+# TODO #430: the --algo values --aead authenticates (format tag 2).
+_AEAD_ALGOS = ('hske-nla1', 'hske-nla3')
 
 
 def _warn_no_integrity(cmd, algo, authenticated=False):
@@ -2954,11 +2957,11 @@ def _no_integrity_epilog():
 def _aead_flags_ok(cmd, algo, ad, aead=False):
     """Refuse --aead / --ad on an --algo that would ignore them (TODO #378).
     Presence is what counts: `--ad ''` is a flag given, not one omitted."""
-    if aead and algo != 'hske-nla1':
-        sys.exit(f"{cmd}: --aead is only for --algo hske-nla1, not '{algo}'")
+    if aead and algo not in _AEAD_ALGOS:
+        sys.exit(f"{cmd}: --aead is only for --algo hske-nla1 or hske-nla3, not '{algo}'")
     if ad is not None and algo not in _AD_ALGOS:
-        sys.exit(f"{cmd}: --ad is only for --algo hske-duplex, hske-duplex3 "
-                 f"or hske-nla1, not '{algo}'")
+        sys.exit(f"{cmd}: --ad is only for --algo hske-duplex, hske-duplex3, "
+                 f"hske-nla1 or hske-nla3, not '{algo}'")
 
 
 def _one_block_ok(algo, in_len, nbytes):
@@ -3578,6 +3581,17 @@ def cmd_enc(args):
 
         else:  # hske-nla3 — no key check: v3 has no weak class (TODO #255)
             _v3_width_ok(nbits, 'enc hske-nla3')
+            if getattr(args, 'aead', False):
+                # HSKE-NL-A3-AEAD (TODO #430): format tag 2 with auth tag.
+                # _sym256_ok above already holds the key to 256 bits.
+                ad = (args.ad or '').encode()
+                N_nonce, ct, tag = hske_nla3_aead_encrypt(K, in_padded, ad)
+                _write_file(out_path, _encode_sym_ct(
+                    'hske-nla3', int.from_bytes(ct, 'big'), nbits,
+                    nonce_int=N_nonce.uint, tag_int=int.from_bytes(tag, 'big')))
+                return
+            if args.ad is not None:
+                sys.exit("enc: --ad requires --aead")
             E = nl_fscx_revolve_v3(P, K, _r3(nbits))
             _write_file(out_path, _encode_sym_ct('hske-nla3', E.uint, nbits))
         return
@@ -3659,7 +3673,7 @@ def cmd_dec(args):
     out_path = args.out
     _aead_flags_ok('dec', algo, args.ad)
     # hske-nla1's integrity is the ciphertext's (format tag 2): warned below.
-    _warn_no_integrity('dec', algo, authenticated=(algo == 'hske-nla1'))
+    _warn_no_integrity('dec', algo, authenticated=(algo in _AEAD_ALGOS))
 
     # ── HSKE-NL-V2/V3-Duplex AEAD (arbitrary-length, single-pass) ──────────
     if algo in ('hske-duplex', 'hske-duplex3'):
@@ -3710,11 +3724,23 @@ def cmd_dec(args):
             _write_file(out_path, pt)
             return
 
-        if algo == 'hske-nla1' and args.ad is not None:
-            # TODO #378: format tag 1 has no tag to bind associated data to.
-            sys.exit("dec: --ad given, but this hske-nla1 ciphertext is not "
+        if algo == 'hske-nla3' and tag_int is not None:
+            # HSKE-NL-A3-AEAD (TODO #430): verify-then-decrypt
+            ad = (getattr(args, 'ad', None) or '').encode()
+            pt = hske_nla3_aead_decrypt(K, BitArray(nbits, nonce_int),
+                                        _fit(E_int, nbits // 8, 'E', 'pem'),
+                                        _fit(tag_int, 32, 'tag', 'pem'), ad)
+            if pt is None:
+                sys.exit("dec: authentication tag mismatch — "
+                         "ciphertext corrupt, wrong key, or wrong --ad")
+            _write_file(out_path, pt)
+            return
+
+        if algo in _AEAD_ALGOS and args.ad is not None:
+            # TODO #378: format tags 0 and 1 have no tag to bind associated data to.
+            sys.exit(f"dec: --ad given, but this {algo} ciphertext is not "
                      "an AEAD one (it has no tag to bind it to)")
-        if algo == 'hske-nla1':
+        if algo in _AEAD_ALGOS:
             _warn_no_integrity('dec', algo)
         if algo == 'hske':
             D = fscx_revolve(E, K, 3 * nbits // 4)
@@ -4966,10 +4992,11 @@ def build_parser():
     en.add_argument('--in',  required=True, dest='in')
     en.add_argument('--out', required=True)
     en.add_argument('--aead', action='store_true',
-                    help='HSKE-NL-AEAD authenticated encryption (hske-nla1 only)')
+                    help='authenticated encryption (hske-nla1: HSKE-NL-AEAD; '
+                         'hske-nla3: HSKE-NL-A3-AEAD, TODO #430)')
     en.add_argument('--ad', default=None,
                     help='associated data bound into the AEAD tag (hske-duplex, '
-                         'hske-duplex3, or hske-nla1 with --aead; refused elsewhere)')
+                         'hske-duplex3, or hske-nla1/hske-nla3 with --aead; refused elsewhere)')
 
     # dec
     de = sub.add_parser('dec', help='Decrypt', epilog=_no_integrity_epilog(),

@@ -60,8 +60,8 @@ final class CliFlagTable {
         "                               hske-duplex3 hpke hpke-nl hpke-nl3\n" +
         "                               hpke-stern-kem\n" +
         "                       NO INTEGRITY (TODO #414): hske hske-nla1 (unless --aead)\n" +
-        "                               hske-nla2 hske-nla3 hpke hpke-nl hpke-nl3\n" +
-        "                               hpke-stern-kem\n" +
+        "                               hske-nla2 hske-nla3 (unless --aead) hpke hpke-nl\n" +
+        "                               hpke-nl3 hpke-stern-kem\n" +
         "  decfile              --algo --in --key --out\n" +
         "                       --algo: hske-nla1\n" +
         "  dgst                 --algo --in --out\n" +
@@ -71,8 +71,8 @@ final class CliFlagTable {
         "                               hske-duplex3 hpke hpke-nl hpke-nl3\n" +
         "                               hpke-stern-kem\n" +
         "                       NO INTEGRITY (TODO #414): hske hske-nla1 (unless --aead)\n" +
-        "                               hske-nla2 hske-nla3 hpke hpke-nl hpke-nl3\n" +
-        "                               hpke-stern-kem\n" +
+        "                               hske-nla2 hske-nla3 (unless --aead) hpke hpke-nl\n" +
+        "                               hpke-nl3 hpke-stern-kem\n" +
         "  encfile              --algo --in --key --out\n" +
         "                       --algo: hske-nla1\n" +
         "  fpe                  --context --decrypt --encrypt --in --key --out --v3\n" +

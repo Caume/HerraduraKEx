@@ -121,7 +121,8 @@ HELPER = {
 # equal.  Inputs are drawn from the shared `rnd` so both modules see the same
 # bytes.  BitArray values are built per-module so the types match.
 
-VERIFIERS = {"hpks_stern_f_verify", "hcred_verify", "hcred_cred_verify"}
+VERIFIERS = {"hpks_stern_f_verify", "hcred_verify", "hcred_cred_verify",
+             "hske_nla3_aead_decrypt"}
 
 
 def _norm(x):
@@ -212,6 +213,17 @@ def _prim_revolve_v3(H, S, r):
             S.nl_fscx_revolve_v3(_ba(S, n, a), _ba(S, n, b), rv).uint)
 
 
+def _prim_a3_aead_encrypt(H, S, r):
+    """TODO #430: (ct, tag) of HSKE-NL-A3-AEAD under an explicit nonce, at an
+    irregular length so the last keystream block is partial."""
+    n = 256
+    k, nv = r.getrandbits(n), r.getrandbits(n)
+    pt = bytes(r.getrandbits(8) for _ in range(1 + r.randrange(80)))
+    ad = bytes(r.getrandbits(8) for _ in range(r.randrange(20)))
+    return (H.hske_nla3_aead_encrypt(_ba(H, n, k), pt, ad, nonce=_ba(H, n, nv))[1:],
+            S.hske_nla3_aead_encrypt(_ba(S, n, k), pt, ad, nonce=_ba(S, n, nv))[1:])
+
+
 def _prim_chi(H, S, r):
     n = 256
     v = r.getrandbits(n)
@@ -270,6 +282,7 @@ PARITY_PRIMITIVES = {
     "_stern_hash": _prim_stern_hash,
     "_stern_gen_perm": _prim_stern_perm,
     "_rnl_poly_mul": _prim_rnl_poly_mul,
+    "hske_nla3_aead_encrypt": _prim_a3_aead_encrypt,
 }
 
 # Primitives covered transitively by one of the above (same family, exercised by
@@ -407,6 +420,48 @@ def run_verifier_parity(H, S, fails):
             print("  VERIFIER hpks_stern_f: suite verifier rejects wrong-statement and tamper")
 
 
+def run_a3_aead_parity(H, S, fails):
+    """TODO #430: HSKE-NL-A3-AEAD's decrypt is a verifier.  An honest artifact is
+    cross-decrypted BOTH WAYS, then a flipped ciphertext, a flipped tag, a wrong
+    --ad, a wrong key, a wrong nonce and an HSKE-NL-AEAD (A1) artifact under the
+    same inputs must each be REJECTED -- asserted against the SHIPPED decrypt as
+    well as the copy, so a shipped verifier that accepts one fails here even if
+    the copy shares the bug (#409)."""
+    r = random.Random(0xA3AE)
+    n = 256
+    k, nv = r.getrandbits(n), r.getrandbits(n)
+    pt = bytes(r.getrandbits(8) for _ in range(45))
+    ad = b"a3-parity"
+    for src, dst, label in ((S, H, "suite enc -> harness dec"),
+                            (H, S, "harness enc -> suite dec")):
+        _, ct, tag = src.hske_nla3_aead_encrypt(_ba(src, n, k), pt, ad, nonce=_ba(src, n, nv))
+        if dst.hske_nla3_aead_decrypt(_ba(dst, n, k), _ba(dst, n, nv), ct, tag, ad) != pt:
+            fails.append(f"hske_nla3_aead: {label} did not accept an honest artifact")
+        else:
+            print(f"  VERIFIER hske_nla3_aead: {label} accepts")
+    for mod, who in ((S, "suite"), (H, "harness")):
+        K, N = _ba(mod, n, k), _ba(mod, n, nv)
+        _, ct, tag = mod.hske_nla3_aead_encrypt(K, pt, ad, nonce=N)
+        if mod.hske_nla3_aead_decrypt(K, N, ct, tag, ad) != pt:
+            fails.append(f"hske_nla3_aead: {who} decrypt rejected an honest artifact")
+            continue
+        _, ct1, tag1 = S.hske_nl_aead_encrypt(_ba(S, n, k), pt, ad, nonce=_ba(S, n, nv))
+        cases = {
+            "flipped ct":  (K, N, bytes([ct[0] ^ 1]) + ct[1:], tag, ad),
+            "flipped tag": (K, N, ct, bytes([tag[0] ^ 1]) + tag[1:], ad),
+            "wrong ad":    (K, N, ct, tag, ad + b"x"),
+            "wrong key":   (_ba(mod, n, k ^ 1), N, ct, tag, ad),
+            "wrong nonce": (K, _ba(mod, n, nv ^ 1), ct, tag, ad),
+            "A1 artifact": (K, N, ct1, tag1, ad),
+        }
+        before = len(fails)
+        for what, args in cases.items():
+            if mod.hske_nla3_aead_decrypt(*args) is not None:
+                fails.append(f"hske_nla3_aead: {who} decrypt ACCEPTED: {what}")
+        if who == "suite" and len(fails) == before:
+            print("  VERIFIER hske_nla3_aead: suite decrypt rejects " + ", ".join(cases))
+
+
 def _stern_verify_cross(mod, msg_v, sig, seed_v, syn, n):
     """Verify, in `mod`, a signature produced by the other module, rebuilding the
     message/seed as mod's BitArray and translating the sig's BitArray components."""
@@ -503,6 +558,7 @@ def main():
     H = _load(HARNESS, "herradura_harness")
     run_primitive_parity(H, S, trials=16, fails=fails)
     run_verifier_parity(H, S, fails=fails)
+    run_a3_aead_parity(H, S, fails=fails)
     run_zkp_parity(H, S, fails=fails)
 
     if fails:

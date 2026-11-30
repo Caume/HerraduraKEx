@@ -724,6 +724,94 @@ public final class HerraduraNl {
     }
 
     // -----------------------------------------------------------------
+    // HSKE-NL-A3-AEAD: integrity for HSKE-NL-A3 (TODO #430).
+    //
+    // Encrypt-then-MAC over a counter keystream from the NL-FSCX v3
+    // permutation (HSKE-NL-A3's block function), 256-bit keys only:
+    //   K_enc = HFSCX-256-DS(0x33, 0x01 || K)
+    //   K_mac = HFSCX-256-DS(0x33, 0x02 || K)
+    //   ks_i  = nl_fscx_revolve_v3(nonce ^ i, K_enc, R3_VALUE)
+    //   ct    = pt ^ ks          (truncated to len(pt))
+    //   tag   = HMAC-HFSCX-256(K_mac, DS || nonce || len(ad) || ad || len(ct) || ct)
+    // DS = "HSKE-NL-A3-AEAD-v1" differs from HSKE-NL-AEAD's and the subkeys
+    // are hash outputs, so an A1 --aead tag never verifies here.  Never reuse
+    // a (key, nonce) pair: a repeat is a two-time pad.
+    // -----------------------------------------------------------------
+
+    private static final byte[] A3_AEAD_DS =
+        "HSKE-NL-A3-AEAD-v1".getBytes(StandardCharsets.US_ASCII);
+    /** HFSCX-256-DS byte of the two A3-AEAD subkeys. */
+    public static final int A3_AEAD_SUBKEY_DS = 0x33;
+
+    /** {K_enc as 32 bytes, K_mac as 32 bytes}. */
+    static byte[][] hskeNla3AeadSubkeys(BitArray key, BitArray nonce) {
+        if (key.size() != N) {
+            throw new IllegalArgumentException("hske_nla3_aead: key must be " + N + " bits");
+        }
+        if (nonce.size() != N) {
+            throw new IllegalArgumentException("hske_nla3_aead: nonce must be " + N + " bits");
+        }
+        byte[] kb = key.toBytes();
+        byte[] buf = new byte[1 + kb.length];
+        System.arraycopy(kb, 0, buf, 1, kb.length);
+        buf[0] = 0x01;
+        byte[] kEnc = Hfscx256.hashDs(A3_AEAD_SUBKEY_DS, buf);
+        buf[0] = 0x02;
+        byte[] kMac = Hfscx256.hashDs(A3_AEAD_SUBKEY_DS, buf);
+        java.util.Arrays.fill(buf, (byte) 0);
+        return new byte[][] { kEnc, kMac };
+    }
+
+    static byte[] hskeNla3AeadXorKs(byte[] kEncBytes, BitArray nonce, byte[] data) {
+        BitArray kEnc = BitArray.fromBytes(kEncBytes, N);
+        byte[] out = new byte[data.length];
+        int nBlocks = (data.length + AEAD_BLOCK - 1) / AEAD_BLOCK;
+        for (int i = 0; i < nBlocks; i++) {
+            byte[] ksBytes = nlFscxRevolveV3(nonce.xorUint(i), kEnc, R3_VALUE).toBytes();
+            int off = i * AEAD_BLOCK;
+            int len = Math.min(AEAD_BLOCK, data.length - off);
+            for (int j = 0; j < len; j++) {
+                out[off + j] = (byte) (data[off + j] ^ ksBytes[j]);
+            }
+        }
+        return out;
+    }
+
+    static byte[] hskeNla3AeadTag(byte[] kMac, BitArray nonce, byte[] ad, byte[] ct) {
+        byte[] nonceBytes = nonce.toBytes();
+        byte[] buf = new byte[A3_AEAD_DS.length + nonceBytes.length + 8 + ad.length + 8 + ct.length];
+        int off = 0;
+        System.arraycopy(A3_AEAD_DS, 0, buf, off, A3_AEAD_DS.length); off += A3_AEAD_DS.length;
+        System.arraycopy(nonceBytes, 0, buf, off, nonceBytes.length); off += nonceBytes.length;
+        writeBe64(buf, off, ad.length);                               off += 8;
+        System.arraycopy(ad, 0, buf, off, ad.length);                 off += ad.length;
+        writeBe64(buf, off, ct.length);                               off += 8;
+        System.arraycopy(ct, 0, buf, off, ct.length);
+        return Hfscx256.hmacHfscx256(kMac, buf);
+    }
+
+    /** HSKE-NL-A3-AEAD encrypt under a caller-supplied nonce.  Never reuse
+     *  (key, nonce). */
+    public static AeadCt hskeNla3AeadEncrypt(BitArray key, BitArray nonce,
+                                             byte[] ad, byte[] pt) {
+        byte[][] sk = hskeNla3AeadSubkeys(key, nonce);
+        byte[] ct = hskeNla3AeadXorKs(sk[0], nonce, pt);
+        return new AeadCt(nonce, ct, hskeNla3AeadTag(sk[1], nonce, ad, ct));
+    }
+
+    /** Verify-then-decrypt.  Returns null if the tag does not authenticate
+     *  (ct, ad) under (key, nonce).  The comparison is constant-time. */
+    public static byte[] hskeNla3AeadDecrypt(BitArray key, BitArray nonce,
+                                             byte[] ad, byte[] ct, byte[] tag) {
+        byte[][] sk = hskeNla3AeadSubkeys(key, nonce);
+        byte[] expected = hskeNla3AeadTag(sk[1], nonce, ad, ct);
+        if (!java.security.MessageDigest.isEqual(expected, tag)) {
+            return null;
+        }
+        return hskeNla3AeadXorKs(sk[0], nonce, ct);
+    }
+
+    // -----------------------------------------------------------------
     // HSKE-NL-A2: revolve-mode, bijective NL-FSCX v2.
     // -----------------------------------------------------------------
 
