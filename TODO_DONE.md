@@ -28191,3 +28191,69 @@ To do:
 The row stays demo-only either way.  This is about the `--level 128` claim, not a rating.
 
 Status: **DONE v20.0.0** — `SecurityProofsCode/stern_l_sieving_isd.py` writes DEEK24's sieving-ISD (GJN and coded-hash near-neighbour searches) and depth-3 BJMM into cost formulas, calibrated to DEEK24 Table 1 within 0.0003 and to BIKE's levels within 2 bits; at t/N = 1/16 sieving trails BJMM (152.4 concrete, 140.4 even less 2026/633's 12 bits), depth-3 BJMM binds at 2^133.5, so N = 2304 keeps 128 bits with 5.5 over the bar (SecurityProofs-10.md §11.84); no parameter change.
+
+---
+
+### #430: integrity for HSKE-NL-A3
+
+**Why.**  HSKE-NL-A3 (`enc --algo hske-nla3`) is the symmetric variant SECURITY.md says to
+prefer, yet it is one of the `enc` algos with NO integrity check (TODO #414's table marks it
+`'none'`): a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0.  The
+only authenticated paths today are `hske-duplex`, `hske-duplex3`, `hske-nla1 --aead`
+(ciphertext format tag 2, TODO #95) and `encfile`.  So the recommended cipher and an
+authenticated cipher are currently two different choices.  A3 is also DETERMINISTIC
+(identical `(P, K)` gives identical `E`) and single-block: `_encode_sym_ct` writes it as
+format tag 0, one n-bit block and no nonce.
+
+**What to build.**  An authenticated mode for A3 behind the existing `--aead` / `--ad`
+flags, which TODO #378's `_aead_flags_ok` today restricts to `hske-nla1`.
+
+* **Construction.**  The recommendation is encrypt-then-MAC with the tag computed the way
+  HSKE-NL-AEAD computes it (`_hske_nl_aead_tag`: HFSCX-256-MAC over
+  `DS || nonce || ad_len || ad || ct_len || ct`), under:
+  * a MAC subkey derived from K, never K itself;
+  * a DS string of its own (not `HSKE-NL-AEAD-v1`), so an A1 tag never verifies as an A3 tag;
+  * a fresh nonce mixed into the cipher's input, so the authenticated mode also removes the
+    determinism constraint.
+  SIV (tag = MAC(AD || P), then the tag tweaks the encryption) is the alternative if
+  nonce-misuse resistance is wanted.  Either way, write the choice down in SPEC.md before
+  writing code.
+* **Multi-block.**  The authenticated mode should accept arbitrary-length input, as A1's
+  does.  Decide whether that means a mode of operation over the v3 permutation or keeps A3
+  single-block, and state it in SPEC.md.
+* **Wire format.**  This needs a new ciphertext format tag for `hske-nla3` beside tag 0.
+  That means:
+  * a `PEM_DER_ITEMS` row and a `PEM_DER_FIELD_CAPS` row in `spec/generate_spec.py`;
+  * a template in `CliTest/lib_der_fixtures.sh` and a cell in
+    `CliTest/test_canonical_encoding_matrix.sh`;
+  * a pinned artifact in `KAT/pem/`.
+* **Versioning.**  This is new surface that breaks nothing: existing tag-0 A3 ciphertexts
+  keep decrypting, so it is a MINOR bump, not MAJOR.
+
+**Where it has to land.**
+* All four CLIs: the enc/dec paths, the `_aead_flags_ok` restriction, and the TODO #414
+  integrity entry for `hske-nla3`, which goes from `'none'` to `'aead-flag'` along with its
+  warning text.
+* `herradura.h` and the Go, Python and Java suites, plus the cli_support entries and flag
+  matrix in `spec/`.
+* The suite parity censuses (`check_language_parity.py`) and the KAT vectors.
+* SECURITY.md's HSKE-NL-A3 row, SPEC.md's integrity note (TODO #414), and llms.txt.
+
+**Tests (CLAUDE.md rules).**
+* Every rejection test starts with an accept-control: a good tag decrypts, and the output
+  bytes are compared.
+* Each of these must be refused, with each negative control shown to fire:
+  * a ciphertext bit flip;
+  * a tag bit flip;
+  * an AD change;
+  * the wrong key;
+  * an A1 `--aead` tag offered as A3.
+* Run everything at a second width as well as 256 (TODO #313's lesson).
+* Add a 4x4 cross-CLI case in the style of `CliTest/test_aead.sh`.
+* On the Python harness's copy, cross-verify both ways against the SHIPPED verifier
+  (TODO #416).
+
+**Out of scope.**  This item covers integrity only.  It changes nothing in A3's
+confidentiality conjecture (TODO #345) or the v3 round itself.
+
+Status: **DONE v20.0.0** — `enc --algo hske-nla3 --aead [--ad]` is HSKE-NL-A3-AEAD in all four suites and CLIs: encrypt-then-MAC, with a v3 counter keystream under K_enc and an HMAC-HFSCX-256 tag under K_mac, both hashed from K with DS byte 0x33 (SPEC.md §9.2; the user chose CTR + EtM over SIV).  Two departures from the plan above.  First, it reuses ciphertext format tag 2, the A1 --aead layout, instead of a new tag: no PEM/DER row changes, and the tag's domain separation keeps A1 and A3 apart, which every test below asserts.  Second, `enc` stays single-block like every other `enc --algo`, while the library functions take any length.  256-bit only, so no second width applies; a 64-bit key is refused.  Tests: harness [28] and Java [33], check_suite_parity.py, test_aead.sh (128 checks), KAT/pem/n1024_nla3_aead_ct.pem, test_wrong_secret_matrix.sh and test_single_block_enc.sh.

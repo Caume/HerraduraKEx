@@ -902,7 +902,23 @@ $CLI dec --algo hske-nla1 --ad "header-v1" \
 All four CLIs accept the same `--aead` and `--ad` flags. AEAD PEMs are
 cross-language compatible — see `CliTest/test_aead.sh` for a 16-way interop test.
 
-`hske-nla1 --aead` operates on a single 32-byte block. For **arbitrary-length**
+`hske-nla3` takes the same two flags (TODO #430). Its authenticated mode,
+HSKE-NL-A3-AEAD, is encrypt-then-MAC over a counter keystream from the NL-FSCX
+v3 permutation, with an HMAC-HFSCX-256 tag (SPEC.md §9.2). Use it when you want
+the cipher SECURITY.md recommends together with a tag:
+
+```bash
+$CLI enc --algo hske-nla3 --aead --ad "header-v1" \
+         --key alice_sk.pem --in msg.bin --out ct_a3.pem
+$CLI dec --algo hske-nla3 --ad "header-v1" \
+         --key alice_sk.pem --in ct_a3.pem --out recovered.bin
+```
+
+Both `--aead` modes write the same ciphertext layout. An `hske-nla1` artifact
+fails `dec --algo hske-nla3`'s tag check, and the reverse, so pass the `--algo`
+the ciphertext was made with.
+
+Both `--aead` modes operate on a single 32-byte block. For **arbitrary-length**
 single-pass authenticated encryption, use the `hske-duplex` algorithm (a
 MonkeyDuplex sponge AEAD over `nl_fscx_revolve_v2`):
 

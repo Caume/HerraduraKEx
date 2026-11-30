@@ -4602,10 +4602,24 @@ static void test_hske_nl_aead(void)
         0x39,0x53,0x10,0x25,0x65,0x4f,0xa3,0x03,0x43,0xaa,0x85,0xb7,
         0xd1,0x77,0x38,0xef,0xd2,0x36,0x18,0x39
     };
+    /* TODO #430: HSKE-NL-A3-AEAD under the same key and nonce, ad "hdr". */
+    static const uint8_t kat3_ct[44] = {
+        0xd5,0x85,0x3f,0x79,0x18,0x72,0xb5,0xfa,0x4c,0x01,0x31,0x60,
+        0x41,0x73,0x9c,0x28,0x8a,0x0c,0x02,0x4f,0x90,0x59,0xd0,0x99,
+        0x64,0x9d,0xa2,0x34,0x2a,0xb5,0x70,0x20,0x55,0x9f,0x82,0x48,
+        0xc7,0xbd,0x69,0xa4,0x01,0xd3,0x42,0xdc
+    };
+    static const uint8_t kat3_tag[32] = {
+        0xd2,0xb8,0xb4,0xde,0xde,0x69,0x84,0xb3,0x00,0x34,0x81,0xa3,
+        0x48,0x14,0x3d,0x2c,0x15,0x87,0xe6,0x42,0xcc,0x25,0xf7,0x92,
+        0x48,0xde,0xe1,0x17,0x5a,0xf3,0x3a,0xf6
+    };
     FILE *urnd = fopen("/dev/urandom", "rb");
     BitArray key = BA_INIT, nonce = BA_INIT, bad_key = BA_INIT, bad_nonce = BA_INIT;
     uint8_t ct[128], tag[32], rec[128], pt[128], ad[17], bad[128];
+    uint8_t ct3[128], tag3[32];
     int t, trials, ok_kat, ok_rt = 0, ok_tamper = 0, i;
+    int ok_kat3, ok_rt3 = 0, ok_tamper3 = 0, ok_cross = 0;
 
     printf("[28] HSKE-NL-AEAD (TODO #95) — round-trip, tamper rejection, "
            "cross-language KAT  [NEW]\n");
@@ -4615,6 +4629,10 @@ static void test_hske_nl_aead(void)
                          (const uint8_t *)"HSKE-NL-AEAD cross-language vector, 41 bytes!",
                          45, ct, tag);
     ok_kat = (memcmp(ct, kat_ct, 45) == 0 && memcmp(tag, kat_tag, 32) == 0);
+    hske_nla3_aead_encrypt(&key, &nonce, (const uint8_t *)"hdr", 3,
+                           (const uint8_t *)"HSKE-NL-A3-AEAD cross-language vector, 44 B!",
+                           44, ct3, tag3);
+    ok_kat3 = (memcmp(ct3, kat3_ct, 44) == 0 && memcmp(tag3, kat3_tag, 32) == 0);
 
     trials = TEST_ROUNDS(50); if (trials > 50) trials = 50;
     for (t = 0; t < trials; t++) {
@@ -4641,12 +4659,38 @@ static void test_hske_nl_aead(void)
             r4 = hske_nl_aead_decrypt(&key, &bad_nonce, ad, ad_len, ct, pt_len, tag, rec);
             r5 = hske_nl_aead_decrypt(&bad_key, &nonce, ad, ad_len, ct, pt_len, tag, rec);
             if (!r1 && !r2 && !r3 && !r4 && !r5) ok_tamper++;
+
+            /* TODO #430: the same five axes against HSKE-NL-A3-AEAD, on the
+               same (key, nonce, ad, pt); the round-trip is the accept-control.
+               Then each scheme's artifact handed to the OTHER's decrypt: both
+               are format tag 2 on the wire, so only the tag keeps them apart. */
+            hske_nla3_aead_encrypt(&key, &nonce, ad, ad_len, pt, pt_len, ct3, tag3);
+            if (hske_nla3_aead_decrypt(&key, &nonce, ad, ad_len, ct3, pt_len, tag3, rec)
+                    && memcmp(rec, pt, pt_len) == 0)
+                ok_rt3++;
+            memcpy(bad, ct3, pt_len); bad[0] ^= 1;
+            memcpy(bad_tag, tag3, 32); bad_tag[0] ^= 1;
+            r1 = hske_nla3_aead_decrypt(&key, &nonce, ad, ad_len, bad, pt_len, tag3, rec);
+            r2 = hske_nla3_aead_decrypt(&key, &nonce, ad, ad_len, ct3, pt_len, bad_tag, rec);
+            r3 = hske_nla3_aead_decrypt(&key, &nonce, bad_ad, ad_len + 1, ct3, pt_len, tag3, rec);
+            r4 = hske_nla3_aead_decrypt(&key, &bad_nonce, ad, ad_len, ct3, pt_len, tag3, rec);
+            r5 = hske_nla3_aead_decrypt(&bad_key, &nonce, ad, ad_len, ct3, pt_len, tag3, rec);
+            if (!r1 && !r2 && !r3 && !r4 && !r5) ok_tamper3++;
+            if (!hske_nla3_aead_decrypt(&key, &nonce, ad, ad_len, ct, pt_len, tag, rec)
+                    && !hske_nl_aead_decrypt(&key, &nonce, ad, ad_len, ct3, pt_len, tag3, rec))
+                ok_cross++;
         }
     }
     fclose(urnd);
     printf("    kat=%s  roundtrip=%d/%d  tamper_reject=%d/%d  [%s]\n",
            ok_kat ? "PASS" : "FAIL", ok_rt, trials, ok_tamper, trials,
            (ok_kat && ok_rt == trials && ok_tamper == trials) ? "PASS" : "FAIL");
+    printf("    HSKE-NL-A3-AEAD (TODO #430): kat=%s  roundtrip=%d/%d  "
+           "tamper_reject=%d/%d  a1_a3_cross_reject=%d/%d  [%s]\n",
+           ok_kat3 ? "PASS" : "FAIL", ok_rt3, trials, ok_tamper3, trials,
+           ok_cross, trials,
+           (ok_kat3 && ok_rt3 == trials && ok_tamper3 == trials && ok_cross == trials)
+               ? "PASS" : "FAIL");
     putchar('\n');
 }
 

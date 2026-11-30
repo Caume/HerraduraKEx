@@ -1526,6 +1526,13 @@ func testHskeNlAead() {
 		"d6f79a7caf75d073b25eb5107199f6fce5a29cd6428acc4537a2d2f3820ac4b6ee086d6b657734a37af5228e93" &&
 		fmt.Sprintf("%x", katTag) ==
 			"77f81d25cb1a4832a07a699839531025654fa30343aa85b7d17738efd2361839"
+	// TODO #430: HSKE-NL-A3-AEAD under the same key and nonce, ad "hdr".
+	kat3Ct, kat3Tag := HskeNla3AeadEncrypt(katKey, katNonce, []byte("hdr"),
+		[]byte("HSKE-NL-A3-AEAD cross-language vector, 44 B!"))
+	okKat3 := fmt.Sprintf("%x", kat3Ct) ==
+		"d5853f791872b5fa4c01316041739c288a0c024f9059d099649da2342ab57020559f8248c7bd69a401d342dc" &&
+		fmt.Sprintf("%x", kat3Tag) ==
+			"d2b8b4dede6984b3003481a348143d2c1587e642cc25f79248dee1175af33af6"
 
 	// Round-trip + tamper rejection over random inputs of irregular lengths
 	trials := testRounds(50)
@@ -1533,6 +1540,7 @@ func testHskeNlAead() {
 		trials = 50
 	}
 	okRt, okTamper := 0, 0
+	okRt3, okTamper3, okCross := 0, 0, 0
 	for t := 0; t < trials; t++ {
 		key := NewRandBitArray(256)
 		nonce := NewRandBitArray(256)
@@ -1556,6 +1564,30 @@ func testHskeNlAead() {
 		if !r1 && !r2 && !r3 && !r4 && !r5 {
 			okTamper++
 		}
+
+		// TODO #430: the same five axes against HSKE-NL-A3-AEAD, on the same
+		// (key, nonce, ad, pt); the round-trip is the accept-control.  Then
+		// each scheme's artifact handed to the OTHER's decrypt: both are
+		// format tag 2 on the wire, so only the tag keeps them apart.
+		ct3, tag3 := HskeNla3AeadEncrypt(key, nonce, ad, pt)
+		if rec, ok := HskeNla3AeadDecrypt(key, nonce, ad, ct3, tag3); ok && bytes.Equal(rec, pt) {
+			okRt3++
+		}
+		badCt3 := append([]byte{ct3[0] ^ 1}, ct3[1:]...)
+		badTag3 := append([]byte{tag3[0] ^ 1}, tag3[1:]...)
+		_, q1 := HskeNla3AeadDecrypt(key, nonce, ad, badCt3, tag3)
+		_, q2 := HskeNla3AeadDecrypt(key, nonce, ad, ct3, badTag3)
+		_, q3 := HskeNla3AeadDecrypt(key, nonce, append(append([]byte{}, ad...), 'x'), ct3, tag3)
+		_, q4 := HskeNla3AeadDecrypt(key, badNonce, ad, ct3, tag3)
+		_, q5 := HskeNla3AeadDecrypt(badKey, nonce, ad, ct3, tag3)
+		if !q1 && !q2 && !q3 && !q4 && !q5 {
+			okTamper3++
+		}
+		_, x1 := HskeNla3AeadDecrypt(key, nonce, ad, ct, tag)
+		_, x2 := HskeNlAeadDecrypt(key, nonce, ad, ct3, tag3)
+		if !x1 && !x2 {
+			okCross++
+		}
 	}
 	status := "PASS"
 	if !okKat || okRt != trials || okTamper != trials {
@@ -1565,8 +1597,18 @@ func testHskeNlAead() {
 	if !okKat {
 		katStr = "FAIL"
 	}
-	fmt.Printf("    kat=%s  roundtrip=%d/%d  tamper_reject=%d/%d  [%s]\n\n",
+	fmt.Printf("    kat=%s  roundtrip=%d/%d  tamper_reject=%d/%d  [%s]\n",
 		katStr, okRt, trials, okTamper, trials, status)
+	status3, kat3Str := "PASS", "PASS"
+	if !okKat3 {
+		kat3Str = "FAIL"
+	}
+	if !okKat3 || okRt3 != trials || okTamper3 != trials || okCross != trials {
+		status3 = "FAIL"
+	}
+	fmt.Printf("    HSKE-NL-A3-AEAD (TODO #430): kat=%s  roundtrip=%d/%d  "+
+		"tamper_reject=%d/%d  a1_a3_cross_reject=%d/%d  [%s]\n\n",
+		kat3Str, okRt3, trials, okTamper3, trials, okCross, trials, status3)
 }
 
 func testHdrbg() {

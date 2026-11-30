@@ -1101,6 +1101,57 @@ public final class SelfTest {
             }
         }
 
+        // [33], first half: HSKE-NL-A3-AEAD (TODO #430).  The pinned vector the
+        // C/Go/Python harnesses' [28] carry, then the five tamper axes with the
+        // round-trip as accept-control, then each scheme's artifact handed to
+        // the OTHER's decrypt (both are format tag 2 on the wire).  It sits
+        // ahead of the A1 block so it is inside [33]'s span (Java's marker is
+        // the trailing PASS line), and its own pass line is not a marker.
+        {
+            byte[] kb = new byte[32], nb = new byte[32];
+            for (int i = 0; i < 32; i++) { kb[i] = (byte) i; nb[i] = (byte) (0xA0 ^ i); }
+            HerraduraNl.AeadCt kat = HerraduraNl.hskeNla3AeadEncrypt(
+                BitArray.fromBytes(kb, Herradura.N), BitArray.fromBytes(nb, Herradura.N),
+                "hdr".getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+                "HSKE-NL-A3-AEAD cross-language vector, 44 B!".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            boolean okKat = new BigInteger(1, kat.ct).toString(16).equals(
+                    "d5853f791872b5fa4c01316041739c288a0c024f9059d099649da2342ab57020559f8248c7bd69a401d342dc")
+                && new BigInteger(1, kat.tag).toString(16).equals(
+                    "d2b8b4dede6984b3003481a348143d2c1587e642cc25f79248dee1175af33af6");
+            int okRt = 0, okTamper = 0, okCross = 0, trials = 8;
+            for (int i = 0; i < trials; i++) {
+                BitArray key = BitArray.fromBigInteger(new BigInteger(Herradura.N, rng).and(Herradura.MASK), Herradura.N);
+                BitArray nonce = BitArray.fromBigInteger(new BigInteger(Herradura.N, rng).and(Herradura.MASK), Herradura.N);
+                byte[] ad = ("ad-" + i).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                byte[] pt = new byte[40 + i];
+                rng.nextBytes(pt);
+                HerraduraNl.AeadCt c = HerraduraNl.hskeNla3AeadEncrypt(key, nonce, ad, pt);
+                byte[] back = HerraduraNl.hskeNla3AeadDecrypt(key, nonce, ad, c.ct, c.tag);
+                if (c.ct.length == pt.length && back != null && java.util.Arrays.equals(back, pt)) okRt++;
+                byte[] badTag = c.tag.clone(); badTag[i % badTag.length] ^= 1;
+                byte[] badCt = c.ct.clone(); badCt[i % badCt.length] ^= 1;
+                byte[] badAd = ("ad-" + i + "!").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                if (HerraduraNl.hskeNla3AeadDecrypt(key, nonce, ad, c.ct, badTag) == null
+                        && HerraduraNl.hskeNla3AeadDecrypt(key, nonce, ad, badCt, c.tag) == null
+                        && HerraduraNl.hskeNla3AeadDecrypt(key, nonce, badAd, c.ct, c.tag) == null
+                        && HerraduraNl.hskeNla3AeadDecrypt(key, nonce.xorUint(1), ad, c.ct, c.tag) == null
+                        && HerraduraNl.hskeNla3AeadDecrypt(key.xorUint(1), nonce, ad, c.ct, c.tag) == null)
+                    okTamper++;
+                HerraduraNl.AeadCt c1 = HerraduraNl.hskeNlAeadEncrypt(key, nonce, ad, pt);
+                if (HerraduraNl.hskeNla3AeadDecrypt(key, nonce, ad, c1.ct, c1.tag) == null
+                        && HerraduraNl.hskeNlAeadDecrypt(key, nonce, ad, c.ct, c.tag) == null)
+                    okCross++;
+            }
+            if (!okKat || okRt != trials || okTamper != trials || okCross != trials) {
+                System.out.println("FAIL [33] hske_nla3_aead (kat=" + okKat + " roundtrip=" + okRt
+                        + "/" + trials + " tamper_reject=" + okTamper + " a1_a3_cross_reject="
+                        + okCross + ")");
+                fails++;
+            } else {
+                System.out.println("  ok hske_nla3_aead (part of [33])");
+            }
+        }
+
         // [33] HSKE-NL-AEAD round-trip + the three tamper axes (TODO #273).
         //
         // This port had no AEAD primitive at all until #273, and `enc --aead`

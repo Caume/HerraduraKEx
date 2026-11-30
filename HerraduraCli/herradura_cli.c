@@ -3508,7 +3508,13 @@ static int der_i_byte(uint8_t v, uint8_t *out, size_t *olen)
 static int ad_algo(const char *algo)
 {
     return strcmp(algo, "hske-duplex") == 0 || strcmp(algo, "hske-duplex3") == 0 ||
-           strcmp(algo, "hske-nla1") == 0;
+           strcmp(algo, "hske-nla1") == 0 || strcmp(algo, "hske-nla3") == 0;
+}
+
+/* TODO #430: the --algo values --aead authenticates (format tag 2). */
+static int aead_algo(const char *algo)
+{
+    return strcmp(algo, "hske-nla1") == 0 || strcmp(algo, "hske-nla3") == 0;
 }
 
 /* TODO #414: say on stderr that this mode cannot detect a modified ciphertext
@@ -3529,14 +3535,14 @@ static void warn_no_integrity(const char *cmd, const char *algo, int authenticat
 static void aead_flags_ok(const char *cmd, const char *algo, const char *ad, int aead)
 {
     char msg[160];
-    if (aead && strcmp(algo, "hske-nla1") != 0) {
-        snprintf(msg, sizeof msg, "%s: --aead is only for --algo hske-nla1, not '%s'",
-                 cmd, algo);
+    if (aead && !aead_algo(algo)) {
+        snprintf(msg, sizeof msg, "%s: --aead is only for --algo hske-nla1 or "
+                 "hske-nla3, not '%s'", cmd, algo);
         die(msg);
     }
     if (ad && !ad_algo(algo)) {
         snprintf(msg, sizeof msg, "%s: --ad is only for --algo hske-duplex, "
-                 "hske-duplex3 or hske-nla1, not '%s'", cmd, algo);
+                 "hske-duplex3, hske-nla1 or hske-nla3, not '%s'", cmd, algo);
         die(msg);
     }
 }
@@ -4292,6 +4298,35 @@ static void cmd_enc(int argc, char **argv)
 
         } else { /* hske-nla3 — no key check: v3 has no weak class (TODO #255) */
             BitArray E = BA_INIT;
+            const char *ad = get_arg(argc, argv, "--ad");
+            if (has_flag(argc, argv, "--aead")) {
+                /* HSKE-NL-A3-AEAD (TODO #430), format tag 2:
+                   SEQ(2, nonce, E, tag, nbits).  sym256_ok above already
+                   holds the key to 256 bits. */
+                BitArray N_nonce = BA_INIT;
+                uint8_t ct_buf[KEYBYTES], tag[32];
+                FILE *urnd = fopen("/dev/urandom", "rb");
+                if (!urnd) die("cannot open /dev/urandom");
+                ba_rand(&N_nonce, urnd);
+                fclose(urnd);
+                hske_nla3_aead_encrypt(&K, &N_nonce,
+                                       (const uint8_t *)(ad ? ad : ""),
+                                       ad ? strlen(ad) : 0,
+                                       P.b, KEYBYTES, ct_buf, tag);
+                uint8_t it0[8], itn[DER_INT_LEN(KEYBYTES)], itE[DER_INT_LEN(KEYBYTES)];
+                uint8_t itt[DER_INT_LEN(KEYBYTES)], itnb[8];
+                size_t l0, ln, lE, lt, lnb;
+                der_i_byte(2, it0, &l0);
+                der_i32(N_nonce.b, itn, &ln);
+                der_i32(ct_buf, itE, &lE);
+                der_i32(tag, itt, &lt);
+                der_i_n256(itnb, &lnb);
+                const uint8_t *it[5] = {it0, itn, itE, itt, itnb};
+                size_t il[5] = {l0, ln, lE, lt, lnb};
+                seq_and_write(it, il, 5, PEM_CIPHERTEXT, out_path);
+                return;
+            }
+            if (ad) die("enc: --ad requires --aead");
             nl_fscx_revolve_v3_ba(&E, &P, &K, R3_VALUE);
             uint8_t it0[8], itE[DER_INT_LEN(KEYBYTES)], itn[8];
             size_t l0, lE, ln;
@@ -4420,8 +4455,8 @@ static void cmd_dec(int argc, char **argv)
     if (!in_path) die("dec: --in required");
     if (!out_path) die("dec: --out required");   /* TODO #381: was stdout */
     aead_flags_ok("dec", algo, get_arg(argc, argv, "--ad"), 0);
-    /* hske-nla1's integrity is the ciphertext's (format tag 2): warned below. */
-    warn_no_integrity("dec", algo, strcmp(algo, "hske-nla1") == 0);
+    /* hske-nla1/-nla3 integrity is the ciphertext's (format tag 2): warned below. */
+    warn_no_integrity("dec", algo, aead_algo(algo));
 
     /* Load ciphertext PEM. */
     PemKey ct;
@@ -4552,8 +4587,36 @@ static void cmd_dec(int argc, char **argv)
                 write_binary_file(out_path, D.b, (size_t)nb);
                 return;
             }
+        } else if (strcmp(algo, "hske-nla3") == 0 && fmt == 2) {
+            /* HSKE-NL-A3-AEAD (TODO #430), format tag 2:
+               SEQ(2, nonce, E, tag, nbits); the key is 256-bit (sym256_ok). */
+            const char *ad = get_arg(argc, argv, "--ad");
+            BitArray N_nonce = BA_INIT, E_ba = BA_INIT, tag_ba = BA_INIT;
+            uint64_t ct_nbits = 0; size_t i;
+            if (ct.n_items < 5) die("dec: bad hske-nla3 AEAD ciphertext");
+            for (i = 0; i < ct.vlens[4] && i < 8; i++)
+                ct_nbits = (ct_nbits << 8) | ct.vals[4][i];
+            sym256_ok(ct_nbits, "dec hske-nla3", "ciphertext");
+            ba_from_ra(&N_nonce, ct.vals[1], ct.vlens[1]);
+            ba_from_ra(&E_ba,    ct.vals[2], ct.vlens[2]);
+            ba_from_ra(&tag_ba,  ct.vals[3], ct.vlens[3]);
+            pem_key_free(&ct);
+            if (!hske_nla3_aead_decrypt(&K, &N_nonce,
+                                        (const uint8_t *)(ad ? ad : ""),
+                                        ad ? strlen(ad) : 0,
+                                        E_ba.b, KEYBYTES, tag_ba.b, D.b))
+                die("dec: authentication tag mismatch — "
+                    "ciphertext corrupt, wrong key, or wrong --ad");
+            write_binary_file(out_path, D.b, KEYBYTES);
+            return;
         } else {
             if (ct.n_items < 3) die("dec: bad symmetric ciphertext");
+            /* TODO #378 / #430: a ciphertext without a tag has nothing to bind
+               associated data to. */
+            if (strcmp(algo, "hske-nla3") == 0 && get_arg(argc, argv, "--ad"))
+                die("dec: --ad given, but this hske-nla3 ciphertext is not an AEAD "
+                    "one (it has no tag to bind it to)");
+            if (strcmp(algo, "hske-nla3") == 0) warn_no_integrity("dec", algo, 0);
             {   /* The ciphertext's declared width, item[2]: this path used to
                    ignore it and read any artifact at KEYBITS (TODO #356). */
                 uint64_t ct_nbits = 0; size_t i;

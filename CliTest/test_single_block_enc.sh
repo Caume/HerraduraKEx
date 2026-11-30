@@ -165,19 +165,25 @@ CASES+=(
 "enc hske-nla1 --aead, 33 bytes|enc: --algo hske-nla1 $B32 33 bytes|enc --algo hske-nla1 --aead --key $SK --in $TMP/m33 --out {O}"
 "enc hske-nla1 --ad X, no --aead|enc: --ad requires --aead|enc --algo hske-nla1 --key $SK --in $TMP/m32 --ad X --out {O}"
 "enc hske-nla1 --ad '', no --aead|enc: --ad requires --aead|enc --algo hske-nla1 --key $SK --in $TMP/m32 --ad '' --out {O}"
-"enc hske --ad ''|enc: --ad is only for --algo hske-duplex, hske-duplex3 or hske-nla1, not 'hske'|enc --algo hske --key $SK --in $TMP/m32 --ad '' --out {O}"
+"enc hske --ad ''|enc: --ad is only for --algo hske-duplex, hske-duplex3, hske-nla1 or hske-nla3, not 'hske'|enc --algo hske --key $SK --in $TMP/m32 --ad '' --out {O}"
 "dec hske-nla1 format 1 --ad X|dec: --ad given, but this hske-nla1 ciphertext is not an AEAD one|dec --algo hske-nla1 --key $SK --in $TMP/ct_hske-nla1_c.pem --ad X --out {O}"
 "dec hske-nla1 format 1 --ad ''|dec: --ad given, but this hske-nla1 ciphertext is not an AEAD one|dec --algo hske-nla1 --key $SK --in $TMP/ct_hske-nla1_c.pem --ad '' --out {O}"
+"enc hske-nla3 --aead, 33 bytes|enc: --algo hske-nla3 $B32 33 bytes|enc --algo hske-nla3 --aead --key $SK --in $TMP/m33 --out {O}"
+"enc hske-nla3 --aead at 64 bits|enc hske-nla3: requires a 256-bit key; got 64-bit|enc --algo hske-nla3 --aead --key $SK64 --in $TMP/m9 --out {O}"
+"enc hske-nla3 --ad X, no --aead|enc: --ad requires --aead|enc --algo hske-nla3 --key $SK --in $TMP/m32 --ad X --out {O}"
+"enc hske-nla3 --ad '', no --aead|enc: --ad requires --aead|enc --algo hske-nla3 --key $SK --in $TMP/m32 --ad '' --out {O}"
+"dec hske-nla3 format 0 --ad X|dec: --ad given, but this hske-nla3 ciphertext is not an AEAD one|dec --algo hske-nla3 --key $SK --in $TMP/ct_hske-nla3_c.pem --ad X --out {O}"
+"dec hske-nla3 format 0 --ad ''|dec: --ad given, but this hske-nla3 ciphertext is not an AEAD one|dec --algo hske-nla3 --key $SK --in $TMP/ct_hske-nla3_c.pem --ad '' --out {O}"
 )
-for a in hske hske-nla2 hske-nla3 "${ASYM1[@]}" hpke-stern-kem; do
+for a in hske hske-nla2 "${ASYM1[@]}" hpke-stern-kem; do
     kf=$(keyflag $a); dk=$(deckey $a)
     ct="$TMP/ct_${a}_c.pem"; [ "$a" = hpke-stern-kem ] && ct="$TMP/kem_c.pem"
-    CASES+=("enc $a --ad X|enc: --ad is only for --algo hske-duplex, hske-duplex3 or hske-nla1, not '$a'|enc --algo $a $kf --in $TMP/m32 --ad X --out {O}")
-    CASES+=("dec $a --ad X|dec: --ad is only for --algo hske-duplex, hske-duplex3 or hske-nla1, not '$a'|dec --algo $a $dk --in $ct --ad X --out {O}")
+    CASES+=("enc $a --ad X|enc: --ad is only for --algo hske-duplex, hske-duplex3, hske-nla1 or hske-nla3, not '$a'|enc --algo $a $kf --in $TMP/m32 --ad X --out {O}")
+    CASES+=("dec $a --ad X|dec: --ad is only for --algo hske-duplex, hske-duplex3, hske-nla1 or hske-nla3, not '$a'|dec --algo $a $dk --in $ct --ad X --out {O}")
 done
-for a in hske hske-nla2 hske-nla3 hske-duplex hske-duplex3 "${ASYM1[@]}" hpke-stern-kem; do
+for a in hske hske-nla2 hske-duplex hske-duplex3 "${ASYM1[@]}" hpke-stern-kem; do
     kf=$(keyflag $a)
-    CASES+=("enc $a --aead|enc: --aead is only for --algo hske-nla1, not '$a'|enc --algo $a $kf --in $TMP/m32 --aead --out {O}")
+    CASES+=("enc $a --aead|enc: --aead is only for --algo hske-nla1 or hske-nla3, not '$a'|enc --algo $a $kf --in $TMP/m32 --aead --out {O}")
 done
 
 for c in "${LANGS[@]}"; do

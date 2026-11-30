@@ -421,6 +421,34 @@ Two independent constructions, both requiring a pre-shared `n`-bit key
   = P` by the invertibility property of NL-FSCX v2 (§8.2), not by
   re-revolving forward as HSKE (§5.1) does. `K` MUST pass
   `nl_v2_key_is_valid` (§8.2) before use.
+- **HSKE-NL-A3 (revolve mode over NL-FSCX v3).** `E = NL_FSCX_REVOLVE_v3(P,
+  K, R3)` with `R3 = 5n/8 = 160`; decryption is the inverse revolve.  v3's
+  round is the v2 round followed by a Keccak-χ layer (SecurityProofs-8.md
+  §11.34).  `n` MUST be 256.  There is no key check: v3 has no weak-key
+  class.  The mode is deterministic and carries no tag.
+- **HSKE-NL-A3-AEAD (`enc --algo hske-nla3 --aead`, TODO #430).**
+  Encrypt-then-MAC over a counter keystream from the same v3 permutation.
+  `K` and the nonce `N` are 256 bits; `N` MUST be fresh per encryption
+  under `K` (a repeat is a two-time pad, as for A1):
+
+  ```
+  K_enc = HFSCX-256-DS(0x33, 0x01 || K)        K_mac = HFSCX-256-DS(0x33, 0x02 || K)
+  ks_i  = NL_FSCX_REVOLVE_v3(N XOR i, K_enc, R3)    (i in the low 32 bits, big-endian)
+  C     = P XOR (ks_0 || ks_1 || ...)                 (truncated to len(P))
+  T     = HMAC-HFSCX-256(K_mac, "HSKE-NL-A3-AEAD-v1" || N || be64(len(AD)) || AD
+                                || be64(len(C)) || C)
+  ```
+
+  Decryption recomputes `T`, compares it in constant time, and releases
+  plaintext only on a match.  The construction accepts any length; `enc`
+  encrypts one zero-padded 32-byte block and writes ciphertext format tag
+  2, `SEQUENCE(2, N, C, T, n)`, the same layout as `hske-nla1 --aead`.  The
+  layout does not say which algorithm made it.  What keeps the two apart
+  is the tag: the DS string and the hash-derived subkeys differ, so an A1
+  artifact fails A3's check and the reverse.  A `dec --algo hske-nla3` of a
+  format-tag-0 ciphertext is the unauthenticated mode above, and it refuses
+  `--ad`.  Confidentiality needs v3 only as a forward PRF, under the same
+  conjecture the HSKE-NL-A3 rating rests on (SECURITY.md).
 
 ### 9.3. HPKS-NL — Schnorr Signature with NL-FSCX Challenge
 
@@ -814,10 +842,11 @@ particular:
 - Nonce/counter reuse breaks HPKS (§6.2 step 1), HPKE (§7.1 step 1), and
   HSKE-NL-A1 (§9.2) — each MUST use a fresh, non-repeating value per
   operation under a given key.
-- Integrity (TODO #414): only `hske-duplex`, `hske-duplex3`, `hske-nla1 --aead`
-  (ciphertext format tag 2) and `encfile` carry an authentication tag.  Every
-  other `enc --algo` — `hske`, `hske-nla1` without `--aead`, `hske-nla2`,
-  `hske-nla3`, `hpke`, `hpke-nl`, `hpke-nl3` and `hpke-stern-kem` — has NO
+- Integrity (TODO #414, #430): only `hske-duplex`, `hske-duplex3`,
+  `hske-nla1 --aead`, `hske-nla3 --aead` (both ciphertext format tag 2) and
+  `encfile` carry an authentication tag.  Every other `enc --algo` — `hske`,
+  `hske-nla1` and `hske-nla3` without `--aead`, `hske-nla2`, `hpke`,
+  `hpke-nl`, `hpke-nl3` and `hpke-stern-kem` — has NO
   integrity: `dec` of a modified ciphertext, or under the wrong key, writes
   wrong bytes and exits 0.  `hske`, `hske-nla1`, `hpke` and `hpke-stern-kem` are
   moreover predictably malleable, being linear in E: flipping bit j of E flips

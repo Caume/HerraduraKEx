@@ -4,7 +4,7 @@ All notable changes to the Herradura Cryptographic Suite are documented here.
 
 ## [20.0.0] - 2026-11-27
 
-**One release for twenty development steps (TODO #410–#429, and #415's redesign of
+**One release for twenty-one development steps (TODO #410–#430, and #415's redesign of
 HPKS-Ring), eight of them breaking.**  Each breaking change has its own MIGRATING.md
 section: #412 (§54), #413 (§55), #417 (§56), #419 and #420 (§57), #421 (§58), #422
 (§59), #423 (§60) and #415 (§61).  #421 and #422 were interim steps on the ring that
@@ -681,6 +681,43 @@ about 4.5 h at 8 threads).  All 96 sit exactly on the ceiling, none above and no
 So floor = ceiling on the worst class at n = 17, in sample.  A control moves one slope
 just below the ceiling and one just above, and the gate counts both, so a key below the
 ceiling would show.  SecurityProofs-10.md §11.82; TODO #257 stays open past n = 17.
+
+### #430: `hske-nla3 --aead`, integrity for the recommended cipher
+
+SECURITY.md recommends HSKE-NL-A3, but it had no tag, so the recommended cipher and an
+authenticated one were two different choices.  `enc --algo hske-nla3 --aead [--ad X]`
+is now **HSKE-NL-A3-AEAD** (SPEC.md §9.2), in all four suites and CLIs:
+- **Construction:** encrypt-then-MAC.
+  - The keystream is `ks_i = nl_fscx_revolve_v3(nonce ⊕ i, K_enc, 160)`, A3's own
+    permutation in counter mode.
+  - The tag is `HMAC-HFSCX-256(K_mac, "HSKE-NL-A3-AEAD-v1" ‖ nonce ‖ |AD| ‖ AD ‖ |C| ‖ C)`.
+  - The subkeys are `K_enc, K_mac = HFSCX-256-DS(0x33, 0x01 / 0x02 ‖ K)`; DS byte 0x33 is
+    new.
+  - Confidentiality needs v3 only as a forward PRF, under A3's existing conjecture, so no
+    rating moves.  The nonce must not repeat under one key, as for A1.
+- **Wire format:** `enc` writes ciphertext format tag 2, `(2, nonce, E, tag, n)`, the
+  layout `hske-nla1 --aead` already uses, so no PEM/DER table changed.  The layout does
+  not say which algo made it.  The DS string and the hash-derived subkeys do: an A1
+  artifact fails A3's check and the reverse, and every test below asserts that.
+- **Compatibility:** nothing breaks.  Format-tag-0 A3 ciphertexts decrypt as before; `dec
+  --algo hske-nla3 --ad` of one is refused.
+- **CLI surface:**
+  - `--aead` and `--ad` now take `hske-nla3`, and their refusal messages name it.
+  - The integrity table makes `hske-nla3` `aead-flag`.  Every untagged mode's warning now
+    lists `hske-nla3 --aead` among the tagged options.
+- **Tests** (each rejection has its accept-control; each new control was shown to fire
+  against a verifier that skips the tag):
+  - Harness [28] (C/Go/Python) and Java [33] gain a pinned A3 vector, the five tamper axes
+    and an A1↔A3 cross-refusal.
+  - `check_suite_parity.py` holds the Python harness's copy to the shipped encrypt, and
+    cross-verifies the decrypt both ways.  It asserts six rejections against the SHIPPED
+    decrypt.
+  - `CliTest/test_aead.sh` runs its 4×4 matrix for both algos, with an untampered
+    re-encoding as the tamper cells' control.  It also refuses each algo's artifact under
+    the other, at 128 checks in all.
+  - `KAT/pem/n1024_nla3_aead_ct.pem` is a pinned artifact that every CLI must decrypt to
+    `message_n1024.bin`, and must refuse under a wrong `--ad` or as `hske-nla1`.
+  - `test_wrong_secret_matrix.sh` and `test_single_block_enc.sh` gain the A3 cells.
 
 ## [19.0.0] - 2026-11-24
 

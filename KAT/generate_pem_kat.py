@@ -30,6 +30,16 @@ Artifacts per ring size:
     <tag>_alice_session.pem  HERRADURA SESSION KEY  — what Alice must derive
     <tag>_hske_ct.pem        HSKE ciphertext under the key read from the RESPONSE
 
+And, n1024 only (TODO #430):
+
+    n1024_nla3_aead_ct.pem   HSKE-NL-A3-AEAD (`enc --algo hske-nla3 --aead`) of
+                             message_n1024.bin under n1024_alice_session.pem,
+                             --ad NLA3_AEAD_AD, at the fixed nonce NLA3_AEAD_NONCE.
+                             Decrypt-side only: `enc` draws its nonce, so no
+                             CLI can reproduce it, but every CLI must decrypt it
+                             to message_n1024.bin and refuse it under a wrong
+                             --ad or as --algo hske-nla1
+
 And, ring-size-independent (TODO #284) -- HPKE-Stern-KEM, at the deployed
 BIKE-128 parameters.  ONE WIDTH ONLY: C compiles for a single QCMDPC_R, so
 there is no small-r companion as the ring sizes above have:
@@ -166,6 +176,7 @@ def build(n: int, tag: str) -> dict:
         f"{tag}_bob_response.pem": cli._encode_rnl_response(k_bob_int, c_b, hint, n, N_B),
         f"{tag}_alice_session.pem": cli._encode_session_key(k_alice_int, sess_bits),
         f"{tag}_hske_ct.pem": cli._encode_sym_ct("hske", ct.uint, sess_bits),
+        f"_{tag}_session_int": k_alice_int,   # not written: build_all consumes it
     }
 
 
@@ -274,10 +285,30 @@ def build_kem() -> dict:
     }
 
 
+# TODO #430's pinned HSKE-NL-A3-AEAD ciphertext.  The nonce is the input a KAT
+# supplies in place of os.urandom.
+NLA3_AEAD_NONCE = bytes(range(0x30, 0x50))
+NLA3_AEAD_AD = "HerraduraKEx TODO #430 KAT"
+
+
+def build_nla3_aead(key_int: int, message: bytes) -> str:
+    """Format tag 2 (2, nonce, E, tag, n) under the 256-bit session key."""
+    key = suite.BitArray(suite.KEYBITS, key_int)
+    nonce = suite.BitArray(suite.KEYBITS, int.from_bytes(NLA3_AEAD_NONCE, "big"))
+    _n, ct, tag = suite.hske_nla3_aead_encrypt(
+        key, message, NLA3_AEAD_AD.encode(), nonce=nonce)
+    return cli._encode_sym_ct("hske-nla3", int.from_bytes(ct, "big"), suite.KEYBITS,
+                              nonce_int=nonce.uint, tag_int=int.from_bytes(tag, "big"))
+
+
 def build_all() -> dict:
     out = {}
     out.update(build(suite.RNLN, "n1024"))
     out.update(build(64, "n64"))
+    kb = cli._rnl_session_bits(suite.RNLN) // 8
+    out["n1024_nla3_aead_ct.pem"] = build_nla3_aead(
+        out.pop("_n1024_session_int"), MESSAGE[:kb].ljust(kb, b"\0"))
+    out.pop("_n64_session_int")
     out["enc_priv.pem"] = build_envelope(out["n1024_alice_priv.pem"])
     out["enc_priv_zero_ct.pem"] = build_envelope(
         out["n64_alice_priv.pem"], ENC_ZERO_SALT, ENC_ZERO_CT_NONCE)

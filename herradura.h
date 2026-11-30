@@ -2133,6 +2133,112 @@ static int hske_nl_aead_decrypt(const BitArray *key, const BitArray *nonce,
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
+ * HSKE-NL-A3-AEAD: integrity for HSKE-NL-A3 (TODO #430)
+ *
+ * Encrypt-then-MAC over a counter keystream from the NL-FSCX v3 permutation
+ * (HSKE-NL-A3's block function), 256-bit keys only:
+ *   K_enc = HFSCX-256-DS(0x33, 0x01 || K)
+ *   K_mac = HFSCX-256-DS(0x33, 0x02 || K)
+ *   ks_i  = nl_fscx_revolve_v3(nonce XOR i, K_enc, R3_VALUE)
+ *   ct    = pt XOR ks   (truncated to pt_len)
+ *   tag   = HMAC-HFSCX-256(K_mac, DS || nonce || ad_len_be8 || ad || ct_len_be8 || ct)
+ * DS = "HSKE-NL-A3-AEAD-v1" differs from HSKE-NL-AEAD's and the subkeys are
+ * hash outputs, so an A1 --aead tag never verifies here.  Confidentiality
+ * needs v3 only as a forward PRF, under HSKE-NL-A3's own conjecture (TODO
+ * #345).  Never reuse a (key, nonce) pair: a repeat is a two-time pad.
+ * ───────────────────────────────────────────────────────────────────────────── */
+
+#define _A3_AEAD_DS        "HSKE-NL-A3-AEAD-v1"
+#define _A3_AEAD_DS_LEN    18
+#define A3_AEAD_SUBKEY_DS  0x33   /* HFSCX-256-DS byte of the two A3-AEAD subkeys */
+
+static void _hske_nla3_aead_subkeys(const BitArray *key, const BitArray *nonce,
+                                    BitArray *k_enc, uint8_t k_mac[32])
+{
+    uint8_t buf[1 + KEYBYTES];
+    if (key->nbits != KEYBITS) BA_FAIL(BA_E_WIDTH, "hske_nla3_aead: key");
+    if (nonce->nbits != KEYBITS) BA_FAIL(BA_E_WIDTH, "hske_nla3_aead: nonce");
+    memcpy(buf + 1, key->b, KEYBYTES);
+    buf[0] = 0x01;
+    ba_zero_w(k_enc, KEYBITS);
+    hfscx_256_ds(A3_AEAD_SUBKEY_DS, buf, sizeof buf, NULL, k_enc->b);
+    buf[0] = 0x02;
+    hfscx_256_ds(A3_AEAD_SUBKEY_DS, buf, sizeof buf, NULL, k_mac);
+    memset(buf, 0, sizeof buf);
+}
+
+static void _hske_nla3_aead_xor_ks(const BitArray *k_enc, const BitArray *nonce,
+                                   const uint8_t *in, size_t len, uint8_t *out)
+{
+    BitArray x = BA_INIT, ks = BA_INIT;
+    size_t off, blk, j;
+    uint32_t i = 0;
+    for (off = 0; off < len; off += KEYBYTES, i++) {
+        blk = (len - off < KEYBYTES) ? len - off : KEYBYTES;
+        x = *nonce;
+        x.b[KEYBYTES-4] ^= (uint8_t)((i >> 24) & 0xFF);
+        x.b[KEYBYTES-3] ^= (uint8_t)((i >> 16) & 0xFF);
+        x.b[KEYBYTES-2] ^= (uint8_t)((i >>  8) & 0xFF);
+        x.b[KEYBYTES-1] ^= (uint8_t)( i        & 0xFF);
+        nl_fscx_revolve_v3_ba(&ks, &x, k_enc, R3_VALUE);
+        for (j = 0; j < blk; j++) out[off + j] = in[off + j] ^ ks.b[j];
+    }
+}
+
+static void _hske_nla3_aead_tag(const uint8_t k_mac[32], const BitArray *nonce,
+                                const uint8_t *ad, size_t ad_len,
+                                const uint8_t *ct, size_t ct_len,
+                                uint8_t tag_out[32])
+{
+    size_t len = _A3_AEAD_DS_LEN + KEYBYTES + 8 + ad_len + 8 + ct_len, off;
+    uint8_t *buf = (uint8_t *)malloc(len);
+    if (!buf) { fprintf(stderr, "hske_nla3_aead: out of memory\n"); exit(1); }
+    memcpy(buf, _A3_AEAD_DS, _A3_AEAD_DS_LEN);
+    off = _A3_AEAD_DS_LEN;
+    memcpy(buf + off, nonce->b, KEYBYTES);          off += KEYBYTES;
+    _hske_nl_aead_be64(buf + off, (uint64_t)ad_len); off += 8;
+    if (ad_len) memcpy(buf + off, ad, ad_len);
+    off += ad_len;
+    _hske_nl_aead_be64(buf + off, (uint64_t)ct_len); off += 8;
+    if (ct_len) memcpy(buf + off, ct, ct_len);
+    hmac_hfscx_256(k_mac, buf, len, tag_out);
+    free(buf);
+}
+
+/* AEAD-encrypt pt_len bytes into ct_out (same length) and tag_out (32 bytes).
+ * Caller supplies a fresh random 256-bit nonce (e.g. via ba_rand). */
+static void hske_nla3_aead_encrypt(const BitArray *key, const BitArray *nonce,
+                                   const uint8_t *ad, size_t ad_len,
+                                   const uint8_t *pt, size_t pt_len,
+                                   uint8_t *ct_out, uint8_t tag_out[32])
+{
+    BitArray k_enc = BA_INIT;
+    uint8_t k_mac[32];
+    _hske_nla3_aead_subkeys(key, nonce, &k_enc, k_mac);
+    _hske_nla3_aead_xor_ks(&k_enc, nonce, pt, pt_len, ct_out);
+    _hske_nla3_aead_tag(k_mac, nonce, ad, ad_len, ct_out, pt_len, tag_out);
+    memset(k_mac, 0, sizeof k_mac);
+}
+
+/* Verify-then-decrypt.  Returns 1 and writes ct_len bytes to pt_out on
+ * success; returns 0 (pt_out untouched) if the tag does not authenticate. */
+static int hske_nla3_aead_decrypt(const BitArray *key, const BitArray *nonce,
+                                  const uint8_t *ad, size_t ad_len,
+                                  const uint8_t *ct, size_t ct_len,
+                                  const uint8_t tag[32], uint8_t *pt_out)
+{
+    BitArray k_enc = BA_INIT;
+    uint8_t k_mac[32], expected[32];
+    int ok;
+    _hske_nla3_aead_subkeys(key, nonce, &k_enc, k_mac);
+    _hske_nla3_aead_tag(k_mac, nonce, ad, ad_len, ct, ct_len, expected);
+    memset(k_mac, 0, sizeof k_mac);
+    ok = ct_eq32(tag, expected);
+    if (ok) _hske_nla3_aead_xor_ks(&k_enc, nonce, ct, ct_len, pt_out);
+    return ok;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
  * HSKE-NL-V2-Duplex: MonkeyDuplex-style single-pass AEAD (TODO #95 Option 2)
  *
  * Sponge permutation: nl_fscx_revolve_v2(state, tweak, I_VALUE)

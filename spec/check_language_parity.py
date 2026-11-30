@@ -2247,7 +2247,7 @@ _VERDICT_FINGERPRINTS = {
     ("c", 21): "de94a6f57c", ("c", 22): "e38188098b",
     ("c", 23): "6e34b5a147", ("c", 24): "6e34b5a147",
     ("c", 25): "49b930b7b4", ("c", 26): "5f0407f2d7",
-    ("c", 27): "0bab6bce5d", ("c", 28): "cb3001321a",
+    ("c", 27): "0bab6bce5d", ("c", 28): "2fd70682c7",
     ("c", 29): "db48464b01", ("c", 30): "8d105328b3",
     ("c", 31): "4c02076d1c", ("c", 32): "none",
     ("c", 33): "none", ("c", 34): "none",
@@ -2260,9 +2260,7 @@ _VERDICT_FINGERPRINTS = {
     ("c", 47): "3bed54b9b9", ("c", 48): "41b6f1ab99",
     ("c", 49): "60f6315c3a", ("c", 50): "9aa82856a7",
     ("c", 51): "1de8b648fe", ("c", 52): "71897dda69",
-    ("c", 53): "92157824af",
-    # TODO #332: the one benchmark row with a verdict, so NOT "none".
-    ("c", 54): "c7edfe295a",
+    ("c", 53): "92157824af", ("c", 54): "c7edfe295a",
     # go
     ("go", 1): "10a9b5fc23", ("go", 2): "4ce634b424",
     ("go", 3): "f64d30ce54", ("go", 4): "48457c0dad",
@@ -2277,7 +2275,7 @@ _VERDICT_FINGERPRINTS = {
     ("go", 21): "b8cf3ad177", ("go", 22): "c8665d6d66",
     ("go", 23): "10a9b5fc23", ("go", 24): "10a9b5fc23",
     ("go", 25): "2ce2ccb1e5", ("go", 26): "5902fad95c",
-    ("go", 27): "664c3c41ef", ("go", 28): "11cf42adb4",
+    ("go", 27): "664c3c41ef", ("go", 28): "caf1200d1f",
     ("go", 29): "07513faf5c", ("go", 30): "001d15a01c",
     ("go", 31): "19ed03977c", ("go", 32): "none",
     ("go", 33): "none", ("go", 34): "none",
@@ -2290,8 +2288,7 @@ _VERDICT_FINGERPRINTS = {
     ("go", 47): "48457c0dad", ("go", 48): "48457c0dad",
     ("go", 49): "01eca4540f", ("go", 50): "785c8baf28",
     ("go", 51): "01eca4540f", ("go", 52): "none",
-    ("go", 53): "6c1ccbfd37",
-    ("go", 54): "58a2bcf2b3",   # TODO #332, re-pinned by #333
+    ("go", 53): "6c1ccbfd37", ("go", 54): "58a2bcf2b3",
     # python
     ("python", 1): "db6ea492b7", ("python", 2): "8d558e9edf",
     ("python", 3): "4659f77207", ("python", 4): "e9725e3831",
@@ -2306,7 +2303,7 @@ _VERDICT_FINGERPRINTS = {
     ("python", 21): "19da1c270a", ("python", 22): "d7c00b291a",
     ("python", 23): "db6ea492b7", ("python", 24): "db6ea492b7",
     ("python", 25): "e3a6e8b264", ("python", 26): "d7997e3a5d",
-    ("python", 27): "16542ad09f", ("python", 28): "32e12d56dd",
+    ("python", 27): "16542ad09f", ("python", 28): "327ac61c8a",
     ("python", 29): "ab6e9487b2", ("python", 30): "54f1e989e6",
     ("python", 31): "fac40a296a", ("python", 32): "none",
     ("python", 33): "none", ("python", 34): "none",
@@ -2319,8 +2316,7 @@ _VERDICT_FINGERPRINTS = {
     ("python", 47): "a9d13b319a", ("python", 48): "9ee4fb2c2e",
     ("python", 49): "a9d13b319a", ("python", 50): "4f6ccba4ce",
     ("python", 51): "9ee4fb2c2e", ("python", 52): "dfe56e60f6",
-    ("python", 53): "ef00553191",
-    ("python", 54): "255edfc9c2",   # TODO #332
+    ("python", 53): "ef00553191", ("python", 54): "255edfc9c2",
     # java
     ("java", 1): "41d245afc5", ("java", 2): "2755b3f41c",
     ("java", 3): "1d765f8693", ("java", 4): "d21830647b",
@@ -2338,9 +2334,8 @@ _VERDICT_FINGERPRINTS = {
     ("java", 27): "75ddafebf7", ("java", 28): "4ccb48453f",
     ("java", 29): "f64b2ee4ae", ("java", 30): "06382cbade",
     ("java", 31): "04dd85e615", ("java", 32): "b3eefc3e48",
-    ("java", 33): "80c2726ac4", ("java", 34): "f548811911",
-    ("java", 35): "ff38ed8c50",
-    ("java", 36): "5ad1db3856",   # TODO #333 — Bench.java, not SelfTest.java
+    ("java", 33): "d333f1c82b", ("java", 34): "f548811911",
+    ("java", 35): "ff38ed8c50", ("java", 36): "5ad1db3856",
 }
 
 
@@ -5095,6 +5090,25 @@ PRIMITIVES = {
         "python": r"^def _hske_nl_aead_tag\(",
         "java": r"HerraduraNl.java::static byte\[\] hskeNlAeadTag\(",
     },
+    # ── HSKE-NL-A3-AEAD internals (TODO #430) ─────────────────────────────
+    "hske-nla3-aead-subkeys": {
+        "c": r"static void _hske_nla3_aead_subkeys\(",
+        "go": r"^func hskeNla3AeadSubkeys\(",
+        "python": r"^def _hske_nla3_aead_subkeys\(",
+        "java": r"HerraduraNl.java::static byte\[\]\[\] hskeNla3AeadSubkeys\(",
+    },
+    "hske-nla3-aead-xor-ks": {
+        "c": r"static void _hske_nla3_aead_xor_ks\(",
+        "go": r"^func hskeNla3AeadXorKs\(",
+        "python": r"^def _hske_nla3_aead_xor_keystream\(",
+        "java": r"HerraduraNl.java::static byte\[\] hskeNla3AeadXorKs\(",
+    },
+    "hske-nla3-aead-tag": {
+        "c": r"static void _hske_nla3_aead_tag\(",
+        "go": r"^func hskeNla3AeadTag\(",
+        "python": r"^def _hske_nla3_aead_tag\(",
+        "java": r"HerraduraNl.java::static byte\[\] hskeNla3AeadTag\(",
+    },
     "v2dplex-init": {
         "c": r"static void _v2dplex_init\(",
         "go": r"^func v2dplexInit\(",
@@ -6694,6 +6708,12 @@ PARAMETERS = {
                       "HSKE-NL-A1 format tag; the other three write it at the call site"),
     "aead-ds-len": (["_AEAD_DS_LEN", None, None, None], "local",
                     "length of the AEAD domain-separation string, C's fixed buffer"),
+    "a3-aead-ds-len": (["_A3_AEAD_DS_LEN", None, None, None], "local",
+                       "length of the HSKE-NL-A3-AEAD domain-separation string, C's "
+                       "fixed buffer (TODO #430)"),
+    "a3-aead-subkey-ds": (["A3_AEAD_SUBKEY_DS", "A3AeadSubkeyDS", "_A3_AEAD_SUBKEY_DS",
+                           "HerraduraNl.A3_AEAD_SUBKEY_DS"], "wire",
+                          "HFSCX-256-DS byte of HSKE-NL-A3-AEAD's two subkeys (TODO #430)"),
     "v2dplex-ds-init": (["_V2DPLEX_DS_INIT_L", None, None, None], "local",
                         "duplex init DS length, C's fixed buffer"),
     "v2dplex-ds-tag": (["_V2DPLEX_DS_TAG_L", None, None, None], "local",
@@ -7497,6 +7517,17 @@ REPLAY_COVERAGE = {
         "c": None, "go": None, "python": "hske_nl_aead_encrypt",
         "java": "HerraduraNl.java::hskeNlAeadEncrypt",
     },
+    "hske_nla3_aead_encrypt": {
+        "status": "unpinned",
+        "reason":
+            "One HSKE-NL-A3-AEAD nonce (TODO #430).  C, Go and Java take it as a "
+            "parameter and their CLIs draw it; Python lets the suite draw its own "
+            "and returns it, as hske_nl_aead_encrypt does.  The ciphertext under "
+            "a fixed nonce is pinned by the [28]/[33] vector, and "
+            "CliTest/test_aead.sh is a 4x4 matrix over the CLI artifact",
+        "c": None, "go": None, "python": "hske_nla3_aead_encrypt",
+        "java": None,
+    },
     "duplex_encrypt": {
         "status": "unpinned",
         "reason":
@@ -7607,11 +7638,12 @@ RANDOMNESS_CENSUS = {
         "hpake_login_demo", "hpake_register", "hpke_encrypt", "hpks_nl_sign",
         "hpks_sign", "hpks_stern_f_sign",
         "hpks_stern_ring_sign", "hpkst_sign", "hske_decrypt_masked",
-        "hske_encrypt_masked", "hske_nl_aead_encrypt", "main", "oprf_blind",
+        "hske_encrypt_masked", "hske_nl_aead_encrypt", "hske_nla3_aead_encrypt",
+        "main", "oprf_blind",
         "oprf_keygen", "qcmdpc_encap", "qcmdpc_keygen", "random",
         "rnl_sigma_sign", "stern_f_keygen", "zkp_nl_keygen", "zkp_nl_prove",
         "zkp_nl_prove_pp",
-    ],   # 31
+    ],   # 32
     "java": [
         "BitArray.java::random",
         "Duplex.java::encrypt", "Hcred.java::mpcRound", "Hcred.java::proveKkw",
@@ -7975,6 +8007,20 @@ CLI_DRAW_COVERAGE = {
         "c": ("herradura_cli.c::cmd_enc", 1),
         "go": ("herradura_cli.go::cmdEnc", 1),
         "python": ("herradura.py::cmd_enc", 1),
+        "java": ("HerraduraCli.java::cmdEnc", 1),
+    },
+    "hske_nla3_aead_nonce": {
+        "status": "suite", "via": ["hske_nla3_aead_encrypt"],
+        "reason":
+            "HSKE-NL-A3-AEAD's nonce (TODO #430), 256 bits in every port.  C, "
+            "Go and Java draw it in the CLI and pass it in; Python lets the "
+            "suite draw its own and returns it, as pem_envelope_nonce does for "
+            "hske_nl_aead_encrypt.  A repeat under one key is a two-time pad, "
+            "as in A1.  The nonce travels in the DER, so no round-trip or "
+            "interop test can see where it was drawn",
+        "c": ("herradura_cli.c::cmd_enc", 1),
+        "go": ("herradura_cli.go::cmdEnc", 1),
+        "python": None,
         "java": ("HerraduraCli.java::cmdEnc", 1),
     },
     "duplex_nonce": {

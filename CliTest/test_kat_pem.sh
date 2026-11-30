@@ -115,6 +115,34 @@ for lang in py c go java; do
         fi
     done
 
+    # ── HSKE-NL-A3-AEAD (TODO #430) ───────────────────────────────────────────
+    # Decrypt-side only: `enc --aead` draws its nonce, so no CLI can reproduce
+    # the artifact, and a round-trip passes whenever all four move together.
+    # The decrypt is the accept-control for the two refusals after it.
+    NLA3_AD="HerraduraKEx TODO #430 KAT"
+    if $CLI dec --algo hske-nla3 --key "$K/n1024_alice_session.pem" --ad "$NLA3_AD" \
+            --in "$K/n1024_nla3_aead_ct.pem" \
+            --out "$TMP/${lang}_nla3_aead_pt.bin" >/dev/null 2>&1; then
+        check "$lang hske-nla3 --aead dec (pinned)" \
+              "$K/message_n1024.bin" "$TMP/${lang}_nla3_aead_pt.bin"
+        if $CLI dec --algo hske-nla3 --key "$K/n1024_alice_session.pem" \
+                --ad "$NLA3_AD!" --in "$K/n1024_nla3_aead_ct.pem" \
+                --out "$TMP/${lang}_nla3_aead_bad.bin" >/dev/null 2>&1; then
+            echo "FAIL $lang hske-nla3 --aead: a wrong --ad was accepted"; fail=$((fail + 1))
+        else
+            echo "PASS $lang hske-nla3 --aead refuses a wrong --ad"; pass=$((pass + 1))
+        fi
+        if $CLI dec --algo hske-nla1 --key "$K/n1024_alice_session.pem" \
+                --ad "$NLA3_AD" --in "$K/n1024_nla3_aead_ct.pem" \
+                --out "$TMP/${lang}_nla3_aead_as_a1.bin" >/dev/null 2>&1; then
+            echo "FAIL $lang the A3 artifact was accepted as hske-nla1"; fail=$((fail + 1))
+        else
+            echo "PASS $lang hske-nla1 refuses the A3 artifact"; pass=$((pass + 1))
+        fi
+    else
+        echo "FAIL $lang hske-nla3 --aead dec: command failed"; fail=$((fail + 1))
+    fi
+
     # ── HPKE-Stern-KEM (TODO #284) ────────────────────────────────────────────
     # ONE WIDTH: C compiles for a single QCMDPC_R, so unlike the ring sizes above
     # there is no small-r companion to skip.  Before #284 no Stern-KEM artifact

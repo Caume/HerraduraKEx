@@ -833,9 +833,13 @@ SECURITY = {
                              "production-track one. Better-founded, not proven: the round's own linear floor "
                              "is 0.1926 bits, below 0.8 (TODO #342), and a proven LSB-row ceiling caps the "
                              "worst key's linear margin at 1.77x (SecurityProofs-10.md 11.53). The variant to "
-                             "prefer when security is critical. Still DETERMINISTIC (embed a nonce or prefer "
-                             "hske-nla1 when messages share a key); there is deliberately NO key check, since "
-                             "both v2 weak classes dissolve under chi (SecurityProofs-8.md 11.34.4).",
+                             "prefer when security is critical. Without --aead it is DETERMINISTIC and has no tag (embed a nonce "
+                             "or use --aead when messages share a key); there is deliberately NO key check, "
+                             "since both v2 weak classes dissolve under chi (SecurityProofs-8.md 11.34.4). "
+                             "--aead (TODO #430) is HSKE-NL-A3-AEAD: encrypt-then-MAC over a counter keystream "
+                             "ks_i = v3(nonce ^ i, K_enc, 160), tag HMAC-HFSCX-256(K_mac, ...), K_enc and K_mac "
+                             "= HFSCX-256-DS(0x33, 0x01/0x02 || K); ciphertext format tag 2, the layout "
+                             "hske-nla1 --aead uses, kept apart from it by the tag (SPEC.md 9.2).",
                        source=["TODO_DONE.md #345", "TODO.md #255", "SecurityProofs-8.md 11.34", "SecurityProofsCode/nl_fscx_v3_weak_keys.py", "SecurityProofsCode/nl_fscx_v3_linear_width.py", "SecurityProofsCode/v2_v3_rating_review.py", "SecurityProofs-10.md 11.68"]),
     "hske-duplex3": dict(status="research", quantum_resistant="conjectured",
                        notes="hske-duplex's MonkeyDuplex sponge over the v3 permutation, with its own "
@@ -2139,16 +2143,16 @@ def _ps_ports(r):
 # writes garbage for every mode without a tag, and nothing said which modes those
 # are.  This table is that statement.  integrity: "tag" (dec verifies a tag and
 # exits non-zero on a mismatch), "none" (no tag: a modified ciphertext or a wrong
-# key decrypts to wrong bytes with exit 0), or "aead-flag" (hske-nla1: none unless
-# --aead, i.e. a format-tag-2 ciphertext).  malleability is what a one-bit flip
+# key decrypts to wrong bytes with exit 0), or "aead-flag" (hske-nla1, and
+# hske-nla3 since TODO #430: none unless --aead, i.e. a format-tag-2 ciphertext).  malleability is what a one-bit flip
 # of the ciphertext's E field does to the plaintext, MEASURED in all four CLIs by
 # CliTest/test_wrong_secret_matrix.sh: "predictable" (a fixed pattern, the same
 # under every key and plaintext: the mode is linear in E), or "diffuse" (about
 # half the block, varying with the key, but still undetected).  Every CLI prints
 # `<sub>: warning: <warning>` to stderr on enc and dec of a mode with no tag,
 # from the generated copy of this table, and the matrix holds them to it.
-_SYM_ADVICE = ("for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead or "
-               "encfile")
+_SYM_ADVICE = ("for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, "
+               "hske-nla3 --aead or encfile")
 _ASYM_ADVICE = ("no asymmetric mode has a tag: sign the ciphertext, or agree a key "
                 "with kex and use an authenticated symmetric mode")
 _LIN = "flipping ciphertext bit j flips plaintext bits j and j +/- n/4 under every key"
@@ -2160,7 +2164,8 @@ ENC_INTEGRITY = {
                        "without --aead, flipping ciphertext bit j flips plaintext bit j",
                        _SYM_ADVICE),
     "hske-nla2":      ("none", "diffuse", _DIFFUSE, _SYM_ADVICE),
-    "hske-nla3":      ("none", "diffuse", _DIFFUSE, _SYM_ADVICE),
+    "hske-nla3":      ("aead-flag", "diffuse",       # --aead since TODO #430
+                       "without --aead, " + _DIFFUSE, _SYM_ADVICE),
     "hske-duplex":    ("tag", None, None, None),
     "hske-duplex3":   ("tag", None, None, None),
     "hpke":           ("none", "predictable", _LIN_E, _ASYM_ADVICE),

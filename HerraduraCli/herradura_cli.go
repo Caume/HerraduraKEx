@@ -2931,7 +2931,7 @@ func encodeSymCT(algo string, E *big.Int, n int, nonce *big.Int) (string, error)
 func encodeSymCTTag(algo string, E *big.Int, n int, nonce, authTag *big.Int) (string, error) {
 	nb := n / 8
 	var items [][]byte
-	if algo == "hske-nla1" && nonce != nil && authTag != nil {
+	if (algo == "hske-nla1" || algo == "hske-nla3") && nonce != nil && authTag != nil {
 		tag, _ := derIntSmall(2)
 		nd, _  := derIntBig(nonce, nb)
 		ed, _  := derIntBig(E, nb)
@@ -3394,17 +3394,20 @@ func nla1SameWidth(keyN, ctN int, ctx string) {
 
 // msgPad returns inBytes truncated/zero-padded to exactly nbytes.
 // aeadFlagsOK refuses --aead / --ad on an --algo that would ignore them
-// (TODO #378).  --aead means something only to hske-nla1, --ad only to
-// hske-duplex, hske-duplex3 and hske-nla1; anywhere else the flag was dropped
-// without a word.  Presence is what counts: `--ad ''` is a flag given.
+// (TODO #378).  --aead means something only to hske-nla1 and hske-nla3 (TODO
+// #430), --ad only to those and hske-duplex, hske-duplex3; anywhere else the
+// flag was dropped without a word.  Presence is what counts: `--ad ''` is a
+// flag given.
+func aeadAlgo(algo string) bool { return algo == "hske-nla1" || algo == "hske-nla3" }
+
 func aeadFlagsOK(cmd, algo string, adSet, aeadSet bool) {
-	if aeadSet && algo != "hske-nla1" {
-		fmt.Fprintf(os.Stderr, "%s: --aead is only for --algo hske-nla1, not '%s'\n", cmd, algo)
+	if aeadSet && !aeadAlgo(algo) {
+		fmt.Fprintf(os.Stderr, "%s: --aead is only for --algo hske-nla1 or hske-nla3, not '%s'\n", cmd, algo)
 		os.Exit(1)
 	}
-	if adSet && algo != "hske-duplex" && algo != "hske-duplex3" && algo != "hske-nla1" {
-		fmt.Fprintf(os.Stderr, "%s: --ad is only for --algo hske-duplex, hske-duplex3 "+
-			"or hske-nla1, not '%s'\n", cmd, algo)
+	if adSet && algo != "hske-duplex" && algo != "hske-duplex3" && !aeadAlgo(algo) {
+		fmt.Fprintf(os.Stderr, "%s: --ad is only for --algo hske-duplex, hske-duplex3, "+
+			"hske-nla1 or hske-nla3, not '%s'\n", cmd, algo)
 		os.Exit(1)
 	}
 }
@@ -4494,6 +4497,19 @@ func cmdEnc(args []string) {
 			pem, err = encodeSymCT("hske-nla2", E.BigInt(), n, nil)
 		case "hske-nla3":
 			// no key check: v3 has no weak class (TODO #255)
+			if *aead {
+				// HSKE-NL-A3-AEAD (TODO #430): format tag 2 with auth tag;
+				// sym256OK above already holds the key to 256 bits.
+				nonce := NewRandBitArray(n)
+				ct, authTag := HskeNla3AeadEncrypt(K, nonce, []byte(*ad), msgPad(inBytes, nb))
+				pem, err = encodeSymCTTag("hske-nla3", new(big.Int).SetBytes(ct), n,
+					nonce.BigInt(), new(big.Int).SetBytes(authTag))
+				break
+			}
+			if isSet(fs, "ad") {
+				fmt.Fprintln(os.Stderr, "enc: --ad requires --aead")
+				os.Exit(1)
+			}
 			E := NlFscxRevolveV3(P, K, 5*n/8)
 			pem, err = encodeSymCT("hske-nla3", E.BigInt(), n, nil)
 		}
@@ -4608,7 +4624,7 @@ func cmdDec(args []string) {
 	}
 	aeadFlagsOK("dec", *algo, isSet(fs, "ad"), false)
 	// hske-nla1's integrity is the ciphertext's (format tag 2): warned below.
-	warnNoIntegrity("dec", *algo, *algo == "hske-nla1")
+	warnNoIntegrity("dec", *algo, aeadAlgo(*algo))
 
 	switch *algo {
 	case "hske-duplex", "hske-duplex3":
@@ -4701,9 +4717,31 @@ func cmdDec(args []string) {
 		}
 		// ctInts[0] = fmt tag; tag 1 → nonce present; tag 2 → AEAD (TODO #95)
 		fmtTag := bytesToInt(ctInts[0])
+		if fmtTag == 2 && *algo == "hske-nla3" {
+			// HSKE-NL-A3-AEAD (TODO #430): verify-then-decrypt
+			if len(ctInts) != 5 {
+				die("dec", checkDerItemsExact(lblCT, ctInts, 5))
+			}
+			n := wireInt(ctInts[4], "n", "dec")
+			sym256OK(n, "dec "+*algo, "ciphertext")
+			K := NewBitArray(n, keyInt)
+			nonce := NewBitArray(n, new(big.Int).SetBytes(ctInts[1]))
+			ct := fitBytes(ctInts[2], n/8, "ciphertext", "dec")
+			authTag := fitBytes(ctInts[3], 32, "authentication tag", "dec")
+			pt, ok := HskeNla3AeadDecrypt(K, nonce, []byte(*ad), ct, authTag)
+			if !ok {
+				fmt.Fprintln(os.Stderr, "dec: authentication tag mismatch — "+
+					"ciphertext corrupt, wrong key, or wrong --ad")
+				os.Exit(1)
+			}
+			if err := writeBytes(*out, pt); err != nil {
+				die("dec", err)
+			}
+			return
+		}
 		if fmtTag == 2 {
 			if *algo != "hske-nla1" {
-				fmt.Fprintln(os.Stderr, "dec: AEAD ciphertext requires --algo hske-nla1")
+				fmt.Fprintln(os.Stderr, "dec: AEAD ciphertext requires --algo hske-nla1 or hske-nla3")
 				os.Exit(1)
 			}
 			if len(ctInts) != 5 {
@@ -4777,6 +4815,14 @@ func cmdDec(args []string) {
 			}
 			D = NlFscxRevolveV2Inv(E, K, 3*n/4)
 		case "hske-nla3":
+			// TODO #378 / #430: a ciphertext without a tag has nothing to bind
+			// associated data to.
+			if isSet(fs, "ad") {
+				fmt.Fprintln(os.Stderr, "dec: --ad given, but this hske-nla3 ciphertext "+
+					"is not an AEAD one (it has no tag to bind it to)")
+				os.Exit(1)
+			}
+			warnNoIntegrity("dec", *algo, false)
 			// no key check: v3 has no weak class (TODO #255)
 			D = NlFscxRevolveV3Inv(E, K, 5*n/8)
 		}
@@ -7706,13 +7752,13 @@ var paramLevelNotes = map[string]string{
 // warning enc/dec print to stderr when there is no tag.
 var encIntegrity = map[string][2]string{
 	"hske": {"none",
-		"--algo hske has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping ciphertext bit j flips plaintext bits j and j +/- n/4 under every key); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead or encfile (TODO #414)"},
+		"--algo hske has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping ciphertext bit j flips plaintext bits j and j +/- n/4 under every key); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"},
 	"hske-nla1": {"aead-flag",
-		"--algo hske-nla1 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (without --aead, flipping ciphertext bit j flips plaintext bit j); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead or encfile (TODO #414)"},
+		"--algo hske-nla1 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (without --aead, flipping ciphertext bit j flips plaintext bit j); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"},
 	"hske-nla2": {"none",
-		"--algo hske-nla2 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (a flipped bit scrambles about half the block, and nothing detects it); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead or encfile (TODO #414)"},
-	"hske-nla3": {"none",
-		"--algo hske-nla3 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (a flipped bit scrambles about half the block, and nothing detects it); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead or encfile (TODO #414)"},
+		"--algo hske-nla2 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (a flipped bit scrambles about half the block, and nothing detects it); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"},
+	"hske-nla3": {"aead-flag",
+		"--algo hske-nla3 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (without --aead, a flipped bit scrambles about half the block, and nothing detects it); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"},
 	"hske-duplex": {"tag",
 		""},
 	"hske-duplex3": {"tag",
@@ -7820,8 +7866,8 @@ required):
                                hske-duplex3 hpke hpke-nl hpke-nl3
                                hpke-stern-kem
                        NO INTEGRITY (TODO #414): hske hske-nla1 (unless --aead)
-                               hske-nla2 hske-nla3 hpke hpke-nl hpke-nl3
-                               hpke-stern-kem
+                               hske-nla2 hske-nla3 (unless --aead) hpke hpke-nl
+                               hpke-nl3 hpke-stern-kem
   decfile              --algo --in --key --out
                        --algo: hske-nla1
   dgst                 --algo --in --out
@@ -7831,8 +7877,8 @@ required):
                                hske-duplex3 hpke hpke-nl hpke-nl3
                                hpke-stern-kem
                        NO INTEGRITY (TODO #414): hske hske-nla1 (unless --aead)
-                               hske-nla2 hske-nla3 hpke hpke-nl hpke-nl3
-                               hpke-stern-kem
+                               hske-nla2 hske-nla3 (unless --aead) hpke hpke-nl
+                               hpke-nl3 hpke-stern-kem
   encfile              --algo --in --key --out
                        --algo: hske-nla1
   fpe                  --context --decrypt --encrypt --in --key --out --v3

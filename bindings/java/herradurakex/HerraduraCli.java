@@ -1341,8 +1341,22 @@ public final class HerraduraCli {
             int nbits = key.size();
             sym256OK(nbits, "enc hske-nla3", "key");
             oneBlockOK(algo, inBytes.length, nbits / 8);
-            BitArray p = BitArray.fromBytes(padTrunc(inBytes, nbits / 8), nbits);
-            writeString(out, encodeSymCt(HerraduraNl.hskeNlA3Encrypt(p, key).toBigInteger(), nbits));
+            byte[] block = padTrunc(inBytes, nbits / 8);
+            if (opt.containsKey("aead")) {
+                // HSKE-NL-A3-AEAD (TODO #430): format tag 2 with auth tag;
+                // sym256OK above already holds the key to 256 bits.
+                byte[] ad = opt.getOrDefault("ad", "").getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+                BitArray nonce = BitArray.random(nbits, RNG);
+                HerraduraNl.AeadCt c = HerraduraNl.hskeNla3AeadEncrypt(key, nonce, ad, block);
+                writeString(out, encodeSymCtAead(new BigInteger(1, c.ct), nonce.toBigInteger(),
+                                                 new BigInteger(1, c.tag), nbits));
+            } else {
+                if (opt.containsKey("ad")) {
+                    throw new CliError("enc: --ad requires --aead");
+                }
+                BitArray p = BitArray.fromBytes(block, nbits);
+                writeString(out, encodeSymCt(HerraduraNl.hskeNlA3Encrypt(p, key).toBigInteger(), nbits));
+            }
         } else if (algo.equals("hpke")) {
             String pubPath = req(opt, "pubkey", "enc");
             String pubPem = readString(pubPath);
@@ -1400,8 +1414,8 @@ public final class HerraduraCli {
         retiredHpkeStern("dec", algo);
         String out = req(opt, "out", "dec");
         aeadFlagsOK("dec", algo, opt);
-        // hske-nla1's integrity is the ciphertext's (format tag 2): warned below.
-        warnNoIntegrity("dec", algo, algo.equals("hske-nla1"));
+        // hske-nla1/-nla3 integrity is the ciphertext's (format tag 2): warned below.
+        warnNoIntegrity("dec", algo, aeadAlgo(algo));
 
         if (algo.equals("hske-duplex") || algo.equals("hske-duplex3")) {
             boolean v3 = algo.equals("hske-duplex3");
@@ -1479,6 +1493,26 @@ public final class HerraduraCli {
             sym256OK(nbits, "dec hske-nla3", "key");
             BigInteger[] ct = decodeSymCt(readString(req(opt, "in", "dec")));
             sym256OK(declaredWidth(ct[1]), "dec hske-nla3", "ciphertext");
+            if (ct[3] != null) {
+                // HSKE-NL-A3-AEAD (TODO #430): verify-then-decrypt.
+                byte[] ad = opt.getOrDefault("ad", "").getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+                byte[] pt = HerraduraNl.hskeNla3AeadDecrypt(
+                    key, BitArray.fromBytes(toFixedBytes(ct[2], nbits / 8), nbits),
+                    ad, toFixedBytes(ct[0], nbits / 8), toFixedBytes(ct[3], 32));
+                if (pt == null) {
+                    throw new CliError("dec: authentication tag mismatch — "
+                        + "ciphertext corrupt, wrong key, or wrong --ad");
+                }
+                writeBytes(out, pt);
+                return;
+            }
+            // TODO #378 / #430: a ciphertext without a tag has nothing to bind
+            // associated data to.
+            if (opt.containsKey("ad")) {
+                throw new CliError("dec: --ad given, but this hske-nla3 ciphertext "
+                    + "is not an AEAD one (it has no tag to bind it to)");
+            }
+            warnNoIntegrity("dec", algo, false);
             writeBytes(out, toFixedBytes(
                 HerraduraNl.hskeNlA3Decrypt(
                     BitArray.fromBytes(toFixedBytes(ct[0], nbits / 8), nbits), key).toBigInteger(), nbits / 8));
@@ -3001,17 +3035,22 @@ public final class HerraduraCli {
     }
 
     /** Refuses --aead / --ad on an --algo that would ignore them (TODO #378).
-     * --aead means something only to hske-nla1, --ad only to hske-duplex,
-     * hske-duplex3 and hske-nla1; anywhere else the flag was dropped without a
-     * word.  Presence is what counts: {@code --ad ''} is a flag given. */
+     * --aead means something only to hske-nla1 and hske-nla3 (TODO #430),
+     * --ad only to those and hske-duplex, hske-duplex3; anywhere else the flag
+     * was dropped without a word.  Presence is what counts: {@code --ad ''} is
+     * a flag given. */
+    private static boolean aeadAlgo(String algo) {
+        return algo.equals("hske-nla1") || algo.equals("hske-nla3");
+    }
+
     private static void aeadFlagsOK(String cmd, String algo, Map<String, String> opt) {
-        if (opt.containsKey("aead") && !algo.equals("hske-nla1")) {
-            throw new CliError(cmd + ": --aead is only for --algo hske-nla1, not '" + algo + "'");
+        if (opt.containsKey("aead") && !aeadAlgo(algo)) {
+            throw new CliError(cmd + ": --aead is only for --algo hske-nla1 or hske-nla3, not '" + algo + "'");
         }
         if (opt.containsKey("ad") && !algo.equals("hske-duplex") && !algo.equals("hske-duplex3")
-                && !algo.equals("hske-nla1")) {
-            throw new CliError(cmd + ": --ad is only for --algo hske-duplex, hske-duplex3 "
-                + "or hske-nla1, not '" + algo + "'");
+                && !aeadAlgo(algo)) {
+            throw new CliError(cmd + ": --ad is only for --algo hske-duplex, hske-duplex3, "
+                + "hske-nla1 or hske-nla3, not '" + algo + "'");
         }
     }
 

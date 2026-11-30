@@ -891,7 +891,7 @@
       "security": {
         "status": "production",
         "quantum_resistant": "conjectured",
-        "notes": "NL-FSCX v3 revolve-mode symmetric encryption -- hske-nla2's shape over the v3 round: the deployed v2 round followed by a Keccak-chi layer over 47 five-bit and 3 seven-bit rows, at R3_VALUE = 5n/8 = 160 rounds (TODO #255). Added alongside v2, not a replacement. CONJECTURE (TODO #345): the per-round linear trail slope of NL-FSCX v3 at n = 256 stays at or above its bar of 0.8 for every key outside a negligible class; the differential floor 4 - log2(5) = 1.6781 >= 1.6 is PROVEN. Promoted from demo-only by TODO #345 (v9.5.66), with hske-nla2, twk and twk-v3. Every key measured clears 0.8 (least 1.47x at n = 10, exhaustive; 2.01x and 1.77x in sample at n = 14 and 17) and the median key at n = 17 is above v2's key average at n = 23, so the evidence is at least as strong as v2's on both axes; promoting v2 alone would have recommended a demo-only variant over a production-track one. Better-founded, not proven: the round's own linear floor is 0.1926 bits, below 0.8 (TODO #342), and a proven LSB-row ceiling caps the worst key's linear margin at 1.77x (SecurityProofs-10.md 11.53). The variant to prefer when security is critical. Still DETERMINISTIC (embed a nonce or prefer hske-nla1 when messages share a key); there is deliberately NO key check, since both v2 weak classes dissolve under chi (SecurityProofs-8.md 11.34.4).",
+        "notes": "NL-FSCX v3 revolve-mode symmetric encryption -- hske-nla2's shape over the v3 round: the deployed v2 round followed by a Keccak-chi layer over 47 five-bit and 3 seven-bit rows, at R3_VALUE = 5n/8 = 160 rounds (TODO #255). Added alongside v2, not a replacement. CONJECTURE (TODO #345): the per-round linear trail slope of NL-FSCX v3 at n = 256 stays at or above its bar of 0.8 for every key outside a negligible class; the differential floor 4 - log2(5) = 1.6781 >= 1.6 is PROVEN. Promoted from demo-only by TODO #345 (v9.5.66), with hske-nla2, twk and twk-v3. Every key measured clears 0.8 (least 1.47x at n = 10, exhaustive; 2.01x and 1.77x in sample at n = 14 and 17) and the median key at n = 17 is above v2's key average at n = 23, so the evidence is at least as strong as v2's on both axes; promoting v2 alone would have recommended a demo-only variant over a production-track one. Better-founded, not proven: the round's own linear floor is 0.1926 bits, below 0.8 (TODO #342), and a proven LSB-row ceiling caps the worst key's linear margin at 1.77x (SecurityProofs-10.md 11.53). The variant to prefer when security is critical. Without --aead it is DETERMINISTIC and has no tag (embed a nonce or use --aead when messages share a key); there is deliberately NO key check, since both v2 weak classes dissolve under chi (SecurityProofs-8.md 11.34.4). --aead (TODO #430) is HSKE-NL-A3-AEAD: encrypt-then-MAC over a counter keystream ks_i = v3(nonce ^ i, K_enc, 160), tag HMAC-HFSCX-256(K_mac, ...), K_enc and K_mac = HFSCX-256-DS(0x33, 0x01/0x02 || K); ciphertext format tag 2, the layout hske-nla1 --aead uses, kept apart from it by the tag (SPEC.md 9.2).",
         "source": [
           "TODO_DONE.md #345",
           "TODO.md #255",
@@ -5814,25 +5814,25 @@
       "algo": "hske",
       "integrity": "none",
       "malleability": "predictable",
-      "warning": "--algo hske has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping ciphertext bit j flips plaintext bits j and j +/- n/4 under every key); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead or encfile (TODO #414)"
+      "warning": "--algo hske has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping ciphertext bit j flips plaintext bits j and j +/- n/4 under every key); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"
     },
     {
       "algo": "hske-nla1",
       "integrity": "aead-flag",
       "malleability": "predictable",
-      "warning": "--algo hske-nla1 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (without --aead, flipping ciphertext bit j flips plaintext bit j); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead or encfile (TODO #414)"
+      "warning": "--algo hske-nla1 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (without --aead, flipping ciphertext bit j flips plaintext bit j); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"
     },
     {
       "algo": "hske-nla2",
       "integrity": "none",
       "malleability": "diffuse",
-      "warning": "--algo hske-nla2 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (a flipped bit scrambles about half the block, and nothing detects it); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead or encfile (TODO #414)"
+      "warning": "--algo hske-nla2 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (a flipped bit scrambles about half the block, and nothing detects it); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"
     },
     {
       "algo": "hske-nla3",
-      "integrity": "none",
+      "integrity": "aead-flag",
       "malleability": "diffuse",
-      "warning": "--algo hske-nla3 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (a flipped bit scrambles about half the block, and nothing detects it); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead or encfile (TODO #414)"
+      "warning": "--algo hske-nla3 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (without --aead, a flipped bit scrambles about half the block, and nothing detects it); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"
     },
     {
       "algo": "hske-duplex",

@@ -12,8 +12,8 @@ named tool prints.
 
 | count | value | emitted by |
 |---|---|---|
-| suite-internal primitive manifest | 227 | `spec/check_language_parity.py` (`PRIMITIVES`, four cells each) |
-| PARAMETERS table | 103 | `spec/check_language_parity.py` (TODO #278, four cells each) |
+| suite-internal primitive manifest | 230 | `spec/check_language_parity.py` (`PRIMITIVES`, four cells each) |
+| PARAMETERS table | 105 | `spec/check_language_parity.py` (TODO #278, four cells each) |
 | findings-gating analysis scripts | 119 | `SecurityProofsCode/run_findings_gates.py --list` (TODO #289) |
 | fresh-sampling findings gates | 29 | `SecurityProofsCode/run_findings_gates.py --list` (`SAMPLED_GATES`, TODO #300) |
 | nominal job false-failure rate | 5.4e-05 | `SecurityProofsCode/run_findings_gates.py --list` (per `analysis-findings` run, TODO #304, #358) |
@@ -26,4 +26,4 @@ named tool prints.
 | pinned leaf samplers | 4 | `spec/check_language_parity.py` (`KAT/sampler_replay.json`, TODO #296) |
 | pinned whole operations | 13 | `spec/check_language_parity.py` (`KAT/operation_replay.json`, TODO #297) |
 | replay pins still owed | 0 | `spec/check_language_parity.py` (`REPLAY_COVERAGE`, TODO #305) |
-| CLI raw-entropy sites | 56 | `spec/check_language_parity.py` (`CLI_DRAW_COVERAGE`, TODO #306) |
+| CLI raw-entropy sites | 59 | `spec/check_language_parity.py` (`CLI_DRAW_COVERAGE`, TODO #306) |
