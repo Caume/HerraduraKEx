@@ -613,7 +613,7 @@ control shows the below/above counts fire.  Item (3) stays open past n = 17, whe
 carry-receiving rows multiply.  (v2's n = 0 mod 3 class does not exist: M is singular
 there, so the v2 class question has no third class to sample.)  No rating moves.
 
-**Sixteenth pass (v20.0.0, SecurityProofs-10.md §11.85, `nl_fscx_v3_row_windows.py`): v3's
+**Sixteenth pass (v20.0.1, SecurityProofs-10.md §11.85, `nl_fscx_v3_row_windows.py`): v3's
 linear cycles by row window, item (3).**  §11.53's lemma holds for EVERY row and every
 contiguous window of rows: masks inside the window see the rest of the word only through
 the carry into it, whose law is four numbers (32 for the wrap window) that a carry

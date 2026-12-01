@@ -2205,7 +2205,7 @@ The headline figure moves from ~2^137 to ~2^133 in:
 
 ---
 
-## 11.85 v3's linear cycles by row window — TODO #257, item (3), sixteenth pass (v20.0.0)
+## 11.85 v3's linear cycles by row window — TODO #257, item (3), sixteenth pass (v20.0.1)
 
 §11.53 proved a ceiling of 1.4150 on v3's worst-key linear slope, from the LSB row alone. §11.82 found the worst class sitting on it at n = 17. The open question is the floor: does a cycle through rows that receive a carry undercut the ceiling as n grows? This section extends §11.53's lemma from the LSB row to every row, and to every contiguous window of rows. That gives three things: floors that hold at every width for cycles confined to one or two rows, exact single-row values at n = 256 for real keys, and a test at the solvable widths of whether the exact slope is a single-row cycle. The gate is `SecurityProofsCode/nl_fscx_v3_row_windows.py`, with the C helper `v3_row_window.c` and the pinned `nl_fscx_v3_row_windows.json`.
 
