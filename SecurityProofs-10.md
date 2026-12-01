@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.85** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows
+> - **Part 10 — §11.43–§11.86** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows
 
 ---
 
@@ -2235,7 +2235,7 @@ An affine function's extremes over a box are in closed form. So for each edge, t
 
 The single-row values are exact cycle means (Karp). The window checks are Bellman–Ford in double precision, with an early exit when the predecessor pointers close a cycle. For each shape, a control shows a cycle reported below 1 + 10⁻⁶.
 
-So **a linear cycle confined to one row, to two adjacent rows (5 + 5 or 5 + 7), or to the wrap window costs at least 1 bit per round, at every width.** That is above v3's 0.8 bar. This holds even though the round's largest correlation, 0.875, which is behind §11.34.2's round-level floor of 0.1926, does occur inside a 5 + 5 window: no cycle can keep paying it. A cycle cheaper than 1 bit per round must span three or more rows, or use the 7 + 7 pair. The 7 + 7 pair has 16 384 nodes and is not checked here.
+So **a linear cycle confined to one row, to two adjacent rows (5 + 5 or 5 + 7), or to the wrap window costs at least 1 bit per round, at every width.** That is above v3's 0.8 bar. This holds even though the round's largest correlation, 0.875, which is behind §11.34.2's round-level floor of 0.1926, does occur inside a 5 + 5 window: no cycle can keep paying it. A cycle cheaper than 1 bit per round must span three or more rows, or use the 7 + 7 pair. The 7 + 7 pair has 16 384 nodes and is not checked here; §11.86 checks it, and the 5 + 5 + 5 window.
 
 ### 11.85.3 The bottom window
 
@@ -2275,3 +2275,51 @@ No key's μ exceeds its least single-row cycle, which would be a solver bug, sin
 - The window floors are double-precision computations against 1 − 10⁻⁶, not exact-arithmetic proofs. The single-row floors are exact cycle means of finite tables.
 - §11.85.4 and §11.85.5 are samples.
 - Above n = 17, the solvable-width comparison has not been run (n = 20, rows 5, 5, 5, 5, is the next width with a middle row).
+
+## 11.86 v3's linear cycles in wider windows — TODO #257, item (3), seventeenth pass (v20.0.2)
+
+§11.85 left two shapes open: the 7 + 7 pair, and every window of three or more rows. Its helper holds the window's graph as a dense matrix, which at 14 bits is 2²⁸ entries, about 60% of them non-zero. This section checks the 7 + 7 pair and the 5 + 5 + 5 window with a helper that never stores the graph. The gate is `SecurityProofsCode/nl_fscx_v3_wide_windows.py`, with the C helper `v3_window_cert.c` and the pinned `nl_fscx_v3_wide_windows.json`.
+
+### 11.86.1 A certificate instead of a matrix
+
+The model is §11.85.1's: masks in a window see the rest of the word only through the carry into it, and every LAT entry is affine in that carry's law. The question asked is the one §11.85's window checks asked: does some cycle have mean below λ? The helper answers it the way v3_round_mmc.c certifies the whole round:
+
+1. Keep the edges of weight at most 1.5 bits, as a subgraph G′.
+2. Run Bellman–Ford on G′ with weights w − λ. If the predecessor pointers close a cycle, that cycle is in the full graph and its mean is below λ: report it, with its mean recomputed from its edges.
+3. Otherwise the distances are a potential d with d(v) ≤ d(u) + w − λ on every edge of G′. Stream over **every** edge of the full graph, one output mask at a time, and check that inequality. Edges that break it join G′, and the solve repeats.
+4. When a pass finds none, every cycle of the full graph has mean at least λ − 10⁻⁹.
+
+So each run ends with a cycle (an upper bound that is attained) or a potential (a lower bound over every cycle). Under the box, every |corr| is an exact integer count over the window's local inputs, divided by their number; only the logarithm and the potentials are floating point, and a 10⁻⁹ tolerance absorbs them.
+
+The gate holds the new helper to the dense one. On 5 + 5 windows, under the box and under random carry laws, and on the wrap window, it reports no cycle 10⁻⁶ below each exact cycle mean (Karp), and a cycle of that mean 10⁻⁶ above it. A 7 + 7 class takes about 10 seconds on 8 threads, and a 5 + 5 + 5 class about 40; the dense helper took 90 seconds for a single 5 + 7 class.
+
+### 11.86.2 Floors under every carry law, sampled
+
+| window | classes checked | of | result |
+|---|---|---|---|
+| 7 + 7 | 64, random | 16 384 window-deltas | no cycle below 1 − 10⁻⁶ in any |
+| 5 + 5 + 5 | 16, random | 32 768 window-deltas | no cycle below 1 − 10⁻⁶ in any |
+
+For each shape, the same check at 1 + 10⁻⁶ reports a cycle whose mean is 1.000000000000. So the floor is 1 bit per round, the value every shape in §11.85.2 has. Unlike §11.85.2, these are **samples** of the window-deltas, not every class: the full sweeps would take about 45 hours (7 + 7) and 15 days (5 + 5 + 5) on this machine.
+
+### 11.86.3 n = 256
+
+With each window's exact carry law, at real keys (§11.85.4's keys, in order):
+
+- **The 7 + 7 pair (rows 47 and 48), on 200 keys:** no cycle in the window is below the key's least single-row cycle minus 10⁻⁶.
+- **A 5 + 5 + 5 window, on 32 keys:** rows 1 + (i mod 44) to 3 + (i mod 44) for key i. Again, none undercuts.
+
+As a control, the 7 + 7 check, placed 10⁻⁶ above the window's own rows' least, reports a cycle.
+
+### 11.86.4 What it changes
+
+**Established, in sample:** the 7 + 7 pair and the 5 + 5 + 5 window cost at least 1 bit per round under every carry law, on every window-delta checked, and neither undercuts any checked key's least single-row cycle at n = 256.
+
+**Narrowed:** what §11.85.6 left open was cycles across three or more rows, and the 7 + 7 pair. For one three-row shape, and for the 7 + 7 pair, the evidence now matches the shapes §11.85 proved, but only in sample. The 5 + 5 + 7, 5 + 7 + 7 and three-row wrap windows (17 bits and more) and windows of four or more rows are not checked. For those, the only proven floor is still §11.34.2's 0.1926.
+
+**Unchanged:** the ceiling (1.4150, a linear margin of at most 1.77×) and every v3 rating.
+
+**Caveats.**
+- §11.86.2 samples 64 of 16 384 and 16 of 32 768 window-deltas, so it is evidence, not a floor at every width.
+- §11.86.3 samples keys and, for 5 + 5 + 5, positions.
+- The certificates are exact up to the floating-point logarithm and potentials, held to a 10⁻⁹ tolerance against λ = 1 − 10⁻⁶.

@@ -66,6 +66,7 @@
   "nl_fscx_v3_worst_class_n17.py": 2,
   "nl_fscx_v3_round_count.py": 67,
   "nl_fscx_v3_row_windows.py": 70,
+  "nl_fscx_v3_wide_windows.py": 120,
   "nl_fscx_v3_trail_criterion.py": 16,
   "nl_fscx_v3_weak_keys.py": 33,
   "oprf_demo.py": 0,

@@ -632,6 +632,21 @@ proven floor is still §11.34.2's 0.1926.  The window floors are double precisio
 1 - 1e-6, not exact arithmetic; n = 20 (rows 5,5,5,5) is the next width for (d).  No
 rating moves.
 
+**Seventeenth pass (v20.0.2, SecurityProofs-10.md §11.86, `nl_fscx_v3_wide_windows.py`): the
+7+7 pair and the 5+5+5 window, item (3).**  A new helper, `v3_window_cert.c`, never holds
+the window graph: it keeps the cheap edges, runs Bellman-Ford on them, and certifies the
+potential against EVERY edge in a streamed pass (v3_round_mmc.c's method), so each run
+ends with a cycle below lambda or a proof that none exists; under the box every |corr| is
+an exact integer count.  It agrees with v3_row_window.c on 5+5 and wrap windows.  (a)
+Under every carry law: 64 random 7+7 window-deltas (of 16 384) and 16 random 5+5+5 ones
+(of 32 768), no cycle below 1 - 1e-6, and at 1 + 1e-6 a cycle of mean exactly 1 -- the
+floor every shape §11.85 proved.  (b) At n = 256 with exact carry laws: the 7+7 pair
+(rows 47-48) on 200 keys and a 5+5+5 window on 32 keys undercut no key's least
+single-row cycle.  These are SAMPLES of classes (the full sweeps are ~45 h and ~15 days
+here), so they are evidence, not a floor at every width.  Still unchecked: the 5+5+7,
+5+7+7 and three-row wrap windows (17 bits and more) and windows of four or more rows;
+their proven floor is still §11.34.2's 0.1926.  No rating moves.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above, and
