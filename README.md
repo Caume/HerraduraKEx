@@ -1,4 +1,4 @@
-# Herradura Cryptographic Suite (v20.0.2)
+# Herradura Cryptographic Suite (v20.0.3)
 
 [![CI](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml/badge.svg)](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml)
 
@@ -246,60 +246,84 @@ bash tools/check_arduino_cli.sh   # every demo sketch, as above
 
 ---
 
-# Performance (v1.8.9, Orange Pi 5 — RK3588, Cortex-A76 @ 2.4 GHz)
+# Performance (v20.0.3, Orange Pi 5 — RK3588, Cortex-A76 @ 2.4 GHz)
 
-Benchmarks from `CryptosuiteTests/Herradura_tests.{c,go,py}` with `-t 1.5`.
-Columns correspond to operand bit-width; for HKEX-RNL the column header is the ring degree $n$.
+Benchmarks from `CryptosuiteTests/Herradura_tests.{c,go,py}` with `-r 20 -t 1.5` (gcc 15.2
+`-O2`, Go 1.26, Python 3.14), single-threaded.  Columns are operand bit-widths; for HKEX-RNL
+they are the ring degree $n$ of the harness's **retired** test rings (the deployed ring is
+$n = 1024$, below), and for HPKS-Stern-F the code length $N = n$ at 8 Fiat-Shamir rounds (the
+CLIs sign at 219).  Treat the figures as relative: they are host-specific, and none of these
+implementations is constant-time or tuned.
+
+## Deployed configurations (C)
+
+| Operation | Rate |
+|-----------|------|
+| HKEX-RNL full handshake, $n = 1024$ (`benchmarks/rnl_deployed_ring_cost.c`) | 0.50 ms (≈2.0 K/sec) |
+| HSKE-NL-A2 / HSKE-NL-A3, one 256-bit block (`benchmarks/v3_consumer_cost.c`) | 163 µs / 161 µs |
+| `twk` / `twk --v3`, one block | 179 µs / 177 µs |
+| HSKE-Duplex-V3, 64 B / 4 KiB message | 0.78 ms / 21.1 ms |
+| HPKE-Stern-KEM (BIKE-128 parameters): keygen / encap / decap | 233 / 1.05 K / 369 ops/sec |
+| ZKP-RNL sign+verify ($n = 256$) | 234 ops/sec |
+| ZKP-NL prove+verify ($n = 32$, 16 rounds) | 25.6 ops/sec |
 
 ## C (gcc -O2)
 
-C benchmarks use native types per size: `uint32_t` / `uint64_t` / `__uint128_t` / `BitArray`.
+The 256-bit column runs the shipped `BitArray` code.  The narrower widths use native
+integer types, and where gcc folds the whole benchmark loop away the measured figure
+(about 20 G ops/sec, or 2 G or 20 M) is not a real rate; those cells show —.
 
 | Benchmark | 32-bit | 64-bit | 128-bit | 256-bit |
 |-----------|--------|--------|---------|---------|
-| FSCX single step | 20,118 M | 20,125 M | 20,134 M | 10.56 M ops/sec |
-| HKEX-GF gf\_pow | 19,916 M | 1,990 M | 19.52 M | 124 ops/sec |
-| HKEX-GF full handshake | 1,924 M | 19.60 M | 19.67 M | 30.6 ops/sec |
-| HSKE round-trip | 15.75 M | 10.27 M | 5.13 M | 41.61 K ops/sec |
-| HPKE El Gamal round-trip | 1,988 M | 19.84 M | 19.71 M | 40.9 ops/sec |
-| NL-FSCX v1 revolve (n/4 steps) | 20,173 M | 20,184 M | 4,037 M | 105.64 K ops/sec |
-| NL-FSCX v2 enc+dec | 20,185 M | 2,017 M | 20.19 M | 475.58 ops/sec |
-| HSKE-NL-A1 counter-mode | 10.54 M | 6.81 M | 3.39 M | 103.40 K ops/sec |
-| HSKE-NL-A2 revolve-mode | 15.73 M | 10.17 M | 4.02 M | 474.88 ops/sec |
-| HKEX-RNL full handshake (n=…) | 92.3 K | 40.9 K | 18.5 K | 8.35 K ops/sec |
-| HPKS-Stern-F sign+verify (N=n, rounds=8) | 198 K ops/sec | 504 ops/sec | 467 ops/sec | 52.9 ops/sec |
+| FSCX single step | — | — | — | 9.98 M ops/sec |
+| HKEX-GF gf\_pow | — | — | — | 183 ops/sec |
+| HKEX-GF full handshake | — | — | — | 45.8 ops/sec |
+| HSKE round-trip | 17.3 M | 11.4 M | 5.69 M | 508 K ops/sec |
+| HPKE El Gamal round-trip | — | — | — | 61.2 ops/sec |
+| NL-FSCX v1 revolve (n/4 steps) | — | — | — | 63.7 K ops/sec |
+| NL-FSCX v2 enc+dec | — | — | — | 175 ops/sec |
+| HSKE-NL-A1 counter-mode | 11.6 M | 7.60 M | 3.80 M | 21.0 K ops/sec |
+| HSKE-NL-A2 revolve-mode round-trip | 17.3 M | 11.4 M | 4.40 M | 175 ops/sec |
+| HKEX-RNL full handshake (retired $n$) | 100 K | 44.7 K | 20.0 K | 9.15 K ops/sec |
+| HPKS-Stern-F sign+verify ($N = n$, 8 rounds) | 159 K | 961 | 595 | 18.1 ops/sec |
 
-## Go (go run)
+## Go
 
 | Benchmark | 32-bit | 64-bit | 128-bit | 256-bit |
 |-----------|--------|--------|---------|---------|
-| FSCX single step | 134 K | 125 K | 104 K | 97.8 K ops/sec |
-| HKEX-GF gf\_pow | 800 | 234 | 51.0 | 10.9 ops/sec |
-| HKEX-GF full handshake | 222 | 53.8 | 11.4 | 2.77 ops/sec |
-| HSKE round-trip | 3.99 K | 2.12 K | 769 | 397 ops/sec |
-| HPKE El Gamal round-trip | 199 | 52.6 | 11.6 | 2.82 ops/sec |
-| NL-FSCX v1 revolve (n/4 steps) | 12.4 K | 5.47 K | 2.50 K | 1.15 K ops/sec |
-| NL-FSCX v2 enc+dec | 760 | 191 | 46.9 | 11.5 ops/sec |
-| HSKE-NL-A1 counter-mode | 11.0 K | 5.27 K | 2.29 K | 1.11 K ops/sec |
-| HSKE-NL-A2 revolve-mode | 630 | 195 | 49.5 | 12.1 ops/sec |
-| HKEX-RNL full handshake (n=…) | 11.3 K | 7.02 K | 2.72 K | 1.42 K ops/sec |
-| HPKS-Stern-F sign+verify (N=n, rounds=4) | 21.8 ops/sec | 16.5 ops/sec | 8.28 ops/sec | 3.28 ops/sec |
+| FSCX single step | 576 K | 409 K | 311 K | 281 K ops/sec |
+| HKEX-GF gf\_pow | 1.27 K | 308 | 79.7 | 11.6 ops/sec |
+| HKEX-GF full handshake | 353 | 102 | 14.5 | 3.62 ops/sec |
+| HSKE round-trip | 50.9 K | 39.3 K | 38.8 K | 23.8 K ops/sec |
+| HPKE El Gamal round-trip | 450 | 79.3 | 18.0 | 2.81 ops/sec |
+| NL-FSCX v1 revolve (n/4 steps) | 44.8 K | 22.4 K | 7.29 K | 3.22 K ops/sec |
+| NL-FSCX v2 enc+dec | 3.08 K | 780 | 191 | 37.1 ops/sec |
+| HSKE-NL-A1 counter-mode | 18.9 K | 6.29 K | 2.79 K | 961 ops/sec |
+| HSKE-NL-A2 revolve-mode round-trip | 2.72 K | 822 | 181 | 31.2 ops/sec |
+| HKEX-RNL full handshake (retired $n$) | 33.9 K | 16.3 K | 8.11 K | 3.77 K ops/sec |
+| HPKS-Stern-F sign+verify ($N = n$, 8 rounds) | 411 | 168 | 51.7 | 9.97 ops/sec |
+
+Deployed configurations: HPKE-Stern-KEM keygen / encap / decap 22.9 / 126 / 81.4 ops/sec;
+ZKP-RNL sign+verify 320 ops/sec; ZKP-NL prove+verify ($n = 32$) 21.0 ops/sec.
 
 ## Python 3
 
 | Benchmark | 32-bit | 64-bit | 128-bit | 256-bit |
 |-----------|--------|--------|---------|---------|
-| FSCX single step | 156 K | 161 K | 160 K | 158 K ops/sec |
-| HKEX-GF gf\_pow | 1.90 K | 484 | 120 | 27.6 ops/sec |
-| HKEX-GF full handshake | 504 | 118 | 28.0 | 6.70 ops/sec |
-| HSKE round-trip | 4.82 K | 2.53 K | 1.27 K | 628 ops/sec |
-| HPKE El Gamal round-trip | 457 | 113 | 27.5 | 6.61 ops/sec |
-| NL-FSCX v1 revolve (n/4 steps) | 14.4 K | 7.49 K | 3.75 K | 1.85 K ops/sec |
-| NL-FSCX v2 enc+dec | 1.04 K | 294 | 80.7 | 20.5 ops/sec |
-| HSKE-NL-A1 counter-mode | 13.0 K | 7.05 K | 3.65 K | 1.83 K ops/sec |
-| HSKE-NL-A2 revolve-mode | 1.04 K | 296 | 80.8 | 20.5 ops/sec |
-| HKEX-RNL full handshake (n=…) | 1.12 K | 543 | 256 | 119 ops/sec |
-| HPKS-Stern-F sign+verify (N=n, rounds=4) | 26.7 ops/sec | 15.6 ops/sec | 6.11 ops/sec | 1.82 ops/sec |
+| FSCX single step | 96.2 K | 91.4 K | 94.4 K | 87.6 K ops/sec |
+| HKEX-GF gf\_pow | 2.10 K | 460 | 105 | 26.8 ops/sec |
+| HKEX-GF full handshake | 519 | 109 | 26.0 | 6.34 ops/sec |
+| HSKE round-trip | 2.97 K | 1.49 K | 721 | 338 ops/sec |
+| HPKE El Gamal round-trip | 441 | 105 | 25.3 | 6.28 ops/sec |
+| NL-FSCX v1 revolve (n/4 steps) | 8.85 K | 4.31 K | 2.21 K | 1.01 K ops/sec |
+| NL-FSCX v2 enc+dec | 637 | 180 | 46.3 | 11.4 ops/sec |
+| HSKE-NL-A1 counter-mode | 2.95 K | 1.49 K | 715 | 334 ops/sec |
+| HSKE-NL-A2 revolve-mode round-trip | 635 | 180 | 47.1 | 11.6 ops/sec |
+| HKEX-RNL full handshake (retired $n$) | 1.26 K | 595 | 277 | 129 ops/sec |
+| HPKS-Stern-F sign+verify ($N = n$, 8 rounds) | 0.60 | 0.32 | 0.19 | 0.06 ops/sec |
+
+Deployed configurations: HPKE-Stern-KEM keygen / encap / decap 48.5 / 33.4 / 33.4 ops/sec;
+ZKP-RNL sign+verify 0.59 ops/sec; ZKP-NL prove+verify ($n = 32$) 0.04 ops/sec.
 
 ---
 

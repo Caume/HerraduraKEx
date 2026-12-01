@@ -2,6 +2,19 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.3] - 2026-12-01
+
+**README's performance tables re-measured.**
+
+Documentation only.  The tables dated from v1.8.9, and most of their C cells below 256
+bits were not rates: gcc folds those benchmark loops away and the harness then reports
+about 20 G, 2 G or 20 M ops/sec.  The C, Go and Python tables are re-measured on the same
+host (`-r 20 -t 1.5`) with those cells shown as —, and a new table gives the deployed
+configurations the harness does not time: HKEX-RNL at n = 1024, the v2/v3 block ciphers
+and `twk`, HSKE-Duplex-V3, HPKE-Stern-KEM, ZKP-RNL and ZKP-NL.  The HKEX-RNL columns are
+labelled as the retired test rings and the Stern-F ones as 8 rounds, which the old
+tables did not say.
+
 ## [20.0.2] - 2026-11-30
 
 **TODO #257, seventeenth pass: v3's linear cycles in the 7+7 pair and the 5+5+5 window.**
