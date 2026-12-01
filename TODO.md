@@ -613,6 +613,25 @@ control shows the below/above counts fire.  Item (3) stays open past n = 17, whe
 carry-receiving rows multiply.  (v2's n = 0 mod 3 class does not exist: M is singular
 there, so the v2 class question has no third class to sample.)  No rating moves.
 
+**Sixteenth pass (v20.0.0, SecurityProofs-10.md §11.85, `nl_fscx_v3_row_windows.py`): v3's
+linear cycles by row window, item (3).**  §11.53's lemma holds for EVERY row and every
+contiguous window of rows: masks inside the window see the rest of the word only through
+the carry into it, whose law is four numbers (32 for the wrap window) that a carry
+recursion over delta gives exactly, and every LAT entry is affine in them.  So (a) the
+largest |corr| over EVERY carry law is closed-form per edge, which gives floors at every
+width, key and row position: a cycle confined to one row (exactly 1.0), to two adjacent
+rows (5+5, 5+7) or to the wrap window costs at least 1 bit per round, above the 0.8 bar,
+though the round's 0.875 correlation lives inside those windows; (b) the bottom two rows
+(no carry) bottom out at 1.4150 again, so the ceiling stands; (c) at n = 256 every row's
+cycle is exact: on 2000 real keys none of 100,000 is below 1.4150, and the wrap window
+undercuts no key's least single-row cycle; (d) exact mu against the least single-row
+cycle: undercut at n = 10 / 14 (766 / 1024, 134 / 2048), where the ring has only two rows,
+each the other's wrap neighbour; at n = 17 equal for all 120 keys (§11.53's 24, §11.82's
+96).  Item (3) narrows to cycles spanning THREE OR MORE rows, or the 7+7 pair, whose
+proven floor is still §11.34.2's 0.1926.  The window floors are double precision against
+1 - 1e-6, not exact arithmetic; n = 20 (rows 5,5,5,5) is the next width for (d).  No
+rating moves.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above, and

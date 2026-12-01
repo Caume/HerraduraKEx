@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.84** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD
+> - **Part 10 — §11.43–§11.85** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows
 
 ---
 
@@ -637,7 +637,7 @@ The gate checks the lemma directly. The full-width LAT entries between LSB-row m
 
 **Established:** a proven, width-independent ceiling of 1.4150 on the worst key's linear slope, from the LSB row alone. The linear margin at n = 256 cannot exceed 1.77×. There are also exact certified slopes at two more widths, all clearing 0.8 in sample.
 
-**Still open, and now sharper:** a lower bound. The question is whether some cycle cheaper than the LSB row's appears as n grows. Such a cycle must use rows that do receive a carry. On the comparable widths, the share of keys sitting at their LSB-row value grew and the least slope rose, which is the direction a ceiling-tight answer would take. But that rests on one exhaustive width and one sampled one, and §11.42–§11.51 show for v2 how far small-width figures can sit from n = 256. TODO #257's item (3) stays open, narrowed to the cycles below the LSB-row value. (§11.82 samples the worst class at n = 17: 96 of 96 keys sit on the ceiling.)
+**Still open, and now sharper:** a lower bound. The question is whether some cycle cheaper than the LSB row's appears as n grows. Such a cycle must use rows that do receive a carry. On the comparable widths, the share of keys sitting at their LSB-row value grew and the least slope rose, which is the direction a ceiling-tight answer would take. But that rests on one exhaustive width and one sampled one, and §11.42–§11.51 show for v2 how far small-width figures can sit from n = 256. TODO #257's item (3) stays open, narrowed to the cycles below the LSB-row value. (§11.82 samples the worst class at n = 17: 96 of 96 keys sit on the ceiling. §11.85 extends the lemma to every row and window: cycles confined to one row, two adjacent rows or the wrap window cost at least 1 bit per round at every width, and at n = 17 every sampled key's slope is a single-row cycle.)
 
 **Unchanged:** every v3 rating. HSKE-NL-A3's status already reads "linear axis only". The ceiling does not move that.
 
@@ -2202,3 +2202,76 @@ The headline figure moves from ~2^137 to ~2^133 in:
 **Sources.**
 - **The model's source:** [DEEK24, "Asymptotics and Improvements of Sieving for Codes" (ePrint 2023/1577)](https://eprint.iacr.org/2023/1577), Algorithms 2–4, Theorems 3.1 and 4.3, Lemma 4.2, Table 1.
 - **The reported gain:** [ePrint 2026/633](https://eprint.iacr.org/2026/633), from its abstract.
+
+---
+
+## 11.85 v3's linear cycles by row window — TODO #257, item (3), sixteenth pass (v20.0.0)
+
+§11.53 proved a ceiling of 1.4150 on v3's worst-key linear slope, from the LSB row alone. §11.82 found the worst class sitting on it at n = 17. The open question is the floor: does a cycle through rows that receive a carry undercut the ceiling as n grows? This section extends §11.53's lemma from the LSB row to every row, and to every contiguous window of rows. That gives three things: floors that hold at every width for cycles confined to one or two rows, exact single-row values at n = 256 for real keys, and a test at the solvable widths of whether the exact slope is a single-row cycle. The gate is `SecurityProofsCode/nl_fscx_v3_row_windows.py`, with the C helper `v3_row_window.c` and the pinned `nl_fscx_v3_row_windows.json`.
+
+### 11.85.1 The lemma, for every row
+
+Write x′ = x ⊕ B and y = M(x′), so the round is x ↦ χ(y + δ(B)).
+
+**Lemma.** Take masks u and v inside the rows [p, p + W), with p + W ≤ n − 2. Then the LAT entry |corr(u·x, v·T(x))| is a function of δ's bits in the window, and of four numbers, q(a, b) = P(c_p = 1 | x′_{p−1} = a, x′_p = b), where c_p is the carry into bit p.
+
+*Proof.* v·T(x) reads the window's sum bits. These are the window's y bits plus δ's bits plus c_p. The window's y bits read x′ at positions p − 1 to p + W. The carry c_p reads y's bits 0 to p − 1, that is x′ at positions n − 1 and 0 to p. The two sets share x′_{p−1} and x′_p, and nothing else. The bits x′_{p−1} and x′_p are uniform, so the joint law is uniform on them times q. A carry recursion over δ's bits 0 to p − 1, whose state is (carry, x′_{i−1}, x′_i), gives q exactly. ∎
+
+The top row and the **wrap window** (the top row together with the LSB row) have the same shape. The top row's law also conditions on x′_{n−1} and x′_0, and the wrap window's on the bottom row's carry out and four boundary bits (32 entries). For the LSB row and the bottom window, q = 0. In every case the LAT entry is **affine in q**.
+
+The gate holds the local tables to the full-width LAT at n = 17 (rows 5, 5, 7). It checks a carry-receiving row, the top row, the two LSB rows as one window, and the wrap window, on random keys and output masks, and the entries agree exactly. As a control, the same carry-receiving row with its carry dropped misses by 0.48.
+
+### 11.85.2 Floors at every width, for every carry law
+
+An affine function's extremes over a box are in closed form. So for each edge, the largest |corr| over **every** carry law in the box can be computed directly. The least cycle mean of those per-edge weights is a floor for every law at once, and so for every key, every row position and every width.
+
+| window | classes | floor |
+|---|---|---|
+| one 5-row | all 32 row-deltas | exactly 1.0 |
+| one 7-row | all 128 row-deltas | exactly 1.0 |
+| two adjacent rows, 5 + 5 | all 1024 window-deltas | no cycle below 1 − 10⁻⁶ |
+| two adjacent rows, 5 + 7 | all 4096 | no cycle below 1 − 10⁻⁶ |
+| the wrap window, 7 + 5 (32-entry law) | all 4096 | no cycle below 1 − 10⁻⁶ |
+
+The single-row values are exact cycle means (Karp). The window checks are Bellman–Ford in double precision, with an early exit when the predecessor pointers close a cycle. For each shape, a control shows a cycle reported below 1 + 10⁻⁶.
+
+So **a linear cycle confined to one row, to two adjacent rows (5 + 5 or 5 + 7), or to the wrap window costs at least 1 bit per round, at every width.** That is above v3's 0.8 bar. This holds even though the round's largest correlation, 0.875, which is behind §11.34.2's round-level floor of 0.1926, does occur inside a 5 + 5 window: no cycle can keep paying it. A cycle cheaper than 1 bit per round must span three or more rows, or use the 7 + 7 pair. The 7 + 7 pair has 16 384 nodes and is not checked here.
+
+### 11.85.3 The bottom window
+
+The two LSB rows get no carry, so their window's cycles are exact at every width, like §11.53's single row. Over all 1024 classes of δ mod 2¹⁰ the least is **1.4150 again**. It is reached at the 128 classes with δ ≡ 5 (mod 8), and at four more, δ ≡ 0xa0 (mod 2⁸). In those four, the bottom row's δ bits are zero, so it never carries, and the second row behaves as an LSB row with δ ≡ 5 (mod 8). The second row adds no cheaper cycle, so the ceiling stands.
+
+### 11.85.4 n = 256
+
+At n = 256, all 50 rows' single-row cycles are exact for any key. The top row and its 7-row neighbours are included, and the cost is about a second per key. Over 2000 real keys (`random.Random(s).getrandbits(256)` for s = 11 to 14, 500 each), that is 100 000 single-row cycles:
+
+- **None is below 1.4150.** The least per key is 1.4150 at 256 keys (12.8%). For 245 of them that value comes from the LSB row. The other 11 are all the second row, in keys whose bottom-row δ bits are all zero: those are §11.85.3's four extra classes, where the second row's carry is exactly 0. No deeper row reaches 1.4150. They approach it from above: the least over rows 2 to 49 is 1.41504, 2.4 × 10⁻⁶ over the ceiling, in a row whose carry is nearly certain. That is the direction a ceiling-tight floor would take, though nothing here proves it.
+- **The wrap window undercuts none of the 2000.** For each key, Bellman–Ford finds no wrap-window cycle below the key's least single-row cycle minus 10⁻⁶. As a control, the same check placed 10⁻⁶ above the window's own rows' least does report a cycle.
+
+### 11.85.5 The solvable widths
+
+The exact slope μ (v3_round_mmc.c, certified) is compared with the least single-row cycle:
+
+| n | rows | keys | μ = least single-row cycle | μ below it |
+|---|---|---|---|---|
+| 10 | 5, 5 | all 1024 | 258 | 766 |
+| 14 | 7, 7 | §11.53's 2048 | 1914 | 134 |
+| 17 | 5, 5, 7 | §11.53's 24 + §11.82's 96 | **120** | **0** |
+
+No key's μ exceeds its least single-row cycle, which would be a solver bug, since every single-row cycle is a cycle of the full graph. At n = 10 and 14 the ring has only two rows, each the other's wrap neighbour. Neither the two-row nor the wrap model applies there (both need a third row between the boundaries), and cycles using both rows undercut often. At n = 17, the first width with a row between them, μ is the least single-row cycle for every one of the 120 keys.
+
+### 11.85.6 What it changes
+
+**Established:**
+- A width-independent floor of 1 bit per round for every linear cycle confined to one row, to two adjacent rows (5 + 5, 5 + 7), or to the wrap window, for every key and every carry law.
+- Exact single-row values at n = 256, none below 1.4150 on 2000 keys, with the wrap window undercutting none.
+- At n = 17, the exact slope equals the least single-row cycle on every sampled key.
+
+**Narrowed:** item (3)'s floor question is now only about cycles that span **three or more rows**, or the 7 + 7 pair. For those, the only proven floor is still §11.34.2's 0.1926. The undercutting seen at n = 10 and 14 comes from rings too small to separate rows from their wrap neighbours. At n = 17 it is gone in sample, but that is one width.
+
+**Unchanged:** the ceiling (1.4150, a linear margin of at most 1.77×) and every v3 rating.
+
+**Caveats.**
+- The window floors are double-precision computations against 1 − 10⁻⁶, not exact-arithmetic proofs. The single-row floors are exact cycle means of finite tables.
+- §11.85.4 and §11.85.5 are samples.
+- Above n = 17, the solvable-width comparison has not been run (n = 20, rows 5, 5, 5, 5, is the next width with a middle row).
