@@ -2,6 +2,24 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.2] - 2026-11-30
+
+**TODO #257, seventeenth pass: v3's linear cycles in the 7+7 pair and the 5+5+5 window.**
+
+Research only; no code, wire format or rating changes.  §11.85 left the 7+7 pair (16 384
+nodes) and every window of three or more rows unchecked, because its helper stores the
+window graph densely.  The new helper `SecurityProofsCode/v3_window_cert.c` never stores
+it: it solves Bellman-Ford on the cheap edges and certifies the potential against every
+edge in a streamed pass, so each run ends with a cycle below the threshold or a proof
+that there is none; it agrees with `v3_row_window.c` on 5+5 and wrap windows.  Under
+every carry law, 64 random 7+7 window-deltas and 16 random 5+5+5 ones have no cycle below
+1 - 1e-6, and a cycle of mean exactly 1 just above it.  At n = 256, with exact carry laws,
+the 7+7 pair on 200 keys and a 5+5+5 window on 32 keys undercut no key's least
+single-row cycle.  These are samples of classes, not floors at every width.  New gate
+`SecurityProofsCode/nl_fscx_v3_wide_windows.py` (pinned `nl_fscx_v3_wide_windows.json`);
+SecurityProofs-10.md §11.86.  Item (3) still leaves the 17-bit three-row windows and
+windows of four or more rows open.
+
 ## [20.0.1] - 2026-11-30
 
 **TODO #257, sixteenth pass: v3's linear cycles by row window.**
