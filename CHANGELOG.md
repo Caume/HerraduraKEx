@@ -2,6 +2,24 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.1] - 2026-11-30
+
+**TODO #257, sixteenth pass: v3's linear cycles by row window.**
+
+Research only; no code, wire format or rating changes.  §11.53's LSB-row lemma now covers
+every chi row and every contiguous window of rows: a window sees the rest of the word only
+through the carry into it, whose law is a few numbers that a carry recursion over delta(B)
+gives exactly, and every LAT entry is affine in them.  Taking each edge's largest |corr|
+over every carry law gives floors at every width: a linear cycle confined to one row, two
+adjacent rows (5+5, 5+7) or the wrap window costs at least 1 bit per round, above v3's 0.8
+bar.  At n = 256, every row's cycle is exact for real keys: on 2000 keys none of 100,000 is
+below the 1.4150 ceiling, and the wrap window undercuts none.  At n = 17 the exact slope is
+the least single-row cycle for all 120 sampled keys; at n = 10 and 14, two-row rings, it is
+often below.  New gate `SecurityProofsCode/nl_fscx_v3_row_windows.py` (C helper
+`v3_row_window.c`, pinned `nl_fscx_v3_row_windows.json`); each window check has a control
+that reports a cycle just above the floor.  SecurityProofs-10.md §11.85; TODO #257 item (3)
+narrows to cycles across three or more rows.
+
 ## [20.0.0] - 2026-11-27
 
 **One release for twenty-one development steps (TODO #410–#430, and #415's redesign of
