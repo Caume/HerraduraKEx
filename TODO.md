@@ -647,6 +647,22 @@ here), so they are evidence, not a floor at every width.  Still unchecked: the 5
 5+7+7 and three-row wrap windows (17 bits and more) and windows of four or more rows;
 their proven floor is still §11.34.2's 0.1926.  No rating moves.
 
+**Eighteenth pass (v20.0.4, SecurityProofs-10.md §11.87, `nl_fscx_v3_n20.py`): the exact
+slope at n = 20, item (3).**  n = 20 (rows 5,5,5,5) is the first width whose ring has two
+middle rows, so its whole-round slope covers every multi-row shape at once, including
+the three-row windows §11.86 could not reach and four-row cycles.  v3_round_mmc.c ran
+over four hours on one pass there without finishing.  A new helper, `v3_ring_cert.c`,
+factors each LAT entry (one 2x2 carry matrix per bit, folded into each chi row, so an
+entry is a product of four 2x2 matrices) and keeps §11.86's streamed certificate; its
+entries equal the Walsh transform's at n = 10, 13 and 14 (a control at n = 12, where M is
+singular, misses), it reproduces §11.85's pinned mu at n = 14 and 17 from both sides,
+and a pass at n = 20 takes about 10 minutes.  On 24 seeded keys (12 uniform, 12 with
+delta(B) = 5 mod 8; about 8.2 h at 8 threads) no cycle of the round undercuts the key's
+least single-row cycle: mu equals it for all 24, and the 12 worst-class keys sit exactly
+on 1.4150, as at n = 17.  A sample at one width; at n = 256 a cycle can span up to fifty
+rows, and the proven floor for three or more is still §11.34.2's 0.1926.  No rating
+moves.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above, and

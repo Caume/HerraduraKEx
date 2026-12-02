@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.86** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows
+> - **Part 10 — §11.43–§11.87** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20
 
 ---
 
@@ -2274,7 +2274,7 @@ No key's μ exceeds its least single-row cycle, which would be a solver bug, sin
 **Caveats.**
 - The window floors are double-precision computations against 1 − 10⁻⁶, not exact-arithmetic proofs. The single-row floors are exact cycle means of finite tables.
 - §11.85.4 and §11.85.5 are samples.
-- Above n = 17, the solvable-width comparison has not been run (n = 20, rows 5, 5, 5, 5, is the next width with a middle row).
+- Above n = 17, the solvable-width comparison has not been run (n = 20, rows 5, 5, 5, 5, is the next width with a middle row). §11.87 runs it.
 
 ## 11.86 v3's linear cycles in wider windows — TODO #257, item (3), seventeenth pass (v20.0.2)
 
@@ -2315,7 +2315,7 @@ As a control, the 7 + 7 check, placed 10⁻⁶ above the window's own rows' leas
 
 **Established, in sample:** the 7 + 7 pair and the 5 + 5 + 5 window cost at least 1 bit per round under every carry law, on every window-delta checked, and neither undercuts any checked key's least single-row cycle at n = 256.
 
-**Narrowed:** what §11.85.6 left open was cycles across three or more rows, and the 7 + 7 pair. For one three-row shape, and for the 7 + 7 pair, the evidence now matches the shapes §11.85 proved, but only in sample. The 5 + 5 + 7, 5 + 7 + 7 and three-row wrap windows (17 bits and more) and windows of four or more rows are not checked. For those, the only proven floor is still §11.34.2's 0.1926.
+**Narrowed:** what §11.85.6 left open was cycles across three or more rows, and the 7 + 7 pair. For one three-row shape, and for the 7 + 7 pair, the evidence now matches the shapes §11.85 proved, but only in sample. The 5 + 5 + 7, 5 + 7 + 7 and three-row wrap windows (17 bits and more) and windows of four or more rows are not checked. For those, the only proven floor is still §11.34.2's 0.1926. §11.87 checks every shape at once, at n = 20, where the whole ring is four rows.
 
 **Unchanged:** the ceiling (1.4150, a linear margin of at most 1.77×) and every v3 rating.
 
@@ -2323,3 +2323,53 @@ As a control, the 7 + 7 check, placed 10⁻⁶ above the window's own rows' leas
 - §11.86.2 samples 64 of 16 384 and 16 of 32 768 window-deltas, so it is evidence, not a floor at every width.
 - §11.86.3 samples keys and, for 5 + 5 + 5, positions.
 - The certificates are exact up to the floating-point logarithm and potentials, held to a 10⁻⁹ tolerance against λ = 1 − 10⁻⁶.
+
+## 11.87 v3's exact linear slope at n = 20 — TODO #257, item (3), eighteenth pass (v20.0.4)
+
+§11.85.5 compared the exact slope μ with each key's least single-row cycle at n = 10, 14 and 17, and named n = 20 (rows 5, 5, 5, 5) as the next width. It is the first width where the ring has two middle rows, so the whole-round slope there covers every multi-row shape at once: the 5 + 5 + 5 window, four-row cycles, and three-row wraps, including the shapes §11.86 could not reach. v3_round_mmc.c cannot get there in useful time: its first pass on one n = 20 key ran over four hours without finishing. This section solves the question with a factored LAT. The gate is `SecurityProofsCode/nl_fscx_v3_n20.py`, with the C helper `v3_ring_cert.c` and the pinned `nl_fscx_v3_n20.json`.
+
+### 11.87.1 The LAT, factored
+
+v3_round_mmc.c computes each column of the round's LAT with a Walsh–Hadamard transform, n · 2ⁿ operations per output mask. The new helper computes each entry from the round's structure instead:
+
+- M = I ⊕ ROL ⊕ ROR is symmetric. When it is invertible (n not divisible by 3), |corr_T(u, v)| = |corr_F(a, v)| with u = M a and F(y) = χ(y + δ). The XOR with B only flips signs.
+- corr_F(a, v) is a sum over the mask b between the addition and χ. Adding a constant is a two-state carry chain, so the addition's correlation is a product of one 2 × 2 matrix per bit. χ is row-wise, so its correlation is a product of the rows' LAT entries.
+- Summing b one row at a time leaves one 2 × 2 matrix per row and per pair of row masks. An entry is then a product of k such matrices, k the number of rows. With the two halves of the product tabulated once per output mask, each entry costs one product of two 2-vectors.
+
+Every number in this is a dyadic rational with a small denominator, so double arithmetic computes the entries exactly. The gate checks this rather than assuming it: at n = 10, 13 and 14 every one of the 4ⁿ entries equals the Walsh transform's. As a control, at n = 12, where M is singular and u = M a is not a bijection, the factoring misses by up to 1.
+
+The certificate around it is §11.86.1's: Bellman–Ford on the edges of weight at most 3 bits, then a streamed pass that checks the potential against every edge of the round. Each run ends with a cycle below λ, or a proof that every cycle has mean at least λ − 10⁻⁹. On keys whose μ §11.85 pinned (n = 14 and 17, including n = 14 keys where a two-row cycle undercuts the single-row one), the helper reports no cycle at μ − 10⁻⁶ and a cycle of mean exactly μ at μ + 10⁻⁶. At n = 17 a pass takes about 9 seconds, against v3_round_mmc.c's 2 minutes; at n = 20 it takes about 10 minutes.
+
+### 11.87.2 The sample
+
+24 keys B < 2²⁰, seeded: 12 uniform, and 12 from the worst LSB class (δ(B) ≡ 5 mod 8), whose LSB row sits on the 1.4150 ceiling. One of the uniform keys falls in that class too. For each key, the least single-row cycle comes from §11.85's exact local tables, and the helper asks whether any cycle of the whole round has mean below that value minus 10⁻⁶. The run took about 8.2 hours on 8 threads, 17 to 33 minutes per key.
+
+| keys | least single-row cycle | a cycle of the round below it | μ |
+|---|---|---|---|
+| 12 uniform | 1.4150 to 1.8666 | none | equal to the least single-row cycle for every key |
+| 12 worst class | 1.4150 for all | none | exactly 1.4150 for every key |
+
+Every key was certified in a single run: the first certificate, at the key's own single-row value, came back with no cycle below it. Since that single-row cycle is itself a cycle of the round, μ equals it for all 24 keys. A control in the gate shows that a key whose first certificate reports a cycle below the row value is counted as an undercut.
+
+### 11.87.3 What it changes
+
+**Established, in sample:** at n = 20, for all 24 keys, no linear cycle of the whole round undercuts the key's least single-row cycle, whatever rows it uses. That includes the four-row ring and the three-row windows §11.86 left open. Together with §11.85.5 the comparison now reads:
+
+| n | rows | keys | μ below the least single-row cycle |
+|---|---|---|---|
+| 10 | 5, 5 | all 1024 | 766 |
+| 14 | 7, 7 | 2048 | 134 |
+| 17 | 5, 5, 7 | 120 | 0 |
+| **20** | **5, 5, 5, 5** | **24** | **0** |
+
+So the undercutting seen at n = 10 and 14, in rings too small to separate a row from its wrap neighbour, does not come back when the ring gets middle rows; and the worst class sits exactly on the 1.4150 ceiling at n = 20, as it does at n = 17 (§11.82).
+
+**Not established:** a floor at n = 256. At n = 20 a cycle can use at most four rows; at n = 256 there are fifty, and the only proven floor for cycles across three or more of them is still §11.34.2's 0.1926.
+
+**Unchanged:** the ceiling (1.4150, a linear margin of at most 1.77×) and every v3 rating.
+
+**Caveats.**
+- A sample of 24 keys at one width.
+- The certificates are exact up to the floating-point logarithm and potentials, held to a 10⁻⁹ tolerance against λ = the key's single-row value − 10⁻⁶. The LAT entries themselves are exact.
+- The factoring needs M invertible, so it does not apply at n divisible by 3.
+
