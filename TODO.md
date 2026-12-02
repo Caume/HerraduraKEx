@@ -647,6 +647,22 @@ here), so they are evidence, not a floor at every width.  Still unchecked: the 5
 5+7+7 and three-row wrap windows (17 bits and more) and windows of four or more rows;
 their proven floor is still §11.34.2's 0.1926.  No rating moves.
 
+**Eighteenth pass (v20.0.4, SecurityProofs-10.md §11.87, `nl_fscx_v3_n20.py`): the exact
+slope at n = 20, item (3).**  n = 20 (rows 5,5,5,5) is the first width whose ring has two
+middle rows, so its whole-round slope covers every multi-row shape at once, including
+the three-row windows §11.86 could not reach and four-row cycles.  v3_round_mmc.c ran
+over four hours on one pass there without finishing.  A new helper, `v3_ring_cert.c`,
+factors each LAT entry (one 2x2 carry matrix per bit, folded into each chi row, so an
+entry is a product of four 2x2 matrices) and keeps §11.86's streamed certificate; its
+entries equal the Walsh transform's at n = 10, 13 and 14 (a control at n = 12, where M is
+singular, misses), it reproduces §11.85's pinned mu at n = 14 and 17 from both sides,
+and a pass at n = 20 takes about 10 minutes.  On 24 seeded keys (12 uniform, 12 with
+delta(B) = 5 mod 8; about 8.2 h at 8 threads) no cycle of the round undercuts the key's
+least single-row cycle: mu equals it for all 24, and the 12 worst-class keys sit exactly
+on 1.4150, as at n = 17.  A sample at one width; at n = 256 a cycle can span up to fifty
+rows, and the proven floor for three or more is still §11.34.2's 0.1926.  No rating
+moves.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above, and
@@ -666,3 +682,50 @@ at n = 256 would remove the conjecture.
 Status: **OPEN**
 
 ---
+
+### #431: test the suite's outputs against CIAT's randomness tests
+
+CIAT (https://github.com/Caume/CIAT, `src/CL_Tests.c`) defines five statistical tests,
+each implemented as in NIST SP 800-22 at significance alpha = 0.01.  Its CryptoLocator
+tool runs them over sliding byte windows (13 bytes for the first two, 32 for the next
+two, 125 for the DFT) to find byte runs that look random:
+
+| CIAT test | SP 800-22 | CryptoLocator window | already tested here? |
+|---|---|---|---|
+| frequency (monobit) | §2.1 | 13 bytes | only per bit POSITION of FSCX(A, B), test `[4]`; never over an algorithm's output stream |
+| runs | §2.3 | 13 bytes | no |
+| serial, m = 2 | §2.11 | 32 bytes | no |
+| approximate entropy, m = 2 | §2.12 | 32 bytes | no |
+| discrete Fourier transform (spectral) | §2.6 | 125 bytes | no |
+
+What the suite has is structural, not statistical: `[4]`'s bit balance of FSCX on
+uniform inputs (a linear map, so it says nothing about the algorithms built on it),
+`nl_fscx_prf_analysis.py`'s avalanche and sampled linear bias, and the trail and
+cycle-mean analyses of TODO #257.  None applies a randomness test to what an algorithm
+EMITS.
+
+**Scope.**  Apply all five tests, at CIAT's alpha, to long output streams of every
+algorithm whose output should look random:
+- the symmetric and keystream modes: HSKE, HSKE-NL-A1 (keystream), HSKE-NL-A2/A3, `twk`
+  and HSKE-Duplex-V3 ciphertexts, on counter / low-weight / all-zero plaintexts as well
+  as random ones;
+- the hash: HFSCX-256 digests of counters and of structured messages;
+- the shared secrets and derived keys: HKEX-GF, HKEX-RNL and the HPKE-Stern-KEM key;
+- the ciphertexts of HPKE and HPKE-NL.
+
+Two reading rules, per CLAUDE.md's rules for writing tests:
+- **Use the pass-rate statistic, not single p-values.**  At alpha = 0.01 one sequence in
+  a hundred fails by chance.  SP 800-22 §4.2.1 judges the proportion of passing
+  sequences against its confidence interval and §4.2.2 the uniformity of the p-values;
+  the gate's threshold must follow that statistic.
+- **Show every test fires.**  A negative control per test (a biased stream, a stream with
+  long runs, a periodic one, a low-entropy one), and an accept-control on a CSPRNG
+  stream.
+
+Also run CryptoLocator itself on the same streams, as a cross-check of the
+implementation; its own window sizes, with an expected fraction of random-looking
+windows, are a second reading.  Where the test can go: a new findings gate in
+`SecurityProofsCode/`, with no third-party dependency, since the tests are short.
+
+Status: **OPEN**
+

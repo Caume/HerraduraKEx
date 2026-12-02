@@ -2,6 +2,28 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.4] - 2026-12-02
+
+**TODO #257, eighteenth pass: v3's exact linear slope at n = 20.**
+
+Research only; no code, wire format or rating changes.  n = 20 (rows 5, 5, 5, 5) is the
+first width whose ring has two middle rows, so the whole-round slope there covers every
+multi-row cycle shape at once, including the three-row windows the seventeenth pass left
+open.  `v3_round_mmc.c` is too slow there (over four hours for one pass), so a new helper,
+`SecurityProofsCode/v3_ring_cert.c`, factors each LAT entry through the round's
+structure (a 2x2 carry matrix per bit, summed into one matrix per chi row) and keeps the
+streamed certificate; its entries equal the Walsh transform's at n = 10, 13 and 14, and
+it reproduces the pinned exact slopes at n = 14 and 17.  On 24 seeded n = 20 keys, 12
+uniform and 12 from the worst LSB class, no cycle of the round undercuts the key's least
+single-row cycle: mu equals it for every key, and the worst class sits exactly on the
+1.4150 ceiling.  A sample at one width, not a floor at n = 256.  New gate
+`SecurityProofsCode/nl_fscx_v3_n20.py` (pinned `nl_fscx_v3_n20.json`);
+SecurityProofs-10.md §11.87.
+
+Opens TODO #431: apply CIAT's five SP 800-22 randomness tests (frequency, runs,
+serial, approximate entropy, DFT) to the algorithms' output streams, which no test does
+today.
+
 ## [20.0.3] - 2026-12-01
 
 **README's performance tables re-measured.**
