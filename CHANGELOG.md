@@ -20,6 +20,10 @@ single-row cycle: mu equals it for every key, and the worst class sits exactly o
 `SecurityProofsCode/nl_fscx_v3_n20.py` (pinned `nl_fscx_v3_n20.json`);
 SecurityProofs-10.md §11.87.
 
+Opens TODO #431: apply CIAT's five SP 800-22 randomness tests (frequency, runs,
+serial, approximate entropy, DFT) to the algorithms' output streams, which no test does
+today.
+
 ## [20.0.3] - 2026-12-01
 
 **README's performance tables re-measured.**
