@@ -2,6 +2,25 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.5] - 2026-12-02
+
+**TODO #431: the suite's outputs under CIAT's randomness tests.**
+
+Research only; no code, wire format or rating changes.  New gate
+`SecurityProofsCode/ciat_randomness.py` (pinned `ciat_randomness.json`) applies CIAT's
+five SP 800-22 tests -- frequency, runs, serial, approximate entropy and DFT, at alpha =
+0.01 -- to thirteen seeded output streams, read SP 800-22's way (pass proportion and
+p-value uniformity, family-wise threshold) and CryptoLocator's way (its 13/32/125-byte
+windows against a SHAKE-256 reference).  The port of CIAT's code reproduces p-values
+from CIAT's own C, and the SP 800-22 versions reproduce Rev. 1a's worked examples; the
+gate documents three places CIAT departs from SP 800-22 (runs counts equal neighbours;
+the approximate-entropy wrap reads `byteStr[0]&0x80>>7`, i.e. the low bit; Rev. 1's DFT
+threshold).  Every non-linear stream passes (HSKE-NL-A1/A2/A3, `twk`, `twk --v3`,
+Duplex-V3, HFSCX-256, HKEX-GF, HKEX-RNL, the KEM key, HPKE-NL).  Classical HSKE fails all
+five tests, and classical HPKE fails CIAT's serial and approximate-entropy windows: its
+ciphertext blocks span 130 of 256 dimensions, TODO #210's co-rank, which SP 800-22 at
+8192 bits does not see.  Both rows were already demo-only.  SecurityProofs-10.md §11.88.
+
 ## [20.0.4] - 2026-12-02
 
 **TODO #257, eighteenth pass: v3's exact linear slope at n = 20.**

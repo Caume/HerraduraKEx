@@ -459,6 +459,14 @@ SAMPLED_GATES = {
         "margin is ~5x and not a few sigma.  Tighten the bound and derive the "
         "rate"),
     # ── exact: the verdict does not depend on the draw ──────────────────────
+    "ciat_randomness.py": ("exact", None,
+        "TODO #431.  It samples through the suite (hpke_encrypt, the HKEX-RNL "
+        "ring samplers, BitArray.random), but never from fresh entropy: each "
+        "stream loads its own copy of the suite and replaces that module's `os` "
+        "with a seeded SHAKE-256 stand-in BEFORE any call, and the two QC-MDPC "
+        "calls, which import os locally, are given explicit seeds.  Every "
+        "stream's bytes are pinned by SHA-256 and checked, so a draw that "
+        "escaped the stand-in would fail the gate rather than flake it"),
     "stern_ring_challenge_bias.py": ("exact", None,
         "Samples, but gates on `counts == [86, 85, 85]` (arithmetic: 256 = "
         "3*85+1) and on a SOURCE check that the rejection fix is still present.  "

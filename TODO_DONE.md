@@ -28257,3 +28257,64 @@ flags, which TODO #378's `_aead_flags_ok` today restricts to `hske-nla1`.
 confidentiality conjecture (TODO #345) or the v3 round itself.
 
 Status: **DONE v20.0.0** — `enc --algo hske-nla3 --aead [--ad]` is HSKE-NL-A3-AEAD in all four suites and CLIs: encrypt-then-MAC, with a v3 counter keystream under K_enc and an HMAC-HFSCX-256 tag under K_mac, both hashed from K with DS byte 0x33 (SPEC.md §9.2; the user chose CTR + EtM over SIV).  Two departures from the plan above.  First, it reuses ciphertext format tag 2, the A1 --aead layout, instead of a new tag: no PEM/DER row changes, and the tag's domain separation keeps A1 and A3 apart, which every test below asserts.  Second, `enc` stays single-block like every other `enc --algo`, while the library functions take any length.  256-bit only, so no second width applies; a 64-bit key is refused.  Tests: harness [28] and Java [33], check_suite_parity.py, test_aead.sh (128 checks), KAT/pem/n1024_nla3_aead_ct.pem, test_wrong_secret_matrix.sh and test_single_block_enc.sh.
+
+### #431: test the suite's outputs against CIAT's randomness tests
+
+CIAT (https://github.com/Caume/CIAT, `src/CL_Tests.c`) defines five statistical tests,
+each implemented as in NIST SP 800-22 at significance alpha = 0.01.  Its CryptoLocator
+tool runs them over sliding byte windows (13 bytes for the first two, 32 for the next
+two, 125 for the DFT) to find byte runs that look random:
+
+| CIAT test | SP 800-22 | CryptoLocator window | already tested here? |
+|---|---|---|---|
+| frequency (monobit) | §2.1 | 13 bytes | only per bit POSITION of FSCX(A, B), test `[4]`; never over an algorithm's output stream |
+| runs | §2.3 | 13 bytes | no |
+| serial, m = 2 | §2.11 | 32 bytes | no |
+| approximate entropy, m = 2 | §2.12 | 32 bytes | no |
+| discrete Fourier transform (spectral) | §2.6 | 125 bytes | no |
+
+What the suite has is structural, not statistical: `[4]`'s bit balance of FSCX on
+uniform inputs (a linear map, so it says nothing about the algorithms built on it),
+`nl_fscx_prf_analysis.py`'s avalanche and sampled linear bias, and the trail and
+cycle-mean analyses of TODO #257.  None applies a randomness test to what an algorithm
+EMITS.
+
+**Scope.**  Apply all five tests, at CIAT's alpha, to long output streams of every
+algorithm whose output should look random:
+- the symmetric and keystream modes: HSKE, HSKE-NL-A1 (keystream), HSKE-NL-A2/A3, `twk`
+  and HSKE-Duplex-V3 ciphertexts, on counter / low-weight / all-zero plaintexts as well
+  as random ones;
+- the hash: HFSCX-256 digests of counters and of structured messages;
+- the shared secrets and derived keys: HKEX-GF, HKEX-RNL and the HPKE-Stern-KEM key;
+- the ciphertexts of HPKE and HPKE-NL.
+
+Two reading rules, per CLAUDE.md's rules for writing tests:
+- **Use the pass-rate statistic, not single p-values.**  At alpha = 0.01 one sequence in
+  a hundred fails by chance.  SP 800-22 §4.2.1 judges the proportion of passing
+  sequences against its confidence interval and §4.2.2 the uniformity of the p-values;
+  the gate's threshold must follow that statistic.
+- **Show every test fires.**  A negative control per test (a biased stream, a stream with
+  long runs, a periodic one, a low-entropy one), and an accept-control on a CSPRNG
+  stream.
+
+Also run CryptoLocator itself on the same streams, as a cross-check of the
+implementation; its own window sizes, with an expected fraction of random-looking
+windows, are a second reading.  Where the test can go: a new findings gate in
+`SecurityProofsCode/`, with no third-party dependency, since the tests are short.
+
+**Done (v20.0.5, SecurityProofs-10.md §11.88, `SecurityProofsCode/ciat_randomness.py`).**
+The gate ports CIAT's five functions as written and holds them to 70 p-values from
+CIAT's own C (built from its source with a naive DFT for FFTW); SP 800-22 versions
+reproduce Rev. 1a's worked examples.  Three CIAT departures from SP 800-22 are shown:
+its runs test counts equal neighbours, its approximate-entropy wrap reads the first
+byte's low bit (`byteStr[0]&0x80>>7`), and its DFT uses Rev. 1's threshold.  Thirteen
+seeded streams (100 x 8192 bits each), read SP 800-22's way with a family-wise
+threshold and CryptoLocator's way against a SHAKE-256 reference, with a negative control
+firing for every test.  Every non-linear stream passes.  Classical HSKE fails all five
+tests; classical HPKE fails CIAT's serial and ApEn windows because its ciphertext blocks
+span 130 of 256 dimensions (TODO #210's co-rank), which SP 800-22 at 8192 bits misses.
+The DFT's p-value lattice makes SP 800-22's uniformity rule fire on an ideal source at
+1.6e-3 (100 sequences) and 5.6% (400), computed exactly, so the DFT is read by its
+proportion only.  No rating moves.
+
+Status: **DONE v20.0.5** — CIAT's five tests on thirteen output streams; non-linear streams pass, classical HSKE/HPKE fail as known.
