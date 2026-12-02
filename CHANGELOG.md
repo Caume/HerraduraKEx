@@ -2,6 +2,23 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.6] - 2026-12-02
+
+**TODO #257, nineteenth pass: v3's exact linear slope at n = 22 and 25.**
+
+Research only; no code, wire format or rating changes.  `SecurityProofsCode/v3_ring_cert.c`
+now skips whole blocks of LAT entries (sharing an output mask and a right-half mask)
+whose bound cannot reach the certificate pass's threshold.  The skip is exact: the gate
+shows the pruned and unpruned helper (new `NOPRUNE=1`) print identical results at n = 14
+and 17, and that a deliberately unsound threshold (`PRUNE_X`) is caught.  An n = 20 key
+drops from 17-33 minutes to about 13 seconds, and all 24 of the eighteenth pass's keys
+re-certify.  On 24 seeded n = 22 keys (rows 5, 5, 5, 7; 12 uniform, 12 worst-class) and
+one worst-class n = 25 key (rows 5, 5, 5, 5, 5), no cycle of the round undercuts the
+key's least single-row cycle, and the worst class sits on the 1.4150 ceiling.  Samples,
+not a floor at n = 256.  New gate `SecurityProofsCode/nl_fscx_v3_wider.py` (pinned
+`nl_fscx_v3_wider.json`); `nl_fscx_v3_n20.py`'s timings updated; SecurityProofs-10.md
+§11.89.
+
 ## [20.0.5] - 2026-12-02
 
 **TODO #431: the suite's outputs under CIAT's randomness tests.**

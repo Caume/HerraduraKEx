@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.88** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests
+> - **Part 10 — §11.43–§11.89** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25
 
 ---
 
@@ -2364,7 +2364,7 @@ Every key was certified in a single run: the first certificate, at the key's own
 
 So the undercutting seen at n = 10 and 14, in rings too small to separate a row from its wrap neighbour, does not come back when the ring gets middle rows; and the worst class sits exactly on the 1.4150 ceiling at n = 20, as it does at n = 17 (§11.82).
 
-**Not established:** a floor at n = 256. At n = 20 a cycle can use at most four rows; at n = 256 there are fifty, and the only proven floor for cycles across three or more of them is still §11.34.2's 0.1926.
+**Not established:** a floor at n = 256. At n = 20 a cycle can use at most four rows; at n = 256 there are fifty, and the only proven floor for cycles across three or more of them is still §11.34.2's 0.1926. §11.89 extends the sample to n = 22 and 25.
 
 **Unchanged:** the ceiling (1.4150, a linear margin of at most 1.77×) and every v3 rating.
 
@@ -2426,3 +2426,55 @@ Both rows are already demo-only in SECURITY.md, for these reasons among others.
 - 100 sequences of 8192 bits per stream is SP 800-22's minimum sample size, so the tests have little power against small biases.
 - The CIAT reference values come from a build that replaces FFTW with a naive DFT. The DFT values agree with the port to rounding, so the replacement is not a source of error at this size.
 
+
+## 11.89 v3's exact linear slope at n = 22 and 25 — TODO #257, item (3), nineteenth pass (v20.0.6)
+
+§11.87 certified 24 keys at n = 20, at 17 to 33 minutes per key. That cost set how far it could go. This pass makes the helper `v3_ring_cert.c` skip work it can prove irrelevant, so the comparison reaches two more widths: n = 22 (rows 5, 5, 5, 7) and n = 25 (rows 5, 5, 5, 5, 5). The gate is `SecurityProofsCode/nl_fscx_v3_wider.py`, with the pinned `nl_fscx_v3_wider.json`.
+
+### 11.89.1 Block pruning
+
+The helper builds each LAT entry from two tabulated halves: a 2-vector L(aL) for the left rows and a 2-vector r(aR) for the right rows, with entry |L(aL) · r(aR)|. Fix an output mask v and a right-half mask aR. Then every entry of that block is at most mL · (|r0| + |r1|), where mL is the largest component of any L(aL). Each pass of the certificate only needs entries above a threshold:
+
+- when collecting edges, entries of at least 2^−CAP;
+- when looking for violators of the potential, entries above 2^pot[u] · 2^(−pot[v] − λ) for some u, and so above that value at the smallest pot[u].
+
+A block whose bound is below the pass's threshold contains no entry the pass would use, so the helper skips the whole block. The skip is exact: it relies only on an upper bound. The helper prints the same result with and without it: verdict, mean, number of passes, number of edges kept, least edge weight and cycle.
+
+The gate checks this directly. On keys whose exact μ §11.85 pinned, at n = 14 (5 keys, 2 of them with μ below their least single-row cycle) and n = 17 (3 keys), the helper runs at μ − 10⁻⁶ and μ + 10⁻⁶, once pruned and once with `NOPRUNE=1`. Both runs print identical lines, and both give the pinned verdicts. The pruned runs skip blocks in every pass. As a control, a threshold made deliberately unsound (`PRUNE_X=8`) keeps only 63 of 27 837 edges on an n = 14 key and certifies "no cycle" at μ + 10⁻⁶, where a cycle of mean μ exists. So a pruning that dropped a needed edge would show.
+
+Most blocks are skipped: at n = 22, all but about one in 10⁵. One certificate now takes about 3 seconds at n = 17 (17 s without pruning), 13 seconds at n = 20 (formerly 17 to 33 minutes), 2 to 5 minutes at n = 22 and about 1.9 hours at n = 25, all on 8 threads. The gate re-certifies all 24 of §11.87's n = 20 keys with the pruned helper and gets the pinned verdicts.
+
+### 11.89.2 The samples
+
+The keys are seeded as in §11.87. For each key, the least single-row cycle comes from the exact local tables, and the helper asks whether any cycle of the whole round has mean below that value minus 10⁻⁶.
+
+| n | rows | keys | least single-row cycle | a cycle of the round below it | μ |
+|---|---|---|---|---|---|
+| 22 | 5, 5, 5, 7 | 12 uniform | 1.4245 to 1.9860 | none | equal to the least single-row cycle for every key |
+| 22 | 5, 5, 5, 7 | 12 worst class | 1.4150 for all | none | exactly 1.4150 for every key |
+| 25 | 5, 5, 5, 5, 5 | 1 worst class | 1.4150 | none | exactly 1.4150 |
+
+Every key was certified in a single run, at its own single-row value. The run took about 2.9 hours: 59 minutes for n = 22 and 113 minutes for the n = 25 key.
+
+### 11.89.3 What it changes
+
+**Established, in sample:** the series §11.85.5 began now reads:
+
+| n | rows | keys | μ below the least single-row cycle |
+|---|---|---|---|
+| 10 | 5, 5 | all 1024 | 766 |
+| 14 | 7, 7 | 2048 | 134 |
+| 17 | 5, 5, 7 | 120 | 0 |
+| 20 | 5, 5, 5, 5 | 24 | 0 |
+| **22** | **5, 5, 5, 7** | **24** | **0** |
+| **25** | **5, 5, 5, 5, 5** | **1** | **0** |
+
+n = 22 puts a 7-bit row in a ring with middle rows, which n = 20 did not have. At that width the round's cycles include the 5 + 5 + 7 window and the three-row wraps through the 7-bit row, shapes §11.86 left unchecked. n = 25 is the first width with five rows, so a cycle can cross three middle rows. In both, no cycle undercuts the least single-row cycle, and the worst class still sits exactly on the 1.4150 ceiling.
+
+**Not established:** a floor at n = 256. These are samples at two more widths, and the n = 25 sample is a single key. The only proven floor for cycles across three or more of n = 256's rows is still §11.34.2's 0.1926.
+
+**Unchanged:** the ceiling (1.4150, a linear margin of at most 1.77×) and every v3 rating.
+
+**Caveats.**
+- The n = 22 sample is 24 keys, and n = 25 has one key. n = 23 has no partition into 5- and 7-bit rows, and n = 24 is divisible by 3, where the factoring does not apply.
+- The certificates are exact up to the floating-point logarithm and potentials, held to a 10⁻⁹ tolerance against λ = the key's single-row value − 10⁻⁶.

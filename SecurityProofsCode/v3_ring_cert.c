@@ -1,4 +1,5 @@
-/* v3_ring_cert.c -- TODO #257 item (3), eighteenth pass (nl_fscx_v3_n20.py).
+/* v3_ring_cert.c -- TODO #257 item (3), eighteenth pass (nl_fscx_v3_n20.py); block
+ * pruning added in the nineteenth (nl_fscx_v3_wider.py).
  *
  * The certified question "is v3's linear slope mu below LAMBDA?" for the WHOLE round at
  * widths v3_round_mmc.c is too slow for.  The round is
@@ -19,6 +20,10 @@
  *   * summing b row by row:  corr_F(a, v) = e0^T R_1 ... R_k 1, with one 2x2 matrix
  *     R_r[a_r][v_r] = sum_{b_r} (prod_{i in r} A_i) LAT_r(b_r, v_r) per row.
  *
+ * Blocks of entries that share an output mask v and a right-half mask aR are skipped
+ * whole when a bound shows none of them can matter to the pass (see walk()); at n = 20
+ * this cuts a key from about 40 minutes to about 12 seconds (TODO #257, nineteenth pass).
+ *
  * Every number is a dyadic rational small enough that double arithmetic is exact, so
  * the entries are EXACT (the "check" mode compares every one of the 4^n entries with
  * the Walsh transform at small n).  A column then costs one 2-vector product per
@@ -33,7 +38,9 @@
  * margin and NaN falling through; only its survivors take the exact test.
  *
  * usage: v3_ring_cert check n B_hex threads L1 L2 ...   (every entry vs Walsh; n <= 16)
- *        v3_ring_cert cert  n B_hex threads L1 L2 ...   env LAMBDA (1 - 1e-6), CAP (2.0)
+ *        v3_ring_cert cert  n B_hex threads L1 L2 ...   env LAMBDA (1 - 1e-6), CAP (2.0),
+ *                                                       NOPRUNE (0; 1 scans every block),
+ *                                                       PRUNE_X (1; > 1 is unsound, a control)
  * prints (check): "check n=.. B=..: max |diff| = .. over N^2 entries (.. non-zero)"
  *        (cert):  OK  LAMBDA passes edges_kept min_edge_weight
  *                 NEG mean   passes edges_kept min_edge_weight len L node1 .. nodeL
@@ -162,11 +169,13 @@ static void halves(uint32_t v, double *Lv, double *Rv)
 
 /* ---------------- certificate ---------------- */
 typedef struct { uint32_t u, v; double w; } edge_t;
-typedef struct { int id; edge_t *e; size_t ne, cap; double minw, maxc; } work_t;
+typedef struct { int id; edge_t *e; size_t ne, cap; double minw, maxc; uint64_t blocks, skipped; } work_t;
 static work_t WK[MAXT];
-static int pass_mode;
+static int pass_mode, noprune;  /* NOPRUNE=1: scan every block (the agreement check) */
+static double prune_x = 1;      /* PRUNE_X > 1: an UNSOUND threshold, the gate's control */
 static double *pot;
 static float *EU;                /* 2^{pot[u]} */
+static double minEU;             /* min over u of EU[u] */
 
 static void push(work_t *w, uint32_t u, uint32_t v, double x)
 {
@@ -187,9 +196,26 @@ static void *walk(void *arg)
     for (uint32_t v = 1 + w->id; v < N; v += nthreads) {
         halves(v, Lv, Rv);
         double ev = pass_mode ? exp2(-pot[v] - LAMBDA + TOL) * (1 - 1e-6) : 0;
+        /* Block bound (eighteenth-pass speed-up, TODO #257 nineteenth pass): every entry
+         * of the block aR is |L(aL) . r| <= mL (|r0| + |r1|), mL the largest |L| over aL.
+         * A block whose bound cannot reach the pass's threshold has no edge to collect
+         * (pass 0: c >= 2^-CAP) and no violator (pass 1: c > EU[u] ev >= minEU ev), so
+         * it is skipped whole.  Exact: the bound is a bound, and the pre-filter below is
+         * itself conservative.  If ev overflows, no c <= 1 can violate; a NaN bound
+         * compares false and the block is scanned. */
+        double mL = 0;
+        for (uint32_t aL = 0; aL < NLs; aL++) {
+            double t0 = fabs(Lv[2 * aL]), t1 = fabs(Lv[2 * aL + 1]);
+            if (t0 > mL) mL = t0;
+            if (t1 > mL) mL = t1;
+        }
+        double skip_below = (pass_mode ? minEU * ev : thr0) * prune_x;
         for (uint32_t aR = 0; aR < NRs; aR++) {
             double r0 = Rv[2 * aR], r1 = Rv[2 * aR + 1];
             if (r0 == 0 && r1 == 0) continue;
+            double bnd = (fabs(r0) + fabs(r1)) * mL;
+            w->blocks++;
+            if (!noprune && (pass_mode ? bnd <= skip_below : bnd < skip_below)) { w->skipped++; continue; }
             uint32_t mr = MR[aR];
             for (uint32_t aL = (aR ? 0 : 1); aL < NLs; aL++) {
                 double c = fabs(Lv[2 * aL] * r0 + Lv[2 * aL + 1] * r1);
@@ -212,17 +238,20 @@ static void *walk(void *arg)
 static edge_t *G;
 static size_t nG, cG;
 static double maxc_all;
+static uint64_t last_blocks, last_skipped;   /* the last pass's blocks, and how many skipped */
 
 static size_t full_pass(void)
 {
     pthread_t th[MAXT];
     for (int k = 0; k < nthreads; k++) {
-        WK[k].id = k; WK[k].ne = 0; WK[k].maxc = 0;
+        WK[k].id = k; WK[k].ne = 0; WK[k].maxc = 0; WK[k].blocks = WK[k].skipped = 0;
         pthread_create(&th[k], NULL, walk, &WK[k]);
     }
     for (int k = 0; k < nthreads; k++) pthread_join(th[k], NULL);
     size_t added = 0;
+    uint64_t blocks = 0, skipped = 0;
     for (int k = 0; k < nthreads; k++) {
+        blocks += WK[k].blocks; skipped += WK[k].skipped;
         if (WK[k].maxc > maxc_all) maxc_all = WK[k].maxc;
         if (nG + WK[k].ne > cG) {
             cG = 2 * (nG + WK[k].ne);
@@ -232,6 +261,7 @@ static size_t full_pass(void)
         memcpy(G + nG, WK[k].e, WK[k].ne * sizeof *G);
         nG += WK[k].ne; added += WK[k].ne;
     }
+    last_blocks = blocks; last_skipped = skipped;
     return added;
 }
 
@@ -323,11 +353,14 @@ int main(int argc, char **argv)
     const char *e;
     LAMBDA = (e = getenv("LAMBDA")) ? atof(e) : 1 - 1e-6;
     CAP = (e = getenv("CAP")) ? atof(e) : 2.0;
+    noprune = (e = getenv("NOPRUNE")) && atoi(e);
+    prune_x = (e = getenv("PRUNE_X")) ? atof(e) : 1;
     pot = calloc(N, sizeof *pot);
     EU = malloc(N * sizeof *EU);
     pass_mode = 0;
     full_pass();
-    fprintf(stderr, "  collect: |G'| = %zu\n", nG);
+    fprintf(stderr, "  collect: |G'| = %zu; blocks skipped %llu of %llu\n", nG,
+            (unsigned long long)last_skipped, (unsigned long long)last_blocks);
     uint32_t cyc[64];
     for (int passes = 1;; passes++) {
         double cm; int cl;
@@ -337,10 +370,15 @@ int main(int argc, char **argv)
             printf("\n");
             return 0;
         }
-        for (uint32_t u = 0; u < N; u++) EU[u] = (float)exp2(pot[u]);
+        minEU = 1;
+        for (uint32_t u = 0; u < N; u++) {
+            EU[u] = (float)exp2(pot[u]);
+            if (EU[u] < minEU) minEU = EU[u];
+        }
         pass_mode = 1;
         size_t add = full_pass();
-        fprintf(stderr, "  pass %d: %zu violators, |G'| = %zu\n", passes, add, nG);
+        fprintf(stderr, "  pass %d: %zu violators, |G'| = %zu; blocks skipped %llu of %llu\n", passes, add,
+                nG, (unsigned long long)last_skipped, (unsigned long long)last_blocks);
         if (!add) { printf("OK %.10f %d %zu %.10f\n", LAMBDA, passes, nG, -log2(maxc_all)); return 0; }
     }
 }
