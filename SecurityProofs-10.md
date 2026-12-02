@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.87** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20
+> - **Part 10 — §11.43–§11.88** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests
 
 ---
 
@@ -2372,4 +2372,57 @@ So the undercutting seen at n = 10 and 14, in rings too small to separate a row 
 - A sample of 24 keys at one width.
 - The certificates are exact up to the floating-point logarithm and potentials, held to a 10⁻⁹ tolerance against λ = the key's single-row value − 10⁻⁶. The LAT entries themselves are exact.
 - The factoring needs M invertible, so it does not apply at n divisible by 3.
+
+## 11.88 The suite's outputs under CIAT's randomness tests — TODO #431 (v20.0.5)
+
+CIAT's CryptoLocator (https://github.com/Caume/CIAT, `src/CL_Tests.c`) defines five statistical tests after NIST SP 800-22, all at α = 0.01: frequency (monobit), runs, serial (m = 2), approximate entropy (m = 2) and the discrete Fourier transform. It runs them over short byte windows of 13, 13, 32, 32 and 125 bytes, to find stretches of a file that look random. Until now no test in this repository applied any of them to what an algorithm emits; test `[4]` checks only FSCX's per-position bit balance. The gate is `SecurityProofsCode/ciat_randomness.py`, with the pinned `ciat_randomness.json`.
+
+### 11.88.1 The tests, checked before use
+
+- **CIAT's own code.** The gate ports CIAT's five functions as written and holds the port to p-values computed by CIAT's C code: 70 windows, built from CIAT's source and its bundled cephes, with a naive DFT in place of FFTW, its only external library. The port agrees to 10⁻¹³ or better. One window, where a 3-bit pattern never occurs, gives NaN in C, and the port does the same.
+- **SP 800-22.** The SP 800-22 versions of the same tests reproduce the published worked examples of Rev. 1a §2.1, §2.3, §2.6, §2.11 and §2.12 to six digits. For the DFT, the example counts the moduli from k = 1, without the DC term, although the text says "the first n/2". The gate follows the example, as CIAT's loop does.
+- **Where CIAT departs from SP 800-22.** Its runs test counts equal neighbours, where SP 800-22 counts unequal ones, and it has no frequency prerequisite. Its approximate-entropy wrap bit is written `byteStr[0]&0x80>>7`, which C parses as `byteStr[0] & 1`: the first byte's low bit, not the first bit. Its DFT uses Rev. 1's threshold √(3n) and variance n · 0.95 · 0.05 / 2. The gate shows that the port reproduces CIAT only as written: corrected, the runs port misses 14 of 14 windows and the approximate-entropy port 3 of 13. On balanced windows these departures are statistically mild, but they are departures from the standard.
+
+### 11.88.2 How the streams are read
+
+Every stream is 100 sequences of 8192 bits from one fixed, seeded key, with structured inputs on purpose: counter plaintexts, counter nonces, all-zero blocks. The suite's `os.urandom` is replaced by a seeded SHAKE-256 stream, so HPKE's ephemeral keys, HKEX-RNL's ring samples and the KEM's errors are reproducible.
+
+- **SP 800-22's way.** For each of the six p-values (serial gives two), the share of sequences with p ≥ 0.01, and the uniformity of the p-values (SP 800-22 §4.2). A stream fails a test when it crosses a **family-wise** threshold, with FWER 0.01 over every check: at least 8 of 100 failing sequences, or uniformity below 6.4 × 10⁻⁵. SP 800-22's own per-check rule is printed beside it. Over 78 checks that rule flags about one by chance, so a stream it flags is re-drawn on an independent sample of 400 sequences.
+- **CryptoLocator's way.** The same bytes are cut into CIAT's windows, non-overlapping so the windows are independent. Each test's pass share is compared with a SHAKE-256 stream of the same length, with a family-wise two-proportion test.
+- **One exception, computed exactly.** The DFT's p-value is a function of one integer count, so it lies on a lattice of a few dozen values. Under the test's own null model, the ten uniformity bins get masses from 0.073 to 0.121 instead of 0.1. The uniformity rule therefore fires on an ideal source with probability 1.6 × 10⁻³ at 100 sequences and 5.6% at 400, against a nominal 10⁻⁴. A sampled check confirmed it: 400 SHAKE-256 sequences gave a DFT uniformity P_T of 1.9 × 10⁻⁷. The DFT is judged by its pass proportion only.
+
+**Controls.** The SHAKE-256 stream fails nothing. A stream biased to P(1) = 0.52 fails the frequency test, a Markov stream (each bit repeats the last with probability 0.55) fails runs, serial and approximate entropy, and a periodic stream fails the DFT. So every test fires, in both readings.
+
+### 11.88.3 The results
+
+| stream | SP 800-22 (family-wise) | CIAT windows |
+|---|---|---|
+| HSKE-NL-A1 keystream, A2, A3, `twk`, `twk --v3`, Duplex-V3 | passes | passes |
+| HFSCX-256 of counters | passes | passes |
+| HKEX-GF secrets, HKEX-RNL raw keys (n = 1024), KEM keys | passes | passes |
+| HPKE-NL ciphertexts | passes | passes |
+| **classical HSKE**, counter plaintexts | **fails all five** | fails four |
+| **classical HPKE** ciphertexts | passes | **fails serial and approximate entropy** |
+
+SP 800-22's per-check rule flagged one passing stream, A1, on runs and on serial's second p-value, each at 4 of 100: the smallest count that trips the rule. The independent re-draw of 400 sequences flags nothing (3, 5 and 3 failing).
+
+**Why the two classical rows fail.**
+- **HSKE** is fscx_revolve, an affine map of the plaintext. On counter plaintexts its output is a linear image of a counter, so it fails every test.
+- **HPKE's** ciphertext of a fixed plaintext is a linear image of the El Gamal key through fscx_revolve's key map. That map has rank 130 at n = 256, which is §2's co-rank 126 (TODO #210). The gate measures the 3200 ciphertext blocks directly: they span 130 dimensions, where HPKE-NL's span all 256. CIAT's 32-byte windows hold one block each and catch it; SP 800-22's tests at 8192 bits do not.
+
+Both rows are already demo-only in SECURITY.md, for these reasons among others.
+
+### 11.88.4 What it changes
+
+**Established:**
+- Every non-linear stream passes CIAT's five tests, in both readings.
+- Two known structural weaknesses of the classical layer show up in randomness tests too, one of them only in CIAT's short windows.
+- CIAT's code has three departures from SP 800-22, documented with evidence.
+
+**Unchanged:** every rating. Passing randomness tests is necessary, not sufficient: these tests say nothing about attacks they do not model, such as the trail analyses of TODO #257 or Pohlig–Hellman on GF(2²⁵⁶)*.
+
+**Caveats.**
+- One key per stream and structured inputs. Other inputs, such as low-weight plaintexts or related keys, are not run.
+- 100 sequences of 8192 bits per stream is SP 800-22's minimum sample size, so the tests have little power against small biases.
+- The CIAT reference values come from a build that replaces FFTW with a naive DFT. The DFT values agree with the port to rounding, so the replacement is not a source of error at this size.
 
