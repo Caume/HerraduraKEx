@@ -663,6 +663,18 @@ on 1.4150, as at n = 17.  A sample at one width; at n = 256 a cycle can span up 
 rows, and the proven floor for three or more is still §11.34.2's 0.1926.  No rating
 moves.
 
+**Nineteenth pass (v20.0.6, SecurityProofs-10.md §11.89, `nl_fscx_v3_wider.py`): the
+exact slope at n = 22 and 25, item (3).**  `v3_ring_cert.c` now skips whole blocks of LAT
+entries (one output mask, one right-half mask) whose bound mL (|r0| + |r1|) cannot reach
+the pass's threshold; exact, since the gate shows pruned and unpruned runs print
+identical lines at n = 14 and 17 (a deliberately unsound threshold, PRUNE_X=8, certifies
+OK over a real cycle, so a dropped edge would show).  An n = 20 key falls from 17-33 min
+to 13 s (all 24 of §11.87's re-certified), n = 22 takes 2-5 min, n = 25 about 1.9 h.  On
+24 seeded n = 22 keys (rows 5,5,5,7; 12 uniform, 12 worst-class) and one worst-class n =
+25 key (rows 5,5,5,5,5) no cycle of the round undercuts the least single-row cycle; the
+worst class sits on 1.4150 at both.  Still samples, not a floor at n = 256, where the
+proven floor for three or more rows is §11.34.2's 0.1926.  No rating moves.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above, and

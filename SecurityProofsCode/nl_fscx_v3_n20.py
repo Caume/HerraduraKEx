@@ -9,7 +9,8 @@ compared the exact slope mu with the least single-row cycle at n = 10, 14 and 17
 named n = 20 (rows 5, 5, 5, 5) as the next width.  v3_round_mmc.c cannot reach it: one
 pass of its Walsh columns took over four hours there.  v3_ring_cert.c factors each LAT
 entry instead (2x2 carry matrices folded into each chi row), and answers "is mu below
-lambda?" with the same streamed certificate, about ten minutes a pass at n = 20.
+lambda?" with the same streamed certificate, about ten minutes a pass at n = 20 (about
+13 seconds a key since the nineteenth pass's block pruning, nl_fscx_v3_wider.py).
 
   §1  THE FACTORING IS EXACT.  Every one of the 4^n LAT entries equals the Walsh
       transform's, at n = 10, 13 and 14.  CONTROL: at n = 12, where M is singular and
@@ -23,7 +24,7 @@ lambda?" with the same streamed certificate, about ten minutes a pass at n = 20.
       local tables) and whether any cycle of the round undercuts it.  CONTROL: a
       verdict list moved below the row value is counted as an undercut.
   §4  RE-CERTIFY (not in --quick).  Default: §2 at n = 17 too.  --full: one n = 20
-      key re-certified from scratch (~17 min at 8 threads).
+      key re-certified from scratch (~13 s at 8 threads with block pruning).
 
   CAVEATS.  One width, and samples of it.  The certificate is exact up to the floating
   logarithm and potentials, to a 1e-9 tolerance against lambda = row value - 1e-6.
@@ -33,8 +34,9 @@ Exits non-zero if a finding stops reproducing.
 Run:  python3 SecurityProofsCode/nl_fscx_v3_n20.py [--quick | --full | --regenerate]
       --quick      : §1 at n = 10 / 12, §2 at n = 14, §3 from the pinned file (seconds)
       default      : also §1 at n = 13 / 14 and §2 at n = 17 (~2 min)
-      --full       : also §4, one n = 20 key from scratch (~20 min)
-      --regenerate : certify the sample, resumable (17-33 min a key at 8 threads, ~8.2 h)
+      --full       : also §4, one n = 20 key from scratch (~2 min)
+      --regenerate : certify the sample, resumable (17-33 min a key at 8 threads before
+                     the block pruning, ~8.2 h; about 13 s a key since)
 """
 
 import argparse
