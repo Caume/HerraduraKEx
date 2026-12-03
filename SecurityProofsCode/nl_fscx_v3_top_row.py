@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""nl_fscx_v3_top_row.py — TODO #257 item (3), twentieth pass: a floor on v3's linear slope
+at n = 256 for EVERY key, from the round's row structure.
+
+§11.87 and §11.89 measured mu exactly at n = 20, 22 and 25, on samples; the only floor at
+n = 256 that held for every cycle was §11.34.2's 0.1926.  This pass proves a better one
+(v3_top_row.c, read its header).  In the input-mask coordinates every LAT entry is a chain
+of 8 x 8 row matrices (state: carry, and the two x bits a row shares with the row below).
+Charging each move to its TOPMOST active row gives a structure lemma -- the highest
+non-zero row of the mask only stays, falls one row from the row's lowest bit (or wraps
+down from the top row), and rises only to the top row -- and a bound per move.  A cycle
+is then a stay inside one row or a chain of loops through the top row, and the least
+lambda that makes every such loop non-negative is a lower bound on mu.
+
+  §1  THE CHAIN IS EXACT.  Every LAT entry at n = 10 and 12 (default: also a sample at
+      n = 15) equals the product of the row matrices.  CONTROL: one flipped delta bit in
+      the top row's matrix misses, so a wrong chain would show.
+  §2  THE LEMMA AND THE BOUNDS HOLD.  Every non-zero LAT entry at n = 10, 12 (5/7 and
+      7/5) and 15 (default: 14, and n = 17 under --full) has a shape the lemma allows
+      and weighs at least its bound, plain and with the top row coupled to row 0.
+      CONTROL: a bound that assumes carry-in 0 in every row is broken at n = 15.
+  §3  NEVER ABOVE mu.  On keys whose exact mu earlier passes pinned (n = 14, 17, 20, 22),
+      the floor is at most mu.
+  §4  EVERY KEY AT n = 256.  With every row's delta chosen by an adversary, mu >= FLOOR_ALL
+      (0.5406), against §11.34.2's 0.1926.  What binds: the top row's stay cycles.
+  §5  ONE KEY AT A TIME (coupled).  NKEYS_U uniform and NKEYS_W worst-class keys,
+      seeded: the floor per key, and the share at or above the 0.8 bar; re-derived for a
+      few keys (quick) or 40 (default).
+
+  CAVEATS.  The tables are exact; logarithms, shortest walks and the bisection are in
+  double precision (to about 1e-9).  The per-key floors are certificates for those keys,
+  not a floor for every key above FLOOR_ALL.  What keeps the rest below 0.8 is the jump
+  back to the top row from deep rows, which this bound charges only the top row for.
+
+Exits non-zero if a finding stops reproducing.
+
+Run:  python3 SecurityProofsCode/nl_fscx_v3_top_row.py [--quick | --full | --regenerate]
+      --quick      : §1 at n = 10 / 12, §2 at n = 10 / 12 / 15, §3, §4, §5 on 4 keys (~2.5 min)
+      default      : also §1 at n = 15, §2 at n = 14, §5 on 40 keys (~7 min)
+      --full       : also §2 at n = 17 (~20 min)
+      --regenerate : the §5 sample's floors (~3.5 min at 8 threads)
+"""
+
+import argparse
+import importlib.util
+import json
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CSRC = os.path.join(HERE, "v3_top_row.c")
+PINNED = os.path.join(HERE, "nl_fscx_v3_top_row.json")
+FAIL = []
+EXE = None
+THREADS = max(1, min(os.cpu_count() or 1, 16))
+ROWS256 = (5,) * 47 + (7,) * 3
+FLOOR_ALL = 0.5405683808            # every key, every row's delta adversarial (§4)
+BAR = 0.8                           # the rating conjecture's bar for v3's linear slope
+SEED = 25720
+NKEYS_U, NKEYS_W = 400, 100
+RECORD = {"uniform": 303, "worst": 65}             # keys at or above the bar, the pinned run
+
+
+def rule(t):
+    print("\n" + "=" * 78 + "\n" + t + "\n" + "=" * 78)
+
+
+def check(ok, msg):
+    print("  [%s] %s" % ("PASS" if ok else "FAIL", msg), flush=True)
+    if not ok:
+        FAIL.append(msg)
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(name[:-3], os.path.join(HERE, name))
+    mod = importlib.util.module_from_spec(spec)
+    argv, sys.argv = sys.argv, [name]
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.argv = argv
+    return mod
+
+
+RW = _load("nl_fscx_v3_row_windows.py")     # delta(), the pinned exact mu at n = 14 / 17
+
+
+def build():
+    global EXE
+    cc = shutil.which("gcc") or shutil.which("cc") or shutil.which("clang")
+    if not cc:
+        print("  no C compiler found (gcc/cc/clang): this gate cannot run.")
+        sys.exit(1)
+    exe = os.path.join(tempfile.mkdtemp(prefix="v3top_"), "v3_top_row")
+    r = subprocess.run([cc, "-O3", "-o", exe, CSRC, "-lm"], capture_output=True, text=True)
+    if r.returncode:
+        print(r.stderr)
+        print("  v3_top_row.c FAILED TO BUILD with a present compiler")
+        sys.exit(1)
+    EXE = exe
+
+
+def run(mode, rows, delta=None, couple=False, stride=None):
+    env = dict(os.environ, COUPLE="1" if couple else "0")
+    if stride:
+        env["STRIDE"] = str(stride)
+    args = [EXE, mode] + ([] if delta is None else ["%x" % delta]) + [str(L) for L in rows]
+    r = subprocess.run(args, capture_output=True, text=True, env=env)
+    if r.returncode:
+        raise RuntimeError("v3_top_row %s: rc=%d %s" % (mode, r.returncode, r.stderr))
+    return r.stdout.strip()
+
+
+def num(out, key):
+    return float(out.split(key)[1].split()[0])
+
+
+def floor_key(n, B, rows, couple=True):
+    return float(run("floor", rows, RW.delta(B, n), couple).split()[1])
+
+
+def worst(B):
+    return RW.delta(B, 256) % 8 == 5
+
+
+def draw():
+    rng = random.Random(SEED)
+    uni = [rng.getrandbits(256) for _ in range(NKEYS_U)]
+    wst = []
+    while len(wst) < NKEYS_W:
+        B = rng.getrandbits(256)
+        if worst(B):
+            wst.append(B)
+    return uni, wst
+
+
+# ── --regenerate ────────────────────────────────────────────────────────────
+def regenerate():
+    build()
+    uni, wst = draw()
+    with ThreadPoolExecutor(THREADS) as ex:
+        fu = list(ex.map(lambda B: floor_key(256, B, ROWS256), uni))
+        fw = list(ex.map(lambda B: floor_key(256, B, ROWS256), wst))
+    out = {"what": "v3 linear slope at n = 256: per-key floors from the row structure, top row "
+                   "coupled with row 0 (TODO #257 item 3, twentieth pass)",
+           "seed": SEED, "rows": list(ROWS256), "floor_all": FLOOR_ALL, "bar": BAR,
+           "uniform": {"%064x" % B: f for B, f in zip(uni, fu)},
+           "worst": {"%064x" % B: f for B, f in zip(wst, fw)}}
+    with open(PINNED, "w") as fh:
+        json.dump(out, fh, indent=1)
+    for name, f in (("uniform", fu), ("worst", fw)):
+        f = sorted(f)
+        print("  %s: %d keys, min %.4f median %.4f max %.4f, %d at or above %.1f"
+              % (name, len(f), f[0], f[len(f) // 2], f[-1], sum(x >= BAR for x in f), BAR))
+    print("pinned", PINNED)
+
+
+# ── the gate ────────────────────────────────────────────────────────────────
+def section_1(quick):
+    rule("§1  The chain of row matrices is exact")
+    cases = [(10, 0x1a5, (5, 5), None), (12, 0x5a1, (7, 5), None)]
+    if not quick:
+        cases.append((15, 0x1abc, (5, 5, 5), 61))
+    for n, B, rows, stride in cases:
+        out = run("chain", rows, RW.delta(B, n), stride=stride)
+        check(num(out, "max |diff| = ") == 0,
+              "n = %d, rows %s: %s every LAT entry equals the chain's (%s)"
+              % (n, "/".join(map(str, rows)), "a 1-in-%d sample of" % stride if stride else "",
+                 out.split(": ")[1]))
+    out = run("badchain", (5, 5), RW.delta(0x1a5, 10))
+    check(num(out, "max |diff| = ") > 0.5,
+          "CONTROL: with one delta bit of the top row flipped the chain misses by %s, so a "
+          "wrong chain would show" % out.split("max |diff| = ")[1].split()[0])
+
+
+def section_2(quick, full):
+    rule("§2  The structure lemma and the per-move bounds")
+    cases = [(10, 0x1a5, (5, 5)), (12, 0xabc, (5, 7)), (12, 0x5a1, (7, 5)), (15, 0x1abc, (5, 5, 5))]
+    if not quick:
+        cases.insert(3, (14, 0x2b9c, (7, 7)))
+    if full:
+        cases.append((17, 0x1abcd, (5, 5, 7)))
+    for n, B, rows in cases:
+        for couple in (False, True):
+            out = run("sound", rows, RW.delta(B, n), couple)
+            shape, below = (int(out.split(", ")[k].split()[0]) for k in (1, 2))
+            check(shape == 0 and below == 0,
+                  "n = %d, rows %s%s: %s non-zero entries, none of a shape the lemma forbids, "
+                  "none below its bound" % (n, "/".join(map(str, rows)),
+                                            " (top row coupled)" if couple else "",
+                                            out.split(": ")[1].split()[0]))
+    out = run("unsound", (5, 5, 5), RW.delta(0x1abc, 15))
+    below = int(out.split(", ")[2].split()[0])
+    check(below > 0, "CONTROL: a bound that assumes carry-in 0 in every row puts %d entries at "
+          "n = 15 below it, so an unsound bound would show" % below)
+
+
+def section_3(quick):
+    rule("§3  The floor never exceeds the exact slope")
+    P = json.load(open(RW.PINNED))["widths"]
+    for n, rows in ((14, (7, 7)), (17, (5, 5, 7))):
+        W = P[str(n)]
+        keys = sorted(W)[:: max(1, len(W) // (6 if quick else 40))]
+        with ThreadPoolExecutor(THREADS) as ex:
+            fl = list(ex.map(lambda k: floor_key(n, int(k, 16), rows), keys))
+        d = [W[k][0] - f for k, f in zip(keys, fl)]
+        check(min(d) >= -1e-9, "n = %d: on %d keys with pinned exact mu, the floor is at most "
+              "mu (least gap %.4f)" % (n, len(keys), min(d)))
+    for fn, n, rows, grp in (("nl_fscx_v3_n20.json", 20, (5, 5, 5, 5), None),
+                             ("nl_fscx_v3_wider.json", 22, (5, 5, 5, 7), "22")):
+        Q = json.load(open(os.path.join(HERE, fn)))
+        Q = Q[grp] if grp else Q
+        items = list(Q["uniform"].items()) + list(Q["worst"].items())
+        items = items[:: 4 if quick else 1]
+        with ThreadPoolExecutor(THREADS) as ex:
+            fl = list(ex.map(lambda kv: floor_key(n, int(kv[0], 16), rows), items))
+        d = [v["mu"] - f for (k, v), f in zip(items, fl)]
+        check(min(d) >= -1e-9, "n = %d: on %d of the certified keys, the floor is at most mu "
+              "(least gap %.4f)" % (n, len(items), min(d)))
+
+
+def section_4():
+    rule("§4  Every key at n = 256")
+    out = run("worst", ROWS256)
+    f = float(out.split()[1])
+    check(abs(f - FLOOR_ALL) < 1e-6 and f > 0.1926,
+          "with every row's delta chosen by an adversary, every cycle of the round costs at "
+          "least %.4f bits per round, for every key (§11.34.2's floor: 0.1926)" % f)
+
+
+def section_5(P, nre):
+    rule("§5  One key at a time at n = 256 (top row coupled with row 0)")
+    uni, wst = draw()
+    check(sorted(P["uniform"]) == sorted("%064x" % B for B in uni)
+          and sorted(P["worst"]) == sorted("%064x" % B for B in wst),
+          "the pinned keys are draw()'s %d uniform and %d worst-class keys, seeded"
+          % (NKEYS_U, NKEYS_W))
+    for name in ("uniform", "worst"):
+        f = sorted(P[name].values())
+        hit = sum(x >= BAR for x in f)
+        check(f[0] >= FLOOR_ALL - 1e-9 and (RECORD[name] is None or hit == RECORD[name]),
+              "%s: %d keys, floors %.4f to %.4f (median %.4f), %d (%.0f%%) certified at or above "
+              "the %.1f bar; none below the every-key floor"
+              % (name, len(f), f[0], f[-1], f[len(f) // 2], hit, 100.0 * hit / len(f), BAR))
+    keys = sorted(P["uniform"].items())[:nre]
+    with ThreadPoolExecutor(THREADS) as ex:
+        got = list(ex.map(lambda kv: floor_key(256, int(kv[0], 16), ROWS256), keys))
+    check(all(abs(g - v) < 1e-9 for g, (k, v) in zip(got, keys)),
+          "%d pinned floors re-derived from the key" % len(keys))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--full", action="store_true")
+    ap.add_argument("--regenerate", action="store_true")
+    a = ap.parse_args()
+    if a.regenerate:
+        regenerate()
+        return
+    print(__doc__.split("\n\n")[0])
+    build()
+    with open(PINNED) as fh:
+        P = json.load(fh)
+    section_1(a.quick)
+    section_2(a.quick, a.full)
+    section_3(a.quick)
+    section_4()
+    section_5(P, 4 if a.quick else 40)
+    print()
+    if FAIL:
+        print("*** FAILED: %d finding(s) did not reproduce ***" % len(FAIL))
+        sys.exit(1)
+    print("*** OK: every finding reproduced ***")
+
+
+if __name__ == "__main__":
+    main()
