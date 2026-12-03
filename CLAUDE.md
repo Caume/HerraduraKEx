@@ -20,24 +20,10 @@ demos/                     — the 32-bit targets' demos, ONE PROGRAM PER ALGORI
                              include a shared core.s / core.asm; arduino/<name>/<name>.ino
                              includes the Herradura32 library (arduino/libraries/).  A
                              gate that reads a 32-bit suite reads core + programs
-herradura.h                — header-only C library (shared by CLI and external code)
-herradura/                 — root-level Go package (herradura.go, codec.go); used by the Go
-                             FFI binding and fuzz tests
 bindings/java/             — complete pure-Java port incl. herradurakex.HerraduraCli (all
                              --algo tags).  Entry points: SelfTest ([1]–[35]), Demo
                              (walkthrough), KatVerify / VerifyBitArray (vector consumers),
                              Bench ([36], the QC-MDPC KEM benchmark)
-bindings/ffi/              — opt-in ctypes/cgo bindings around herradura.h's classical quartet
-CryptosuiteTests/
-  Herradura_tests.{c,go,py,s,asm,ino}  — security tests & benchmarks
-  go.mod                               — module herradurakex/tests
-HerraduraCli/
-  herradura.py / herradura_cli.c / herradura_cli.go — OpenSSL-style CLIs (Java's is in
-                                         bindings/java)
-  herradura_codec.h / codec.py         — PEM/DER encode-decode helpers
-  codec_selftest.c                     — runs herradura_codec.h's self-test (TODO #401)
-  primitives.py                        — suite import shim for the Python CLI
-  go.mod                               — module herradurakex/cli
 CliTest/                   — CLI integration + cross-language interop scripts.  ci.yml's
                              native-interop coverage guard is the real index: every script
                              must be claimed by exactly one native-* job.  Shared libs:
@@ -85,36 +71,16 @@ SecurityProofs-9.md        — §11.37–§11.42: width residue · annealed / qu
 SecurityProofs-10.md       — §11.43–§11.90: local certificate · linear hull · coupled ladder · period series · v3 trail criterion · v3 linear slope · v2 measurement audit · key-sampled series · implicit solver · transient over keys · quantiles over keys · short-window class · discount share · long-window keys · series at n = 22 · tail and arc · arc curve · gap curve · gap at n = 23 · series at n = 23 · rating review · v1 modes · v1 floor · v1 core break · v1 at 3n/4 · v1 remaining sites · 32-bit at 3n/4 · HFSCX at MMO · Schnorr/Stern off v1 · v2/v3 B setters · n = 22 fail share · fail-share fall · fall within a class · arc screen · v3 worst class · literature 2026 · Stern-L vs sieving ISD · v3 row windows · v3 wide windows · v3 at n = 20 · CIAT randomness tests · v3 at n = 22 / 25 · v3 every-key floor (126 math expressions)
 spec/                      — machine-readable protocol spec (generate_spec.py; --check gates
                              it) and the cross-document / cross-language checkers; see
-                             spec/README.md:
-  check_security_md.py     — protocol status vs. SECURITY.md
-  check_docs_consistency.py — README/INTRODUCTION/TUTORIAL/llms.txt/CHANGELOG vs. spec
-                             and herradura.h
-  check_language_parity.py — four-way parity: numbered tests, primitive manifest,
-                             parameters, randomness/replay censuses, sampled-test rates
-  measure_sampled_rates.py — instrument behind the recorded rate mechanisms (NOT run in CI)
-  COVERAGE_COUNTS.md       — the coverage counts the checkers print, held to them by check E
-tools/                     — check_fast.sh (CI's cheap consistency checks in one local
-                             command), poison_build.sh (run-time BitArray width poisoning
-                             over every C TU), check_runnable_coverage.py,
-                             check_rate_format.py, check_docker_mirror.py,
-                             check_ci_install_bounds.py, check_action_pinning.py,
-                             check_ba_width_guard.c, check_arduino_cli.sh (every demo
-                             sketch built as the Arduino IDE builds it, TODO #427)
+                             spec/README.md.  measure_sampled_rates.py is NOT run in CI
 benchmarks/                — cost measurements (host-specific; figures do not belong in CI,
                              but CI checks they still build/run).  rnl_deployed_ring_cost.*
                              is the deployed HKEX-RNL ring (benchmark [40] uses retired rings)
 Mcp/                       — MCP server exposing the CLI as agent tools; see Mcp/README.md
                              for the trust model.  Validates arguments against input_schema
-Fuzz/                      — fuzzing harnesses (Fuzz/README.md, run_fuzz.sh)
-docs/                      — TUTORIAL.md, INTRODUCTION.md, BENCHMARKS.md, examples/
-SPEC.md                    — prose companion to spec/herradura-protocol-spec.json
 BITARRAY.md                — NORMATIVE BitArray spec, implemented by all four ports.  Read §3
                              before touching width-taking code: binary ops REQUIRE equal
                              widths (E_MIXED_WIDTH, never coerced); truncation takes the HIGH
                              bits (§4.4).  Assembly/Arduino stay fixed-width
-SECURITY.md                — protocol maturity levels, vulnerability reporting
-Dockerfile / docker-entrypoint.sh — quickstart image (see Build Commands)
-pyproject.toml             — packaging metadata (no runtime deps)
 ```
 
 ## Changelog, README, and TODO Policy
@@ -474,18 +440,9 @@ Stern identification protocol (ZKP for syndrome decoding)
 
 Parameters: i = n/4, r = 3n/4. GF arithmetic uses 32-bit operands in assembly/Arduino; 256-bit in C/Go/Python suite. HSKE and FSCX tests always use 256-bit.
 
-### herradura.h — header-only C library
-
-`herradura.h` exposes the entire suite as a single-include header.  External C code (including `HerraduraCli/herradura_cli.c`) includes it directly; there is no separate compilation step.  All exported symbols are prefixed `ba_`, `gf_`, `nl_`, `rnl_`, `hkex_`, `hske_`, `hpks_`, `hpke_`, `stern_`, or `hpks_stern_`/`hpke_stern_`.
-
 ### HerraduraCli — OpenSSL-style CLI
 
-Four parallel implementations (`herradura.py`, `herradura_cli.c`, `herradura_cli_go`, and Java's `herradurakex.HerraduraCli`) share the same PEM wire format and subcommand interface — `genpkey`, `pkey`, `kex`, `enc`, `dec`, `sign`, `verify`, `dgst`, `encfile`, `decfile` and more (see `--help`; deliberate per-CLI flag differences are listed in `spec/`'s `cli_surface_gaps`).  The C, Go and Java `--help` synopses (subcommands, flags, `--algo` tags) are GENERATED by `spec/generate_spec.py` into `cli_flag_table.h`, `CliFlagTable.java` and a marked region of `herradura_cli.go` (TODO #339); hand-edit only the notes that follow them.  Which key labels each (subcommand, `--algo`, key flag) accepts is one curated table, `KEY_LABEL_SITES` in `spec/generate_spec.py`, emitted into `key_label_table.h`, `KeyLabelTable.java` and marked regions of `herradura_cli.go` and `herradura.py` (TODO #366); a new key slot needs a row there and a template in `CliTest/test_key_label_matrix.sh`.  Beside it, `PEM_DER_ITEMS` gives each DER-SEQUENCE label's item count, checked in every CLI's PEM loader (TODO #367); a new label needs a row there and a template in `CliTest/lib_der_fixtures.sh`.  `PEM_DER_FIELD_CAPS` gives each field's width (the width its writer pads it to), checked right after the count; a new layout needs a row there and a cell in `CliTest/test_canonical_encoding_matrix.sh`, which fails on a row no cell matches (TODO #372).  A cap written `=E` is a fixed-width field (exactly E bytes, as every writer pads it); any other field must be minimal DER, so measure a new writer before marking its fields; a row's optional value rules (coefficient bounds, bits below r, KEM supports) are generated into all four CLIs the same way (TODO #373).  Nothing may follow an artifact's last field — a DER SEQUENCE, a raw-body PEM, an `.hkx` tag — and an HPKS verifier refuses a stored e it did not recompute, and an s at or above ord(g) (`gf_gen_order`; #423).  A value the other party supplies is screened before use: a GF(2^n)\* value by `gf_pub_is_valid`, an HKEX-RNL C by `rnl_validate_pub` (TODO #371); a new peer-value slot needs both the check and a case in `CliTest/test_peer_value_matrix.sh`.  Every file a CLI writes goes through ONE writer per CLI — `hkx_fopen_out` (C), `writeOutFile` (Go, Java), `_open_out` (Python) — which creates it 0600 (#395) and refuses a symlink as the last path component (#417); never open an output any other way.  A WOTS/XMSS `sign` burns its leaf in `<key>.idx` (fsync'd, fatal on failure) BEFORE the signature exists; the `.idx` is read by ONE strict reader per CLI that fails CLOSED (missing, non-regular, non-canonical or out-of-range state refuses, never reads as unused; #419), and a one-time key must be a regular file — no `--key -`, no `genpkey` to stdout (#420).  `hpks-ring` is ONE Stern proof over the ring's block-diagonal statement (SPEC.md §11.2, #415); its signature is the library's bytes (`stern_ring_sign` / `HpksSternRingSign` / `hpks_stern_ring_sign` / `SternRing.sign`, one implementation for both widths), pinned whole by `KAT/operation_replay.json`, and the forgeable v1 label `HERRADURA HPKS-RING SIGNATURE` is refused by name.  PEM files produced by any implementation are byte-for-byte compatible with the others.
-
-- Python CLI (`herradura.py`) imports the suite via `primitives.py`, which uses `importlib` to load the space-named suite file.
-- C CLI (`herradura_cli.c`) `#include`s `../herradura.h` and `herradura_codec.h` for PEM/DER encode-decode.
-- HKEX-RNL key exchange is two-round: Bob responds first (`kex --algo hkex-rnl --our bob.pem --their alice_pub.pem`), then Alice completes using Bob's response PEM.
-- `docs/examples/` contains minimal `hello_herradura.{py,c,go}` integration samples.  The Python example shows the `importlib` pattern required because the suite filename contains spaces.
+Four CLIs (Python, C, Go, Java) share one PEM wire format and subcommand interface; their full working rules are in `HerraduraCli/CLAUDE.md` — read it before touching any CLI, `spec/generate_spec.py`'s CLI tables, or a `CliTest/` matrix.  Two rules hold everywhere: the `--help` synopses and key-label tables are GENERATED by `spec/generate_spec.py` (never hand-edit them), and every file a CLI writes goes through its ONE output writer (`hkx_fopen_out` / `writeOutFile` / `_open_out`) — never open an output any other way.
 
 ## KaTeX Rendering Rules for Markdown Files
 
