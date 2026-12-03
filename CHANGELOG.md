@@ -2,6 +2,23 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.7] - 2026-12-02
+
+**TODO #257, twentieth pass: a floor on v3's linear slope at n = 256 for every key.**
+
+Research only; no code, wire format or rating changes.  New helper
+`SecurityProofsCode/v3_top_row.c` writes each LAT entry of the v3 round as a chain of
+8x8 row matrices in input-mask coordinates (exact at every n, checked entry by entry at
+n = 10 and 12), proves a structure lemma for the topmost active row of a mask, and bounds
+each move by the row it is charged to; every non-zero LAT entry at n = 10-15 (and 7.8e9
+at n = 17 under `--full`) respects the lemma and its bound, and a deliberately unsound
+bound is caught.  The resulting cycle bound gives mu >= 0.5406 at n = 256 for EVERY key
+(the only previous floor was 0.1926), and, with the top row coupled to row 0, certifies
+mu >= 0.8 for 303 of 400 seeded uniform keys and 65 of 100 worst-class keys.  The floor is
+at most the exact mu on every key earlier passes pinned (n = 14, 17, 20, 22).  New gate
+`SecurityProofsCode/nl_fscx_v3_top_row.py` (pinned `nl_fscx_v3_top_row.json`);
+SecurityProofs-10.md §11.90.
+
 ## [20.0.6] - 2026-12-02
 
 **TODO #257, nineteenth pass: v3's exact linear slope at n = 22 and 25.**

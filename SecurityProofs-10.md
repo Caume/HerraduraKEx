@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.89** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25
+> - **Part 10 — §11.43–§11.90** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key
 
 ---
 
@@ -2478,3 +2478,75 @@ n = 22 puts a 7-bit row in a ring with middle rows, which n = 20 did not have. A
 **Caveats.**
 - The n = 22 sample is 24 keys, and n = 25 has one key. n = 23 has no partition into 5- and 7-bit rows, and n = 24 is divisible by 3, where the factoring does not apply.
 - The certificates are exact up to the floating-point logarithm and potentials, held to a 10⁻⁹ tolerance against λ = the key's single-row value − 10⁻⁶.
+
+## 11.90 A floor on v3's linear slope at n = 256 for every key — TODO #257, item (3), twentieth pass (v20.0.7)
+
+§11.87 and §11.89 measured μ exactly at n = 20, 22 and 25, but only on samples of keys. At n = 256, the only floor that held for every cycle of the round was §11.34.2's 0.1926. This section proves a better floor from the round's row structure, valid at any width and for any key. The gate is `SecurityProofsCode/nl_fscx_v3_top_row.py`, with the C helper `v3_top_row.c` and the pinned `nl_fscx_v3_top_row.json`.
+
+### 11.90.1 The LAT as a chain of row matrices
+
+The masks here are input masks u on x, not masks on M x as in §11.87. In these coordinates M is local: y_i = x_{i−1} ⊕ x_i ⊕ x_{i+1}. A χ row therefore depends on its own x bits, on the two x bits next to it, and on the carry from below.
+
+So every LAT entry is a product of one 8 × 8 matrix per row. The state between two rows is (carry, the top x bit of the lower row, the bottom x bit of the upper row). The two x bits that close the ring, x_{n−1} and x_0, are summed outside the product. Every matrix entry is an exact dyadic rational, and the factoring needs no inverse of M, so it holds at every n, including n divisible by 3.
+
+The gate checks every entry against the Walsh transform: all 2²⁰ entries at n = 10 and all 2²⁴ at n = 12, with zero difference. Flipping one δ bit of the top row's matrix makes the chain miss by 1.03, which shows the check would catch a wrong chain.
+
+### 11.90.2 The topmost active row
+
+Let h(u) be the highest row in which a mask u is non-zero. Three facts about the round constrain how h can change from one round to the next:
+
+- Rows below a row see it only through its lowest x bit, which feeds the y bit just below it.
+- Carries only go up.
+- x_{n−1} wraps into y_0.
+
+Together they give a structure lemma. A move u → v with non-zero correlation does exactly one of the following:
+
+- It stays in the same top row.
+- It rises, but only to the top row.
+- It falls by exactly one row, and only when u's row mask is that row's lowest bit.
+- It leaves the top row from its highest bit (or from both end bits) for any lower row, through the wrap and the carry chain.
+
+Each move is charged to its topmost active row. Every row below that one has a matrix norm of at most 1. Every row above it is inactive and passes on a vector of ones. That gives a lower bound on the weight of each kind of move:
+
+- **staying:** the row's largest correlation over every carry-in and boundary state, with the carry-out summed;
+- **falling:** the same, with the sign of the upper row's lowest bit carried along;
+- **rising:** the top row's correlation with input mask 0. For any other row this correlation is exactly 0, which is why h can rise only to the top row.
+
+In the top row, the bound has to handle the wrap bits x_{n−1} and x_0. It can either average over them or couple the top row's matrix to row 0's. The middle rows cannot undo the coupling, because their product has norm at most 1.
+
+The gate checks the lemma and the bounds against every non-zero LAT entry at n = 10, 12 (rows 5, 7 and 7, 5), 14 and 15, and at n = 17 under `--full`. At n = 17 that is 7.8 × 10⁹ entries. None has a shape the lemma forbids, and none weighs less than its bound, in the plain or the coupled form. As a control, a bound that assumes a carry-in of 0 in every row (true only of row 0) puts 66 059 entries at n = 15 below it.
+
+### 11.90.3 The floor
+
+By the lemma, h can only stay or fall by one row, except for a jump to the top row. So a cycle either stays inside one row, or it is a chain of loops through the top row:
+
+1. jump into the top row;
+2. walk within the top row to an exit mask;
+3. descend row by row, or wrap down;
+4. walk within the row where the descent stops;
+5. jump back to the top row.
+
+For a candidate λ, every stay cycle and every loop is checked to be non-negative with edge weights (cost − λ). Each row's part is a shortest walk among its 2⁵ or 2⁷ masks. The largest λ that passes, found by bisection, is a lower bound on μ. On every key whose exact μ earlier passes pinned (n = 14, 17, 20, 22), the floor is at most μ.
+
+| at n = 256 | floor on μ |
+|---|---|
+| every key: every row's δ chosen by an adversary | **0.5406** |
+| per key, top row coupled with row 0: 400 uniform keys | 0.7471 to 0.8535, median 0.8119; 303 (76%) at least 0.8 |
+| per key, 100 keys of the worst LSB class | 0.7473 to 0.8506, median 0.8085; 65 (65%) at least 0.8 |
+
+In the every-key bound, the binding constraint is the top row's stay cycles, where averaging over the wrap bits gives up most. Coupling the top row with row 0 removes that. What then holds the remaining keys below 0.8 is a loop that descends deep into the word and jumps back to the top row. The bound charges such a jump only for the top row, although the carry has to cross every row in between. Forbidding jumps from any row below the top's neighbour lifts 79 of 80 sampled keys above 0.8. That is an upper limit on what a better treatment of the jump could give, not a result.
+
+### 11.90.4 What it changes
+
+**Established:** at n = 256, every linear cycle of v3's round costs at least 0.5406 bits per round, for every key. This is a proof, not a sample: about 2.8 times §11.34.2's 0.1926. It also proves the structure lemma at every width.
+
+**Established, per key:** for 76% of the uniform keys sampled (65% of the worst class), μ ≥ 0.8. For those keys, this certifies the bar the v3 rating conjectures.
+
+**Not established:** μ ≥ 0.8 for every key. For the other sampled keys this bound stays between 0.747 and 0.8, against an exact μ that every measured width puts much higher. The gap is the bound's, in how it charges deep jumps, not a measured weak key.
+
+**Unchanged:** the ceiling (1.4150) and every v3 rating, since the conjecture stays a conjecture for the keys the bound does not certify.
+
+**Caveats.**
+- The matrices are exact. The logarithms, shortest walks and bisection are in double precision, to about 10⁻⁹.
+- The per-key floors certify the sampled keys only.
+- The every-key floor is for n = 256's row layout (47 rows of 5 bits, then 3 of 7). The helper computes it for any layout of 5- and 7-bit rows.

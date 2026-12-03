@@ -675,6 +675,22 @@ to 13 s (all 24 of §11.87's re-certified), n = 22 takes 2-5 min, n = 25 about 1
 worst class sits on 1.4150 at both.  Still samples, not a floor at n = 256, where the
 proven floor for three or more rows is §11.34.2's 0.1926.  No rating moves.
 
+**Twentieth pass (v20.0.7, SecurityProofs-10.md §11.90, `nl_fscx_v3_top_row.py`): a
+floor at n = 256 for every key, item (3).**  In input-mask coordinates every LAT entry is
+a chain of 8x8 row matrices (state: carry and the two x bits adjacent rows share), exact
+at every n.  Charging each move to its topmost active row gives a structure lemma -- the
+highest non-zero row of the mask stays, falls one row from the row's lowest bit (or wraps
+down from the top row) and rises only to the top row -- and a bound per move;
+`v3_top_row.c` holds every non-zero LAT entry at n = 10-15 (and 7.8e9 at n = 17) to
+both, and a carry-in-0 bound is caught (control).  A cycle is then a stay in one row or
+a chain of loops through the top row, which gives a lower bound on mu per key, or for
+every key with each row's delta adversarial: **mu >= 0.5406 for every key at n = 256**,
+against §11.34.2's 0.1926.  Coupling the top row with row 0 through the wrap bits
+certifies mu >= 0.8 for 303 of 400 seeded uniform keys (65 of 100 worst-class); the rest
+sit at 0.747-0.8 because the bound charges a jump back to the top row from deep rows only
+to the top row (forbidding such jumps lifts 79 of 80 keys, an upper limit, not a result).
+No rating moves: the 0.8 conjecture is now proved for most sampled keys, not for all.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above, and
