@@ -2,6 +2,24 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.8] - 2026-12-03
+
+**TODO #257, twenty-first pass: a sharper per-key floor on v3's linear slope.**
+
+Research only; no code, wire format or rating changes.  `SecurityProofsCode/v3_top_row.c`
+gains two refinements of the twentieth pass's cycle bound, each applied as max(old, new):
+a rise to the top row now pays for the rows it crosses (`JUMP=1`: three block norms --
+mean, carry-even, carry-odd -- carried down by exact 3x3 induced-norm matrices, with the
+floor computed as a negative-cycle check on the top row's entry masks), and the top row's
+stays are coupled with the row just below it over every mask pair there (`BELOW=1`).
+Every non-zero LAT entry at n = 10-15 (including rows of 3) respects the refined bounds,
+two new controls (`BADJUMP`, `BADBELOW`) are caught, and the refined floor is at most the
+pinned exact mu at n = 14, 17, 20 and 22.  At n = 256 the floor rises for every sampled
+key, and mu >= 0.8 is certified for 383 of 400 uniform keys (from 303) and 94 of 100
+worst-class keys (from 65).  The every-key floor stays 0.5406.  Gate
+`nl_fscx_v3_top_row.py` gains §6 (pinned under `refined` in `nl_fscx_v3_top_row.json`);
+SecurityProofs-10.md §11.91.
+
 ## [20.0.7] - 2026-12-02
 
 **TODO #257, twentieth pass: a floor on v3's linear slope at n = 256 for every key.**

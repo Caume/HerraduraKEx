@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""nl_fscx_v3_top_row.py — TODO #257 item (3), twentieth pass: a floor on v3's linear slope
-at n = 256 for EVERY key, from the round's row structure.
+"""nl_fscx_v3_top_row.py — TODO #257 item (3), twentieth and twenty-first passes: a floor on
+v3's linear slope at n = 256 for EVERY key, from the round's row structure, and a sharper
+one per key.
 
 §11.87 and §11.89 measured mu exactly at n = 20, 22 and 25, on samples; the only floor at
 n = 256 that held for every cycle was §11.34.2's 0.1926.  This pass proves a better one
@@ -26,19 +27,32 @@ lambda that makes every such loop non-negative is a lower bound on mu.
   §5  ONE KEY AT A TIME (coupled).  NKEYS_U uniform and NKEYS_W worst-class keys,
       seeded: the floor per key, and the share at or above the 0.8 bar; re-derived for a
       few keys (quick) or 40 (default).
+  §6  TWENTY-FIRST PASS: THE REFINED FLOOR.  A rise from row h now pays for the rows it
+      crosses (three block norms -- mean, carry-even, carry-odd -- carried down through
+      them), and the top row's stays are also coupled with the row just below it.  §2's
+      soundness check and §3's never-above-mu check are repeated for it (with rows of 3 at
+      n = 15, so a rise crosses three rows); CONTROLS: keeping only the mean's path, or
+      taking the row below the top as inactive, puts entries below the bound.  The same
+      keys as §5, refined: the share at or above 0.8, and no key's floor below §5's.
 
   CAVEATS.  The tables are exact; logarithms, shortest walks and the bisection are in
   double precision (to about 1e-9).  The per-key floors are certificates for those keys,
-  not a floor for every key above FLOOR_ALL.  What keeps the rest below 0.8 is the jump
-  back to the top row from deep rows, which this bound charges only the top row for.
+  not a floor for every key above FLOOR_ALL.  The refinements are per key: the coupling
+  with the row below depends on two rows' deltas and costs about half a minute per key,
+  so FLOOR_ALL (every key, adversarial deltas) is not refined.  §6 cannot see a key
+  the sample missed; the 17 uniform and 6 worst-class keys still below 0.8 are the bound's
+  shortfall, not measured weak keys (every exact mu measured sits far above).
 
 Exits non-zero if a finding stops reproducing.
 
 Run:  python3 SecurityProofsCode/nl_fscx_v3_top_row.py [--quick | --full | --regenerate]
-      --quick      : §1 at n = 10 / 12, §2 at n = 10 / 12 / 15, §3, §4, §5 on 4 keys (~2.5 min)
-      default      : also §1 at n = 15, §2 at n = 14, §5 on 40 keys (~7 min)
-      --full       : also §2 at n = 17 (~20 min)
-      --regenerate : the §5 sample's floors (~3.5 min at 8 threads)
+      --quick      : §1 at n = 10 / 12, §2 at n = 10 / 12 / 15, §3, §4, §5 on 4 keys,
+                     §6 on 1 key at n = 256 (~5 min)
+      default      : also §1 at n = 15, §2 at n = 14, §5 on 40 keys, §6 at n = 14 and on 4
+                     keys at n = 256 (~20 min)
+      --full       : also §2 at n = 17 (~35 min)
+      --regenerate : the §5 and §6 samples' floors (~9 h at 8 threads on an aarch64 SBC:
+                     the coupling with the row below is memory-bound)
 """
 
 import argparse
@@ -64,6 +78,8 @@ BAR = 0.8                           # the rating conjecture's bar for v3's linea
 SEED = 25720
 NKEYS_U, NKEYS_W = 400, 100
 RECORD = {"uniform": 303, "worst": 65}             # keys at or above the bar, the pinned run
+RECORD21 = {"uniform": 383, "worst": 94}          # the same, refined (§6)
+REFINED = dict(couple=True, jump=True, below=True)
 
 
 def rule(t):
@@ -105,8 +121,11 @@ def build():
     EXE = exe
 
 
-def run(mode, rows, delta=None, couple=False, stride=None):
-    env = dict(os.environ, COUPLE="1" if couple else "0")
+def run(mode, rows, delta=None, couple=False, stride=None, jump=False, below=False, **ctl):
+    env = dict(os.environ, COUPLE="1" if couple else "0", JUMP="1" if jump else "0",
+               BELOW="1" if below else "0",
+               BADJUMP="1" if ctl.get("badjump") else "0",
+               BADBELOW="1" if ctl.get("badbelow") else "0")
     if stride:
         env["STRIDE"] = str(stride)
     args = [EXE, mode] + ([] if delta is None else ["%x" % delta]) + [str(L) for L in rows]
@@ -120,8 +139,9 @@ def num(out, key):
     return float(out.split(key)[1].split()[0])
 
 
-def floor_key(n, B, rows, couple=True):
-    return float(run("floor", rows, RW.delta(B, n), couple).split()[1])
+def floor_key(n, B, rows, couple=True, refined=False):
+    kw = REFINED if refined else dict(couple=couple)
+    return float(run("floor", rows, RW.delta(B, n), **kw).split()[1])
 
 
 def worst(B):
@@ -146,14 +166,20 @@ def regenerate():
     with ThreadPoolExecutor(THREADS) as ex:
         fu = list(ex.map(lambda B: floor_key(256, B, ROWS256), uni))
         fw = list(ex.map(lambda B: floor_key(256, B, ROWS256), wst))
+        ru = list(ex.map(lambda B: floor_key(256, B, ROWS256, refined=True), uni))
+        rw = list(ex.map(lambda B: floor_key(256, B, ROWS256, refined=True), wst))
     out = {"what": "v3 linear slope at n = 256: per-key floors from the row structure, top row "
-                   "coupled with row 0 (TODO #257 item 3, twentieth pass)",
+                   "coupled with row 0 (TODO #257 item 3, twentieth pass); 'refined': rises "
+                   "charged for the rows they cross, top row also coupled with the row below "
+                   "(twenty-first pass)",
            "seed": SEED, "rows": list(ROWS256), "floor_all": FLOOR_ALL, "bar": BAR,
            "uniform": {"%064x" % B: f for B, f in zip(uni, fu)},
-           "worst": {"%064x" % B: f for B, f in zip(wst, fw)}}
+           "worst": {"%064x" % B: f for B, f in zip(wst, fw)},
+           "refined": {"uniform": {"%064x" % B: f for B, f in zip(uni, ru)},
+                       "worst": {"%064x" % B: f for B, f in zip(wst, rw)}}}
     with open(PINNED, "w") as fh:
         json.dump(out, fh, indent=1)
-    for name, f in (("uniform", fu), ("worst", fw)):
+    for name, f in (("uniform", fu), ("worst", fw), ("uniform, refined", ru), ("worst, refined", rw)):
         f = sorted(f)
         print("  %s: %d keys, min %.4f median %.4f max %.4f, %d at or above %.1f"
               % (name, len(f), f[0], f[len(f) // 2], f[-1], sum(x >= BAR for x in f), BAR))
@@ -254,6 +280,69 @@ def section_5(P, nre):
           "%d pinned floors re-derived from the key" % len(keys))
 
 
+def section_6(P, quick, nre):
+    rule("§6  Twenty-first pass: rises pay for the rows they cross; the top row meets the row below")
+    cases = [(10, 0x1a5, (5, 5)), (12, 0xabc, (5, 7)), (12, 0x5a1, (7, 5)), (15, 0x1abc, (5, 5, 5)),
+             (15, 0x1abc, (3, 3, 3, 3, 3))]
+    if not quick:
+        cases.insert(3, (14, 0x2b9c, (7, 7)))
+    for n, B, rows in cases:
+        out = run("sound", rows, RW.delta(B, n), **REFINED)
+        shape, below = (int(out.split(", ")[k].split()[0]) for k in (1, 2))
+        check(shape == 0 and below == 0,
+              "n = %d, rows %s, refined: %s non-zero entries, none below its bound"
+              % (n, "/".join(map(str, rows)), out.split(": ")[1].split()[0]))
+    out = run("sound", (3, 3, 3, 3, 3), RW.delta(0x1abc, 15), badjump=True, **REFINED)
+    below = int(out.split(", ")[2].split()[0])
+    check(below > 0, "CONTROL: keeping only the mean's path through the crossed rows puts %d "
+          "entries at n = 15 (rows of 3) below the bound, so a rise charged too much would show"
+          % below)
+    out = run("sound", (5, 5), RW.delta(0x1a5, 10), badbelow=True, below=True)
+    below = int(out.split(", ")[2].split()[0])
+    check(below > 0, "CONTROL: taking the row below the top as inactive puts %d entries at "
+          "n = 10 below the bound, so a wrong coupling would show" % below)
+    # never above mu: the n = 14 set is two 7-bit rows (the slow coupling), so subsample it
+    Pw = json.load(open(RW.PINNED))["widths"]
+    # n = 14 is two 7-bit rows, so both couplings are slow there (minutes per key): default only
+    for n, rows, k in ((() if quick else ((14, (7, 7), 8),)) + ((17, (5, 5, 7), 12 if quick else 120),)):
+        W = Pw[str(n)]
+        keys = sorted(W)[:: max(1, len(W) // k)]
+        with ThreadPoolExecutor(THREADS) as ex:
+            fl = list(ex.map(lambda key: floor_key(n, int(key, 16), rows, refined=True), keys))
+        d = [W[key][0] - f for key, f in zip(keys, fl)]
+        check(min(d) >= -1e-9, "n = %d: on %d keys with pinned exact mu, the refined floor is at "
+              "most mu (least gap %.4f)" % (n, len(keys), min(d)))
+    for fn, n, rows, grp in (("nl_fscx_v3_n20.json", 20, (5, 5, 5, 5), None),
+                             ("nl_fscx_v3_wider.json", 22, (5, 5, 5, 7), "22")):
+        Q = json.load(open(os.path.join(HERE, fn)))
+        Q = Q[grp] if grp else Q
+        items = list(Q["uniform"].items()) + list(Q["worst"].items())
+        items = items[:: 4 if quick else 1]
+        with ThreadPoolExecutor(THREADS) as ex:
+            fl = list(ex.map(lambda kv: floor_key(n, int(kv[0], 16), rows, refined=True), items))
+        d = [v["mu"] - f for (k, v), f in zip(items, fl)]
+        check(min(d) >= -1e-9, "n = %d: on %d of the certified keys, the refined floor is at "
+              "most mu (least gap %.4f)" % (n, len(items), min(d)))
+    R = P["refined"]
+    check(sorted(R["uniform"]) == sorted(P["uniform"]) and sorted(R["worst"]) == sorted(P["worst"]),
+          "the refined floors are for §5's keys")
+    for name in ("uniform", "worst"):
+        f = sorted(R[name].values())
+        hit = sum(x >= BAR for x in f)
+        up = sum(R[name][k] > P[name][k] + 1e-9 for k in R[name])
+        check(all(R[name][k] >= P[name][k] - 1e-9 for k in R[name])
+              and (RECORD21[name] is None or hit == RECORD21[name]),
+              "%s: refined floors %.4f to %.4f (median %.4f), %d (%.0f%%) certified at or above "
+              "the %.1f bar (§5: %d); %d keys raised, none lowered"
+              % (name, f[0], f[-1], f[len(f) // 2], hit, 100.0 * hit / len(f), BAR,
+                 sum(x >= BAR for x in P[name].values()), up))
+    keys = sorted(R["uniform"].items(), key=lambda kv: kv[1])[:nre]
+    with ThreadPoolExecutor(THREADS) as ex:
+        got = list(ex.map(lambda kv: floor_key(256, int(kv[0], 16), ROWS256, refined=True), keys))
+    check(all(abs(g - v) < 1e-9 for g, (k, v) in zip(got, keys)),
+          "%d pinned refined floor(s), the lowest, re-derived from the key" % len(keys))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
@@ -272,6 +361,7 @@ def main():
     section_3(a.quick)
     section_4()
     section_5(P, 4 if a.quick else 40)
+    section_6(P, a.quick, 1 if a.quick else 4)
     print()
     if FAIL:
         print("*** FAILED: %d finding(s) did not reproduce ***" % len(FAIL))

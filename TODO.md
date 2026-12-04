@@ -691,6 +691,23 @@ sit at 0.747-0.8 because the bound charges a jump back to the top row from deep 
 to the top row (forbidding such jumps lifts 79 of 80 keys, an upper limit, not a result).
 No rating moves: the 0.8 conjecture is now proved for most sampled keys, not for all.
 
+**Twenty-first pass (v20.0.8, SecurityProofs-10.md §11.91, `nl_fscx_v3_top_row.py` §6):
+a sharper per-key floor, item (3).**  Two refinements of the twentieth pass's bound, each
+applied as max(old, new).  A rise from row h now pays for the rows it crosses: the top
+row's vector is split into mean / carry-even / carry-odd parts and carried down by exact
+3 x 3 block-norm matrices (a v = 0 row kills the carry-even part, a v != 0 row the mean),
+so the floor becomes a negative-cycle check on the top row's entry masks.  And the top
+row's stays are coupled with the row just below it, over every (u', v') there -- this, not
+the jump, was what bound the 0.7473 keys.  Both hold on every non-zero LAT entry at
+n = 10-15 (rows of 3 too, so a rise crosses three rows), both controls are caught, and the
+floor stays under every pinned exact mu (n = 14, 17, 20, 22).  Certified mu >= 0.8 rises
+to **383 of 400 uniform keys (from 303) and 94 of 100 worst-class (from 65)**; every key
+rose, the rest sit at 0.774-0.8.  The every-key floor stays 0.5406 (the coupling depends
+on two rows' deltas, about half a minute per key, so it was not run adversarially).  No
+rating moves.  What is left: either the same coupling for every pair of deltas (16 384
+pairs for the 7-bit rows at n = 256) to lift the every-key floor, or a further tightening
+for the last 23 sampled keys.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above, and

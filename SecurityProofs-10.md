@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.90** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key
+> - **Part 10 — §11.43–§11.91** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key
 
 ---
 
@@ -2550,3 +2550,72 @@ In the every-key bound, the binding constraint is the top row's stay cycles, whe
 - The matrices are exact. The logarithms, shortest walks and bisection are in double precision, to about 10⁻⁹.
 - The per-key floors certify the sampled keys only.
 - The every-key floor is for n = 256's row layout (47 rows of 5 bits, then 3 of 7). The helper computes it for any layout of 5- and 7-bit rows.
+
+## 11.91 A sharper per-key floor on v3's linear slope — TODO #257, item (3), twenty-first pass (v20.0.8)
+
+§11.90 left 97 of 400 sampled uniform keys (35 of 100 worst-class) with a floor below 0.8. It blamed the jump back to the top row from deep rows, which its bound charges only to the top row. Instrumenting the bound shows that this is only part of the story. For the largest group of those keys (floor 0.7473), the binding constraint is a stay cycle inside the top row, not a jump. This pass tightens both moves. It reuses §11.90's helper `v3_top_row.c` (environment `JUMP=1`, `BELOW=1`) and its gate `nl_fscx_v3_top_row.py`, §6.
+
+### 11.91.1 A rise pays for the rows it crosses
+
+A rise from row h to the top row crosses rows h+1 to top−1, where u = 0. In the chain of §11.90.1, the top row's vector x_w (for each wrap value w) reaches row h through these rows. Below row h every matrix has norm at most 1, so the correlation is at most the sum over w of |T_h · A_{h+1} ⋯ A_{top−1} · x_w|∞.
+
+Split any vector g on the 8 states (carry c, and the two shared x bits) into three parts:
+
+- its uniform mean;
+- its carry-even, zero-mean part;
+- its carry-odd part.
+
+The sup norm of g is at most the sum of the three parts' sup norms. For each row and each mask pair (u, v), the 3 × 3 matrix of block-to-block induced norms is exact: each block's unit ball is a polytope, so the maximum is reached at one of its 1, 6 or 16 vertices. Carrying the three norms down from the top row, maximised over v at every crossed row, bounds what reaches row h. Two exact facts make this bite. Given a row's input state, that row's y bits are uniform:
+
+- A row with v = 0 sends the carry-even, zero-mean part to 0 and keeps the mean.
+- A row with v ≠ 0 sends the mean to 0.
+
+So the signal either decays on its way down or arrives at row h as a constant, and a constant pays row h's own stay cost.
+
+The rise's cost now depends on (h, u_h, m), where m is the top-row mask it lands on. The floor therefore becomes a graph on the top row's entry masks. Each edge m → m′ is the cheapest loop: walk in the top row, descend or wrap, walk in row h to u_h, and rise to m′. λ is feasible when this graph and every row's stay walks have no negative cycle.
+
+### 11.91.2 The top row meets the row below
+
+A stay in the top row is bounded by the sum over w of max_s |x_w[s]|. This charges the rows below for nothing, but the row just below must turn the top row's vector into a vector on its own states. The rows under that one still have norm at most 1, so the stay's correlation is at most the sum over w of max_s |(T′ x_w)[s]|. Here T′ is the row below's matrix for its mask pair (u′, v′), and the bound is maximised over every such pair: 128 × 128 of them when that row has 7 bits. This is never above the old bound, because |T′|∞ ≤ 1. It holds alongside §11.90's coupling with row 0, and the larger of the two costs is used. Both refinements are applied as max(old cost, new cost), so no floor can fall.
+
+### 11.91.3 Checks
+
+- **Sound.** Every non-zero LAT entry respects the refined bounds:
+  - at n = 10, at n = 12 (rows 5/7 and 7/5) and at n = 15 (rows 5/5/5);
+  - at n = 14 (rows 7/7) in the default run;
+  - at n = 15 with rows of 3, where a rise from row 0 crosses three rows.
+- **Controls.** Each control puts entries below its bound, so a wrong refinement would show:
+  - keeping only the mean's path through the crossed rows: 25 179 049 entries at n = 15, rows of 3;
+  - taking the row below the top as inactive: 87 786 entries at n = 10.
+- **Never above μ.** The refined floor is at most the pinned exact μ on every key checked: 16 keys at n = 14 (the gate checks 8), 120 at n = 17, and 24 each at n = 20 and n = 22. The least gaps are 0.805, 0.415, 0.564 and 0.438.
+
+### 11.91.4 The floors
+
+The same seeded keys as §11.90.3, at n = 256:
+
+| per key | §11.90 | this pass |
+|---|---|---|
+| 400 uniform keys: least / median floor | 0.7471 / 0.8119 | 0.7744 / 0.8242 |
+| uniform keys certified μ ≥ 0.8 | 303 (76%) | **383 (96%)** |
+| 100 worst-class keys: least / median floor | 0.7473 / 0.8085 | 0.7831 / 0.8205 |
+| worst-class keys certified μ ≥ 0.8 | 65 (65%) | **94 (94%)** |
+
+Every key's floor rose, and none fell.
+
+### 11.91.5 What it changes
+
+**Established, per key:** μ ≥ 0.8 for 383 of the 400 sampled uniform keys and 94 of the 100 worst-class keys. These are certificates for those keys, at n = 256, in the sense of §11.90.4.
+
+**Not established:**
+
+- μ ≥ 0.8 for every key.
+- A better every-key floor than 0.5406. Coupling with the row below depends on two rows' deltas and costs about half a minute per key, so it was not run with every row's delta adversarial.
+
+The 23 sampled keys still below 0.8 sit at 0.774–0.8. That is the bound's shortfall: every exact μ measured on these rows (n = 14–25) is far higher.
+
+**Unchanged:** every v3 rating and the conjecture behind it.
+
+**Caveats.**
+
+- The precision is §11.90.4's: exact tables, double-precision logarithms and shortest walks, to about 10⁻⁹.
+- Regenerating the pinned sample takes about 9 hours at 8 threads on an aarch64 SBC, because coupling with the row below is memory-bound. The gate re-derives only one key in quick mode and four by default.
