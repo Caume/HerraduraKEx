@@ -40,7 +40,10 @@
  * usage: v3_ring_cert check n B_hex threads L1 L2 ...   (every entry vs Walsh; n <= 16)
  *        v3_ring_cert cert  n B_hex threads L1 L2 ...   env LAMBDA (1 - 1e-6), CAP (2.0),
  *                                                       NOPRUNE (0; 1 scans every block),
- *                                                       PRUNE_X (1; > 1 is unsound, a control)
+ *                                                       PRUNE_X (1; > 1 is unsound, a control),
+ *                                                       DELTA (hex; replaces delta(B): B enters
+ *                                                       only as an input XOR, which no |LAT|
+ *                                                       entry sees, so any delta can be studied)
  * prints (check): "check n=.. B=..: max |diff| = .. over N^2 entries (.. non-zero)"
  *        (cert):  OK  LAMBDA passes edges_kept min_edge_weight
  *                 NEG mean   passes edges_kept min_edge_weight len L node1 .. nodeL
@@ -338,7 +341,8 @@ int main(int argc, char **argv)
     if (chk && n > 16) die("check mode is for n <= 16");
     if (!chk && n % 3 == 0) die("M is singular at n = 0 mod 3: the factoring needs u = M a to be a bijection");
     N = 1u << n; MASK = N - 1;
-    D = rol((uint32_t)(((uint64_t)Bk * (((Bk + 1) & MASK) >> 1)) & MASK), n / 4);
+    D = getenv("DELTA") ? (uint32_t)strtoul(getenv("DELTA"), 0, 16)      /* a chosen delta (TODO #257, 22nd pass) */
+                         : rol((uint32_t)(((uint64_t)Bk * (((Bk + 1) & MASK) >> 1)) & MASK), n / 4);
     /* split rows so the halves are near n/2 bits */
     nL = 0; split = 0;
     while (split < NR - 1 && nL + RL[split] <= n / 2) nL += RL[split++];

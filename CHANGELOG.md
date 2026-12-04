@@ -2,6 +2,21 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.9] - 2026-12-04
+
+**TODO #257, twenty-second pass: an every-key floor on v3's linear slope, coupled.**
+
+Research only; no code, wire format or rating changes.  `SecurityProofsCode/v3_top_row.c`'s
+`worst` mode can now pin the top row's and row 0's deltas (`WTOP`, `W0`, `W0=each`) and
+couple the two rows while every other row's delta stays adversarial; the jump tables and
+the negative-cycle floor are generalised to sets of deltas, and a new `descent` mode
+measures the 5-bit rows' descent chain.  Over all 4096 (top, row 0) delta pairs the floor
+is at least 0.7331, so mu >= 0.7331 at n = 256 for EVERY key (from 0.5406).  The chain
+(least mean 0.7309, at delta 2) caps this family of bounds; it is the bound's slack, since
+`v3_ring_cert.c` (new `DELTA` environment) certifies exact mu >= 1.4 at n = 10 and 20 for
+delta 2 in every row.  Gate `nl_fscx_v3_top_row.py` gains §7 and `--regenerate-pairs`
+(pinned in the new `nl_fscx_v3_top_row_pairs.json`); SecurityProofs-10.md §11.92.
+
 ## [20.0.8] - 2026-12-03
 
 **TODO #257, twenty-first pass: a sharper per-key floor on v3's linear slope.**

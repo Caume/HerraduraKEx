@@ -436,18 +436,42 @@ static double bound(costs_t *K, uint32_t u, uint32_t v)
 
 /* the refined jump tables for one key; bad = CONTROL: drop the decay (every middle row
  * passes the three norms unchanged and row h is charged as norm 1), which must break */
-static void build_jumps(const uint8_t *dl, int bad)
+/* the refined jump tables; row r's delta is any of [dlo[r], dhi[r]) (one delta for one key,
+ * all of them for the adversary: the tables are then the elementwise max over the deltas,
+ * which bounds every choice since the propagation is monotone).  bad = CONTROL: keep only
+ * the mean's path (row h charged only through the constant block), which must break */
+static jtab_t *jtab_range(int L, int lo, int hi)
 {
-    static jtab_t *cache[8][128];
-    jtab_t *Jr[64];
-    for (int r = 0; r < NR - 1; r++) {
-        int L = RL[r]; unsigned d = drow(dl, r);
-        if (!cache[L][d]) { cache[L][d] = malloc(sizeof(jtab_t)); *cache[L][d] = jtab(L, d); }
-        Jr[r] = cache[L][d];
+    static jtab_t *one[8][128], *all[8];
+    if (hi - lo == 1) {
+        if (!one[L][lo]) { one[L][lo] = malloc(sizeof(jtab_t)); *one[L][lo] = jtab(L, lo); }
+        return one[L][lo];
     }
+    if (lo != 0 || hi != 1 << L) return NULL;
+    if (!all[L]) {
+        jtab_t *J = malloc(sizeof *J);
+        *J = *jtab_range(L, 0, 1);
+        int N = J->N;
+        J->nmid = malloc(N * 9 * sizeof(double)); J->ninf = malloc((size_t)N * N * 3 * sizeof(double));
+        memcpy(J->nmid, jtab_range(L, 0, 1)->nmid, N * 9 * sizeof(double));
+        memcpy(J->ninf, jtab_range(L, 0, 1)->ninf, (size_t)N * N * 3 * sizeof(double));
+        for (int d = 1; d < hi; d++) {
+            jtab_t *E = jtab_range(L, d, d + 1);
+            for (int i = 0; i < N * 9; i++) J->nmid[i] = fmax(J->nmid[i], E->nmid[i]);
+            for (int i = 0; i < N * N * 3; i++) J->ninf[i] = fmax(J->ninf[i], E->ninf[i]);
+            free(E->nmid); free(E->ninf); E->nmid = E->ninf = NULL;   /* the adversary's: max kept */
+            one[L][d] = NULL; free(E);
+        }
+        all[L] = J;
+    }
+    return all[L];
+}
+
+static void build_jumps_set(const int *dlo, const int *dhi, int dtop, int bad)
+{
+    jtab_t *Jr[64];
+    for (int r = 0; r < NR - 1; r++) Jr[r] = jtab_range(RL[r], dlo[r], dhi[r]);
     if (bad) {
-        /* the control: a bound that lets row h's stay cost alone stand for the jump --
-         * keep only the constant block's path (as if the top row's vector were constant) */
         for (int r = 0; r < NR - 1; r++) {
             jtab_t *J = malloc(sizeof *J); *J = *Jr[r];
             J->ninf = malloc((size_t)J->N * J->N * 3 * sizeof(double));
@@ -455,56 +479,91 @@ static void build_jumps(const uint8_t *dl, int bad)
             Jr[r] = J;
         }
     }
-    jump_costs(Jr, RL[NR - 1], drow(dl, NR - 1));
+    for (int h = 0; h < NR - 1; h++) if (JC[h]) { free(JC[h]); JC[h] = NULL; }
+    jump_costs(Jr, RL[NR - 1], dtop);
+}
+
+static void build_jumps(const uint8_t *dl, int bad)
+{
+    int lo[64], hi[64];
+    for (int r = 0; r < NR; r++) { lo[r] = drow(dl, r); hi[r] = lo[r] + 1; }
+    build_jumps_set(lo, hi, drow(dl, NR - 1), bad);
 }
 
 static double *apsp(const costs_t *K, double lam, int istop, int *neg);
 
-/* One key, the refined jump.  A cycle through the top row is a chain of loops
+/* The refined jump.  A cycle through the top row is a chain of loops
  *   [enter the top at m, walk to an exit, descend / wrap, walk in row h to u, rise to m'],
- * and the rise's cost now depends on (h, u, m').  W[m][m'] = the cheapest such loop with
+ * and the rise's cost depends on (h, u, m').  W[m][m'] = the cheapest such loop with
  * weights (cost - lambda); lambda is feasible when no stay cycle and no cycle of W is
- * negative. */
-static double floor2(costs_t **Kr)
+ * negative.  Row r's delta is any of Kr[r][0..nk[r]) (one for one key, all for the
+ * adversary; the top row must be one delta).  A row's walk depends on the start m only
+ * through two numbers (the value on descending into it, and on wrapping into it), so each
+ * row reduces to P[u] (entered from above) and Q[u] (entered by the wrap), independent of m. */
+static double floor2(costs_t **Kr, int *nk)
 {
     int top = NR - 1, NT = 1 << RL[top], MT = NT - 1;
+    if (nk[top] != 1) return -1;
     const costs_t *Kt = &Kr[top][0];
     double lo = 0, hi = 3;
     double *W = malloc((size_t)MT * MT * sizeof(double));
-    double *F[64];
-    for (int r = 0; r < top; r++) F[r] = malloc(Kr[r][0].N * sizeof(double));
+    double *P[64], *Q[64], *F[64];
+    for (int r = 0; r < top; r++) {
+        int N = Kr[r][0].N;
+        P[r] = malloc(N * sizeof(double)); Q[r] = malloc(N * sizeof(double)); F[r] = malloc(N * sizeof(double));
+    }
+    double wdany0 = INFINITY;
+    for (int k = 0; k < nk[0]; k++) wdany0 = fmin(wdany0, Kr[0][k].wdany);
     for (int it = 0; it < 32; it++) {
         double lam = (lo + hi) / 2;
-        int bad = 0;
-        double *Ds[64];
-        for (int r = 0; r < NR; r++) { int neg; Ds[r] = apsp(&Kr[r][0], lam, r == top, &neg); bad |= neg; }
+        int bad = 0, alias[64] = {0};
+        double **Ds[64];
+        for (int r = 0; r < NR; r++) {
+            if (r > 1 && r < top && nk[r] == nk[r - 1]) {
+                int same = 1;
+                for (int k = 0; k < nk[r] && same; k++) same = Kr[r][k].al == Kr[r - 1][k].al;
+                if (same) { Ds[r] = Ds[r - 1]; alias[r] = 1; continue; }
+            }
+            Ds[r] = malloc(nk[r] * sizeof(double *));
+            for (int k = 0; k < nk[r]; k++) { int neg; Ds[r][k] = apsp(&Kr[r][k], lam, r == top, &neg); bad |= neg; }
+        }
+        for (int h = 0; h < top && !bad; h++) {
+            int M = Kr[h][0].N - 1;
+            if (alias[h]) {                           /* same tables as the row below: same P, Q */
+                memcpy(P[h], P[h - 1], (M + 1) * sizeof(double)); memcpy(Q[h], Q[h - 1], (M + 1) * sizeof(double));
+                continue;
+            }
+            for (int u = 0; u < M; u++) P[h][u] = Q[h][u] = INFINITY;
+            for (int k = 0; k < nk[h]; k++) {
+                const costs_t *K = &Kr[h][k];
+                const double *D = Ds[h][k];
+                for (int i = 0; i < M; i++) {
+                    double dn = K->dn[i + 1], ld = fmax(h == 0 ? K->wd[i + 1] : wdany0, K->land[i + 1]);
+                    for (int u = 0; u < M; u++) {
+                        double d = D[i * M + u];
+                        if (dn + d < P[h][u]) P[h][u] = dn + d;
+                        if (ld + d < Q[h][u]) Q[h][u] = ld + d;
+                    }
+                }
+            }
+        }
         int et = (1 << (RL[top] - 1)) - 1, eb = (1 | (1 << (RL[top] - 1))) - 1;
+        const double *Dt = Ds[top][0];
         for (int m = 0; m < MT && !bad; m++) {
-            const double *Dt = Ds[top];
-            double seg = fmin(Dt[m * MT + 0], Dt[m * MT + eb]), wrap = fmin(Dt[m * MT + et], Dt[m * MT + eb]);
-            double prev = seg;
+            double prev = fmin(Dt[m * MT + 0], Dt[m * MT + eb]), wrap = fmin(Dt[m * MT + et], Dt[m * MT + eb]);
             for (int mp = 0; mp < MT; mp++) W[m * MT + mp] = INFINITY;
             for (int h = top - 1; h >= 0; h--) {
-                const costs_t *K = &Kr[h][0];
-                int M = K->N - 1;
-                const double *D = Ds[h];
-                double A = INFINITY;
-                for (int u = 0; u < M; u++) F[h][u] = INFINITY;
-                for (int i = 0; i < M; i++) {
-                    double land = fmax(h == 0 ? Kr[0][0].wd[i + 1] : Kr[0][0].wdany, K->land[i + 1]);
-                    double X = fmin(prev + K->dn[i + 1], wrap + land) - lam;
-                    if (X == INFINITY) continue;
-                    A = fmin(A, X + D[i * M]);
-                    for (int u = 0; u < M; u++) F[h][u] = fmin(F[h][u], X + D[i * M + u]);
-                }
-                prev = A;
+                int M = Kr[h][0].N - 1;
+                for (int u = 0; u < M; u++) F[h][u] = fmin(prev + P[h][u], wrap + Q[h][u]) - lam;
+                prev = F[h][0];
                 for (int u = 0; u < M; u++) {
                     if (F[h][u] == INFINITY) continue;
+                    double *w = W + m * MT;
                     for (int mp = 0; mp < MT; mp++) {
                         double j = Kt->at[mp + 1];
                         if (JC[h]) j = fmax(j, JC[h][(u + 1) * NT + mp + 1]);
                         double c = F[h][u] + j - lam;
-                        if (c < W[m * MT + mp]) W[m * MT + mp] = c;
+                        if (c < w[mp]) w[mp] = c;
                     }
                 }
             }
@@ -518,11 +577,11 @@ static double floor2(costs_t **Kr)
                 }
             for (int i = 0; i < MT; i++) if (W[i * MT + i] < -1e-12) bad = 1;
         }
-        for (int r = 0; r < NR; r++) free(Ds[r]);
+        for (int r = 0; r < NR; r++) { if (alias[r]) continue; for (int k = 0; k < nk[r]; k++) free(Ds[r][k]); free(Ds[r]); }
         if (!bad) lo = lam; else hi = lam;
     }
     free(W);
-    for (int r = 0; r < top; r++) free(F[r]);
+    for (int r = 0; r < top; r++) { free(P[r]); free(Q[r]); free(F[r]); }
     return lo;
 }
 
@@ -676,8 +735,17 @@ static double floor_of(costs_t **Kr, int *nk)
     for (int it = 0; it < 32; it++) {
         double lam = (lo + hi) / 2, seg = INFINITY, wrap = INFINITY, wdany0 = INFINITY, best = INFINITY;
         int bad = 0;
+        int alias[64] = {0};
         double **Ds[64];
         for (int r = 0; r < NR; r++) {
+            /* a row with the same delta set as the row below shares its walks (the
+             * adversary's rows all do) */
+            if (r > 1 && r < top && nk[r] == nk[r - 1]) {
+                int same = 1;
+                for (int k = 0; k < nk[r] && same; k++) same = Kr[r][k].al == Kr[r - 1][k].al;
+                if (same) { Ds[r] = Ds[r - 1]; alias[r] = 1; continue; }
+            }
+            alias[r] = 0;
             Ds[r] = malloc(nk[r] * sizeof(double *));
             for (int k = 0; k < nk[r]; k++) { int neg; Ds[r][k] = apsp(&Kr[r][k], lam, r == top, &neg); bad |= neg; }
         }
@@ -698,10 +766,90 @@ static double floor_of(costs_t **Kr, int *nk)
             best = fmin(best, last);
             prev = A;
         }
-        for (int r = 0; r < NR; r++) { for (int k = 0; k < nk[r]; k++) free(Ds[r][k]); free(Ds[r]); }
+        for (int r = 0; r < NR; r++) { if (alias[r]) continue; for (int k = 0; k < nk[r]; k++) free(Ds[r][k]); free(Ds[r]); }
         if (!bad && best >= 0) lo = lam; else hi = lam;
     }
     return lo;
+}
+
+
+/* "descent": the least mean, over one row's deltas, of the chain a long loop rides at
+ * n = 256 -- land on mask i (dn), walk to the lowest bit, descend into the next row.  With
+ * BELOW=1 (5-bit rows only) each stay and landing is also coupled with the row below it,
+ * the below row's delta adversarial: the bound sum max |T'[u'][v'] T[u][v] g|_inf. */
+static double chain_mean(costs_t *K)
+{
+    int M = K->N - 1;
+    double lo = 0, hi = 3;
+    for (int it = 0; it < 32; it++) {
+        double lam = (lo + hi) / 2; int neg;
+        double *D = apsp(K, lam, 0, &neg);
+        double m = INFINITY;
+        for (int i = 0; i < M; i++) m = fmin(m, K->dn[i + 1] - lam + D[i * M + 0]);
+        free(D);
+        if (neg || m < 0) hi = lam; else lo = lam;
+    }
+    return lo;
+}
+
+static void couple_row_below(costs_t *K, int L, unsigned d)
+{
+    int N = 1 << L, Nd = 1 << L;
+    double *T = row_T(L, d);
+    double (*Y)[2][8] = malloc((size_t)N * N * sizeof *Y), (*Z)[2] = calloc((size_t)N * N, sizeof *Z);
+    for (int uv = 0; uv < N * N; uv++) {
+        const double *t = T + (size_t)uv * 64;
+        for (int s = 0; s < 8; s++) {
+            double a = 0, b = 0;
+            for (int c = 0; c < 8; c++) { a += t[s * 8 + c]; b += (c & 1 ? -1 : 1) * t[s * 8 + c]; }
+            Y[uv][0][s] = a; Y[uv][1][s] = b;
+        }
+    }
+    for (int db = 0; db < Nd; db++) {
+        double *Tb = row_T(L, db);
+        for (int b = 0; b < N * N; b++) {
+            const double *A = Tb + (size_t)b * 64;
+            for (int uv = 0; uv < N * N; uv++)
+                for (int g = 0; g < 2; g++) {
+                    double m = 0;
+                    for (int i = 0; i < 8; i++) {
+                        double z = 0;
+                        for (int j = 0; j < 8; j++) z += A[i * 8 + j] * Y[uv][g][j];
+                        if (fabs(z) > m) m = fabs(z);
+                    }
+                    if (m > Z[uv][g]) Z[uv][g] = m;
+                }
+        }
+        free(Tb);
+    }
+    for (int v = 0; v < N; v++) K->dn[v] = -1;
+    for (int u = 0; u < N; u++)
+        for (int v = 0; v < N; v++) {
+            K->al[u * N + v] = fmax(K->al[u * N + v], lg(Z[u * N + v][0]));
+            double dd = lg(Z[u * N + v][1]);
+            if (K->dn[v] < 0 || dd < K->dn[v]) K->dn[v] = dd;
+        }
+    free(T); free(Y); free(Z);
+}
+
+static int descent(int below)
+{
+    int Ls[2] = {5, 7};
+    for (int a = 0; a < (below ? 1 : 2); a++) {
+        int L = Ls[a]; double best = INFINITY; int bd = -1;
+        for (int d = 0; d < (1 << L); d++) {
+            costs_t K = costs(L, d, 0);
+            if (below) {
+                costs_t K0 = costs(L, d, 0);
+                couple_row_below(&K, L, d);
+                for (int v = 0; v < K.N; v++) K.dn[v] = fmax(K.dn[v], K0.dn[v]);
+            }
+            double m = chain_mean(&K);
+            if (m < best) { best = m; bd = d; }
+        }
+        printf("DESCENT L=%d%s %.10f delta %d\n", L, below ? " (row below coupled)" : "", best, bd);
+    }
+    return 0;
 }
 
 static int hexbits(const char *h, uint8_t *dl, int nb)
@@ -719,6 +867,7 @@ static int hexbits(const char *h, uint8_t *dl, int nb)
 
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && !strcmp(argv[1], "descent")) return descent(getenv("BELOW") && atoi(getenv("BELOW")));
     if (argc < 4) {
         fprintf(stderr, "usage: v3_top_row sound|unsound|floor DELTA_hex L1 L2 ...\n"
                         "       v3_top_row worst L1 L2 ...\n");
@@ -740,31 +889,66 @@ int main(int argc, char **argv)
         if (n > 22) { fprintf(stderr, "sound: n <= 22\n"); return 2; }
         return sound(dl, !strcmp(argv[1], "unsound"));
     }
+    /* worst mode: WTOP / W0 pin the top row's / row 0's delta (the rest stay adversarial),
+     * so the top row can be coupled with row 0 for one pair of deltas at a time */
+    int wtop = worst && getenv("WTOP") ? (int)strtol(getenv("WTOP"), 0, 0) : -1;
+    int w0 = worst && getenv("W0") && strcmp(getenv("W0"), "each") ? (int)strtol(getenv("W0"), 0, 0) : -1;
+    if (wtop >= (1 << RL[NR - 1]) || w0 >= (1 << RL[0])) return 2;
     /* cache tables per (L, delta) */
     static costs_t *cache5[32], *cache7[128], *cache3[8];
-    costs_t *Kr[64]; int nk[64];
+    costs_t *Kr[64]; int nk[64], dlo[64], dhi[64];
     for (int r = 0; r < NR; r++) {
         int L = RL[r];
         if (L != 3 && L != 5 && L != 7) { fprintf(stderr, "rows of 3, 5 or 7\n"); return 2; }
         costs_t **cache = L == 5 ? cache5 : L == 7 ? cache7 : cache3;
         int lo = 0, hi = 1 << L;
         if (!worst) { lo = drow(dl, r); hi = lo + 1; }
-        Kr[r] = malloc((hi - lo) * sizeof(costs_t)); nk[r] = hi - lo;
+        else if (r == NR - 1 && wtop >= 0) { lo = wtop; hi = lo + 1; }
+        else if (r == 0 && w0 >= 0) { lo = w0; hi = lo + 1; }
+        Kr[r] = malloc((hi - lo) * sizeof(costs_t)); nk[r] = hi - lo; dlo[r] = lo; dhi[r] = hi;
         for (int d = lo; d < hi; d++) {
             if (!cache[d]) { cache[d] = malloc(sizeof(costs_t)); *cache[d] = costs(L, d, 0); }
             Kr[r][d - lo] = *cache[d];
         }
     }
-    if (!worst && getenv("COUPLE") && atoi(getenv("COUPLE"))) {
+    int dtop = worst ? wtop : (int)drow(dl, NR - 1), d0 = worst ? w0 : (int)drow(dl, 0);
+    if ((!worst || (wtop >= 0 && w0 >= 0)) && getenv("COUPLE") && atoi(getenv("COUPLE"))) {
         costs_t *k = malloc(sizeof *k); *k = Kr[NR - 1][0];
         k->at = malloc(k->N * k->N * sizeof(double)); memcpy(k->at, Kr[NR - 1][0].at, k->N * k->N * sizeof(double));
-        couple_top(k, RL[NR - 1], drow(dl, NR - 1), RL[0], drow(dl, 0));
+        couple_top(k, RL[NR - 1], dtop, RL[0], d0);
         if (getenv("BELOW") && atoi(getenv("BELOW"))) couple_below(k, RL[NR - 1], drow(dl, NR - 1), RL[NR - 2], drow(dl, NR - 2));
         Kr[NR - 1] = k;
     }
-    if (!worst && getenv("JUMP") && atoi(getenv("JUMP"))) {
-        build_jumps(dl, 0);
-        printf("FLOOR %.10f\n", floor2(Kr));
+    int jump = getenv("JUMP") && atoi(getenv("JUMP"));
+    if (worst && wtop >= 0 && getenv("W0") && !strcmp(getenv("W0"), "each")) {
+        /* one top delta, row 0's every delta in turn, the top row coupled with row 0 */
+        costs_t *K0 = Kr[0]; int n0 = nk[0];
+        double lo = INFINITY;
+        for (int d = 0; d < n0; d++) {
+            costs_t *k = malloc(sizeof *k); *k = Kr[NR - 1][0];
+            k->at = malloc(k->N * k->N * sizeof(double)); memcpy(k->at, Kr[NR - 1][0].at, k->N * k->N * sizeof(double));
+            couple_top(k, RL[NR - 1], wtop, RL[0], d);
+            costs_t *keep = Kr[NR - 1];
+            Kr[NR - 1] = k; Kr[0] = K0 + d; nk[0] = 1;
+            double f;
+            if (jump) {
+                int l0 = dlo[0], h0 = dhi[0];
+                dlo[0] = d; dhi[0] = d + 1;
+                build_jumps_set(dlo, dhi, wtop, 0);
+                f = floor2(Kr, nk);
+                dlo[0] = l0; dhi[0] = h0;
+            } else f = floor_of(Kr, nk);
+            printf("PAIR %d %d %.10f\n", wtop, d, f);
+            if (f < lo) lo = f;
+            Kr[NR - 1] = keep; free(k->at); free(k);
+        }
+        Kr[0] = K0; nk[0] = n0;
+        printf("WORST %.10f\n", lo);
+        return 0;
+    }
+    if (jump && (!worst || wtop >= 0)) {
+        if (!worst) build_jumps(dl, 0); else build_jumps_set(dlo, dhi, wtop, 0);
+        printf("%s %.10f\n", worst ? "WORST" : "FLOOR", floor2(Kr, nk));
         return 0;
     }
     printf("%s %.10f\n", worst ? "WORST" : "FLOOR", floor_of(Kr, nk));

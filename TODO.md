@@ -708,6 +708,20 @@ rating moves.  What is left: either the same coupling for every pair of deltas (
 pairs for the 7-bit rows at n = 256) to lift the every-key floor, or a further tightening
 for the last 23 sampled keys.
 
+**Twenty-second pass (v20.0.9, SecurityProofs-10.md §11.92, `nl_fscx_v3_top_row.py` §7):
+the every-key floor, coupled, item (3).**  The coupling of the top row with row 0 depends
+only on their two deltas, so it was run for all 128 x 32 = 4096 (d_top, d_0) pairs with
+the other 48 rows' deltas adversarial (pinned in `nl_fscx_v3_top_row_pairs.json`, about
+2.4 h at 8 threads).  **The every-key floor at n = 256 rises from 0.5406 to 0.7331**; the
+pairs span 0.7331-0.7472, and every sampled key's per-key floor sits above its pair's.  What
+binds is the 5-bit rows' descent chain (land, walk to the lowest bit, descend), whose least
+mean is 0.7309 at delta 2 (7-bit rows: 0.9019); coupling each row with the one below, or
+the rise refinement run adversarially, does not move it.  It is the bound's slack, not the
+round's: with delta 2 in every row, `v3_ring_cert.c` certifies exact mu >= 1.4 at n = 10
+and 20, where the refined floor is 0.869 / 0.777.  No rating moves.  What is left: a bound
+that charges a descent for the rows after it (the chain caps this family near 0.731), or
+the last 23 sampled keys.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above, and

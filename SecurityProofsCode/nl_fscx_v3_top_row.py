@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""nl_fscx_v3_top_row.py — TODO #257 item (3), twentieth and twenty-first passes: a floor on
-v3's linear slope at n = 256 for EVERY key, from the round's row structure, and a sharper
-one per key.
+"""nl_fscx_v3_top_row.py — TODO #257 item (3), twentieth to twenty-second passes: a floor on
+v3's linear slope at n = 256 for EVERY key, from the round's row structure, a sharper one
+per key, and a sharper one for every key.
 
 §11.87 and §11.89 measured mu exactly at n = 20, 22 and 25, on samples; the only floor at
 n = 256 that held for every cycle was §11.34.2's 0.1926.  This pass proves a better one
@@ -34,6 +34,15 @@ lambda that makes every such loop non-negative is a lower bound on mu.
       n = 15, so a rise crosses three rows); CONTROLS: keeping only the mean's path, or
       taking the row below the top as inactive, puts entries below the bound.  The same
       keys as §5, refined: the share at or above 0.8, and no key's floor below §5's.
+  §7  TWENTY-SECOND PASS: EVERY KEY, COUPLED.  The row-0 coupling depends only on the top
+      row's and row 0's deltas, so it is run for each of the 128 x 32 pairs with every
+      other row's delta adversarial: the least is FLOOR_ALL2, a floor for every key.  Pinned
+      (nl_fscx_v3_top_row_pairs.json); re-derived for the least pair and a few seeded ones;
+      every §5 key's floor is at least its own pair's.  WHAT BINDS: a loop descending row by
+      row through the 5-bit rows, whose least mean is DESCENT5 (0.7309) -- unchanged when
+      each row is also coupled with the row below it.  It is the bound's: on a key with
+      that delta in every row the exact mu is at least 1.4 at n = 10 and 20 (v3_ring_cert,
+      DELTA), while the refined floor there is 0.777.
 
   CAVEATS.  The tables are exact; logarithms, shortest walks and the bisection are in
   double precision (to about 1e-9).  The per-key floors are certificates for those keys,
@@ -53,6 +62,7 @@ Run:  python3 SecurityProofsCode/nl_fscx_v3_top_row.py [--quick | --full | --reg
       --full       : also §2 at n = 17 (~35 min)
       --regenerate : the §5 and §6 samples' floors (~9 h at 8 threads on an aarch64 SBC:
                      the coupling with the row below is memory-bound)
+      --regenerate-pairs : §7's 4096 pair floors (~2.5 h at 8 threads)
 """
 
 import argparse
@@ -80,6 +90,10 @@ NKEYS_U, NKEYS_W = 400, 100
 RECORD = {"uniform": 303, "worst": 65}             # keys at or above the bar, the pinned run
 RECORD21 = {"uniform": 383, "worst": 94}          # the same, refined (§6)
 REFINED = dict(couple=True, jump=True, below=True)
+PAIRS = os.path.join(HERE, "nl_fscx_v3_top_row_pairs.json")
+FLOOR_ALL2 = 0.7331053885                  # every key, top row coupled with row 0 (§7)
+DESCENT5 = 0.7308816926             # the 5-bit descent chain's least mean (§7)
+RING = os.path.join(HERE, "v3_ring_cert.c")
 
 
 def rule(t):
@@ -121,13 +135,15 @@ def build():
     EXE = exe
 
 
-def run(mode, rows, delta=None, couple=False, stride=None, jump=False, below=False, **ctl):
+def run(mode, rows, delta=None, couple=False, stride=None, jump=False, below=False, extra=None,
+        **ctl):
     env = dict(os.environ, COUPLE="1" if couple else "0", JUMP="1" if jump else "0",
                BELOW="1" if below else "0",
                BADJUMP="1" if ctl.get("badjump") else "0",
                BADBELOW="1" if ctl.get("badbelow") else "0")
     if stride:
         env["STRIDE"] = str(stride)
+    env.update(extra or {})
     args = [EXE, mode] + ([] if delta is None else ["%x" % delta]) + [str(L) for L in rows]
     r = subprocess.run(args, capture_output=True, text=True, env=env)
     if r.returncode:
@@ -343,12 +359,99 @@ def section_6(P, quick, nre):
           "%d pinned refined floor(s), the lowest, re-derived from the key" % len(keys))
 
 
+def regenerate_pairs():
+    build()
+    def one(dt):
+        out = run("worst", ROWS256, couple=True, extra={"WTOP": str(dt), "W0": "each"})
+        return {int(l.split()[2]): float(l.split()[3]) for l in out.splitlines() if l.startswith("PAIR")}
+    with ThreadPoolExecutor(THREADS) as ex:
+        rows = list(ex.map(one, range(128)))
+    out = {"what": "v3 linear slope at n = 256: the floor with the top row's delta dt and row 0's "
+                   "delta d0 fixed, the top row coupled with row 0, every other row's delta "
+                   "adversarial (TODO #257 item 3, twenty-second pass); pairs[dt][d0]",
+           "rows": list(ROWS256),
+           "pairs": {str(dt): {str(d0): f for d0, f in sorted(r.items())} for dt, r in enumerate(rows)}}
+    with open(PAIRS, "w") as fh:
+        json.dump(out, fh, indent=1)
+    allf = [(f, dt, d0) for dt, r in enumerate(rows) for d0, f in r.items()]
+    f, dt, d0 = min(allf)
+    print("  %d pairs, least %.10f at (dt, d0) = (%d, %d)" % (len(allf), f, dt, d0))
+    print("pinned", PAIRS)
+
+
+def ring_exe():
+    cc = shutil.which("gcc") or shutil.which("cc") or shutil.which("clang")
+    exe = os.path.join(tempfile.mkdtemp(prefix="v3ring_"), "v3_ring_cert")
+    r = subprocess.run([cc, "-O3", "-o", exe, RING, "-lm", "-lpthread"], capture_output=True, text=True)
+    if r.returncode:
+        print(r.stderr)
+        print("  v3_ring_cert.c FAILED TO BUILD with a present compiler")
+        sys.exit(1)
+    return exe
+
+
+def section_7(P, quick):
+    rule("§7  Twenty-second pass: every key, the top row coupled with row 0")
+    Q = json.load(open(PAIRS))["pairs"]
+    full = len(Q) == 128 and all(len(Q[str(dt)]) == 32 for dt in range(128))
+    allf = sorted((f, int(dt), int(d0)) for dt, r in Q.items() for d0, f in r.items())
+    f0, dt0, d00 = allf[0]
+    check(full and abs(f0 - FLOOR_ALL2) < 1e-9 and f0 > FLOOR_ALL,
+          "all 128 x 32 (top, row 0) delta pairs pinned; the least, at (%d, %d), is %.4f: every "
+          "linear cycle of the round costs at least that for EVERY key (§4's floor: %.4f)"
+          % (dt0, d00, f0, FLOOR_ALL))
+    rng = random.Random(SEED + 22)
+    pick = [(dt0, d00)] + ([] if quick else [(rng.randrange(128), rng.randrange(32)) for _ in range(3)])
+    def one(p):
+        out = run("worst", ROWS256, couple=True, extra={"WTOP": str(p[0]), "W0": str(p[1])})
+        return float(out.split()[1])
+    with ThreadPoolExecutor(THREADS) as ex:
+        got = list(ex.map(one, pick))
+    check(all(abs(g - Q[str(a)][str(b)]) < 1e-9 for g, (a, b) in zip(got, pick)),
+          "%d pinned pair floor(s) re-derived (the least%s)" % (len(pick), "" if quick else ", and 3 seeded"))
+    bad = 0
+    for name in ("uniform", "worst"):
+        for k, f in P[name].items():
+            d = RW.delta(int(k, 16), 256)
+            dt, d0 = d >> 249, d & 31
+            if f < Q[str(dt)][str(d0)] - 1e-9:
+                bad += 1
+    check(bad == 0, "every one of §5's 500 per-key floors is at least its own (top, row 0) pair's "
+          "every-key value (the adversary's is a relaxation of the key)")
+    out = run("descent", ())
+    d5 = float([l for l in out.splitlines() if l.startswith("DESCENT L=5")][0].split()[2])
+    d7 = float([l for l in out.splitlines() if l.startswith("DESCENT L=7")][0].split()[2])
+    check(abs(d5 - DESCENT5) < 1e-9 and d5 <= f0 + 1e-9 and d7 > f0,
+          "what binds: the 5-bit rows' descent chain (land, walk to the lowest bit, descend) has "
+          "least mean %.4f over their deltas, at most the floor (7-bit rows: %.4f)" % (d5, d7))
+    if not quick:
+        out = run("descent", (), below=True)
+        w = [l for l in out.splitlines() if l.startswith("DESCENT L=5")][0].split()
+        b5 = float(w[w.index("delta") - 1])
+        check(abs(b5 - d5) < 1e-9, "coupling each 5-bit row with the row below it (its delta "
+              "adversarial) leaves the chain at %.4f: that coupling is not the way past it" % b5)
+    exe = ring_exe()
+    for n, rows, delta in ((10, (5, 5), 0x42),) + (() if quick else ((20, (5, 5, 5, 5), 0x10842),)):
+        env = dict(os.environ, DELTA="%x" % delta, LAMBDA="1.4")
+        r = subprocess.run([exe, "cert", str(n), "0", str(THREADS)] + [str(x) for x in rows],
+                           capture_output=True, text=True, env=env)
+        ok = r.returncode == 0 and r.stdout.strip().splitlines()[-1].startswith("OK")
+        fl = float(run("floor", rows, delta, **REFINED).split()[1])
+        check(ok and fl < 1.4, "n = %d, delta 2 in every row: the exact mu is at least 1.4 "
+              "(certified), the refined floor only %.4f -- the chain is the bound's slack, not "
+              "the round's" % (n, fl))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--full", action="store_true")
     ap.add_argument("--regenerate", action="store_true")
+    ap.add_argument("--regenerate-pairs", action="store_true")
     a = ap.parse_args()
+    if a.regenerate_pairs:
+        regenerate_pairs()
+        return
     if a.regenerate:
         regenerate()
         return
@@ -362,6 +465,7 @@ def main():
     section_4()
     section_5(P, 4 if a.quick else 40)
     section_6(P, a.quick, 1 if a.quick else 4)
+    section_7(P, a.quick)
     print()
     if FAIL:
         print("*** FAILED: %d finding(s) did not reproduce ***" % len(FAIL))
