@@ -447,8 +447,8 @@ Two independent constructions, both requiring a pre-shared `n`-bit key
   is the tag: the DS string and the hash-derived subkeys differ, so an A1
   artifact fails A3's check and the reverse.  A `dec --algo hske-nla3` of a
   format-tag-0 ciphertext is the unauthenticated mode above, and it refuses
-  `--ad`.  Confidentiality needs v3 only as a forward PRF, under the same
-  conjecture the HSKE-NL-A3 rating rests on (SECURITY.md).
+  `--ad`.  Confidentiality needs v3 only as a forward PRF, on the same
+  footing as the HSKE-NL-A3 rating (SECURITY.md).
 
 ### 9.3. HPKS-NL — Schnorr Signature with NL-FSCX Challenge
 

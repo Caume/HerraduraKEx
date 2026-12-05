@@ -740,9 +740,31 @@ row below lifts top delta 81 to at most 0.9536 (8 of 128 row-48 deltas, ~6 CPU-m
 four deltas, then a bound for the 7-bit rows' loops (a 7-bit pair graph has 16 256 nodes
 per row, too many for the current method).
 
+**Twenty-fourth pass done in v20.0.10 -- the every-key floor clears the 0.8 bar: mu >= 0.8099
+at n = 256 for EVERY key** (SecurityProofs-10.md §11.94, `v3_top_row.c` with `RISE=1`, gate
+§9).  Both limits §11.93 left are lifted by coupling the top row with row 48, the row just
+below it.  A rise from row 48 was charged as if row 48 were idle; coupled with row 48's own
+mask (the end of its walk, every v' and every row-48 delta taken), the loop that bound (40, 7)
+goes from 0.7723 to 0.8082, and the cycle check becomes a graph on the top's entry masks.  The
+top's stays cheaper than 1.6 bits are coupled with row 48 too (§11.91.2's coupling, its delta
+adversarial), lazily for the top deltas that need it: (81, 31) goes from 0.7473 to 0.9128.
+Sound on every non-zero LAT entry at n = 14 and 15 (about 1.4 x 10^9 entries; control: one
+ring state of four counted puts 577 465 below); never above mu on 52 pinned keys (least gap
+0.415).  `pairsweep` with `RISE=1`: **0.8098849815**, binding at (104, 25), reproduced by a
+direct run; 74 min at 8 threads.  **What this settles, and what it does not:** the v3 half of
+the conjecture in "Ratings now rest on this item" (v3's linear slope >= 0.8) now has a proof
+at n = 256, to double precision (margin 0.0099).  The v2 conjectures and item (1) are
+untouched, so HSKE-NL-A2 and `twk` stay as they are.  **Rating (maintainer's decision,
+v20.0.10):** HSKE-NL-A3 and `twk --v3` drop "(conjectured)" and read "Production-track",
+naming this proof (`v2_v3_rating_review.py` holds SECURITY.md to it, with a control that
+fires on a v3 row still marked conjectured).  Still not proven for v3: a PRF/SPRP reduction
+(`twk --v3`'s STPRP question stands) and hulls rather than trails.  A flaw found in this
+pass's bound would put "(conjectured)" back.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
-each under the conjecture named in the "Ratings now rest on this item" block above, and
+each under the conjecture named in the "Ratings now rest on this item" block above (v3's
+proven at n = 256 since v20.0.10, so its two rows rest on that proof), and
 a measurement failing one of those conjectures reopens all four
 (`SecurityProofsCode/v2_v3_rating_review.py` holds SECURITY.md to that verdict).  No other row does.  The v1
 rows fall outside it, each for its own reason.  HSKE-NL-A1's attacked input is v1's round

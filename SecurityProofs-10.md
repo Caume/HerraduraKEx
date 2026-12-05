@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.93** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key · A Coupled v3 Floor for Every Key · Pair Rows for the v3 Floor
+> - **Part 10 — §11.43–§11.94** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key · A Coupled v3 Floor for Every Key · Pair Rows for the v3 Floor · The Row Below the Top
 
 ---
 
@@ -2734,3 +2734,68 @@ Even then, the next limit is already visible. For the pair (40, 7), the cheapest
 - The precision is §11.90.4's, to about 10⁻⁹.
 - Pairing applies only to rows whose width plus the width of the row below is at most 10 bits; the 7-bit rows keep §11.92's costs.
 - The every-key floor is for n = 256's row layout.
+
+## 11.94 The row below the top: the rise and the top row's stays coupled — TODO #257, item (3), twenty-fourth pass (v20.0.10)
+
+§11.93.5 left two limits on the every-key floor: the top row's own stay cycle for four top deltas (0.7473), and behind it a loop through row 48, the 7-bit row just below the top (0.7723). Both are lifted by coupling the top row with row 48. This pass adds that coupling to `v3_top_row.c` (environment `RISE=1`, with `PAIR=1`) and §9 to the gate `nl_fscx_v3_top_row.py`. **The every-key floor at n = 256 becomes 0.8099, above the 0.8 bar.**
+
+### 11.94.1 The loop that bound (40, 7)
+
+At (d_top, d_0) = (40, 7) the cheapest loop is three rounds:
+
+| move | cost (bits) |
+|---|---|
+| rise from row 48, at mask 76, into the top row at mask 68 | 0.7473 |
+| top-row stay 68 → 1 | 1.0930 |
+| descent from the top row's lowest bit into row 48 at mask 76 | 0.4764 |
+| **mean** | **0.7722** |
+
+The rise was charged the top row's jump cost at[0][m], as if row 48 passed a vector of norm at most 1. But in this loop row 48 is active, at the mask its walk ended on.
+
+### 11.94.2 The rise, coupled
+
+For a rise u → v with h(u) = top − 1 = 48 and the top row going from mask 0 to m, the correlation is
+
+corr = Σ_w e_(0,w)ᵀ · T_0 ⋯ T_47 · T_48[u′][v′] · x^m_w,
+
+where x^m_w[s] sums the top row's matrix T_top[0][m] over the carry out, with the ring closed at w. The rows below 48 have |T|∞ ≤ 1, so
+
+|corr| ≤ Σ_w max_s |(T_48[u′][v′] · x^m_w)[s]|.
+
+This depends on row 48's own mask u′, which is where its walk in the loop ended. It is maximised over v′ and, for every key, over row 48's 128 deltas. For the loop above it costs 1.2585 instead of 0.7473. The rise is charged the larger of this and the old cost, so no cost falls.
+
+Because the rise's cost now depends on u′, loops are no longer independent. The cycle check becomes a graph W on the top row's entry masks: W[m][m′] is the cheapest loop from entering at m to re-entering at m′. Rises from rows below 48 keep the old cost; rises from row 48 at mask u′ cost max(at[0][m′], R[u′][m′]). λ is feasible when W has no negative cycle and no row has a negative stay cycle.
+
+### 11.94.3 The top row's stays, coupled
+
+The top row's stay cycle that bound §11.93 at 0.7473 is lifted by §11.91.2's coupling with the row below, now with row 48's delta adversarial. Every stay cheaper than 1.6 bits (about 3 700 of the top row's 16 256 stays) gets −log₂ of the maximum, over row 48's masks (u′, v′) and deltas, of Σ_w max_s |(T_48[u′][v′] · x_w)[s]|. The other stays keep their cost. That takes about 3.5 minutes per top delta at 8 threads. For (81, 31), §11.93's binding pair, the floor goes from 0.7473 to 0.9128.
+
+### 11.94.4 Checks
+
+- **Sound.** Every non-zero LAT entry respects the costs with the actual masks, at n = 14 (rows 7/7, where the row below the top is row 0) and at n = 15 (rows 3/5/7, 3/7/5, 5/5/5, 5/3/7 and 3/3/3/3/3), about 1.4 × 10⁹ entries. The coupling lifts all but a few of the rises from the row below the top above the old bound (4 of 814 413 at 7/7 and 1 532 of 6 955 005 at 5/5/5 sit exactly at it, none below), and at 7/7 the coupling is exact for some entries (least slack 0).
+- **Control.** Counting only one of the four ring states w in the rise's coupling puts 577 465 entries at n = 14 (530 068 at n = 15, rows 3/5/7) below the bound.
+- **Never above μ.** On 52 keys with pinned exact μ (40 at n = 17, 6 each at n = 20 and 22), the floor is at most μ (least gap 0.415). It raises 30 of the 52 floors over §11.93's.
+- **The sweep.** `pairsweep` with `RISE=1` adds, per d_0, row 48's walk-end values per mask beside §11.93.4's α and β. It computes the rise tables and the top-stay coupling lazily, only for top deltas with an infeasible pair at the λ being tested, and at most `LAZYCAP` (8) per λ. A λ whose infeasible pairs would need more is declared infeasible, which can only lower the result. At n = 256 the sweep built rise tables for 12 top deltas and coupled the stays of 6. It took 74 minutes at 8 threads on an aarch64 SBC. A direct run of its binding pair reproduces it to 10⁻¹⁰.
+
+### 11.94.5 The floors
+
+| | §11.93 | this pass |
+|---|---|---|
+| (40, 7) | 0.7723 | 0.8082 |
+| (81, 31) | 0.7473 | 0.9128 |
+| **every-key floor at n = 256** | 0.7473 | **0.8099**, at (104, 25) |
+
+### 11.94.6 What it changes
+
+**Established:** at n = 256, every linear cycle of v3's round costs at least 0.8099 bits per round, for every key. That is above the 0.8 bar that the ratings of HSKE-NL-A3 and `twk --v3` conjecture for v3's linear slope (TODO #345), and about 4.2 times §11.34.2's 0.1926.
+
+**Not established:** anything about v2. The v2 conjectures (key-averaged cost ≥ 1.71 / 0.865) are untouched, so HSKE-NL-A2 and `twk` stay where they are, and item (1)'s monotonicity question is still open.
+
+**Rating, by the maintainer's decision (v20.0.10):** HSKE-NL-A3 and `twk --v3` drop "(conjectured)" and read "Production-track", since the one conjecture they were rated on is now proven at n = 256. They are the only symmetric production-track rows without it, and the step is narrow. What is proven is a trail bound with a margin of 0.0099. v3 still has no PRF/SPRP reduction, so `twk --v3`'s STPRP question stands, and linear hulls are not covered. A flaw in this section's bound would put "(conjectured)" back. HSKE-NL-A2 and `twk` keep it. `v2_v3_rating_review.py` holds SECURITY.md to this, with a control that fires on a v3 row still marked conjectured.
+
+**Caveats.**
+
+- The row tables are exact dyadic rationals; logarithms, shortest walks and the bisection are in double precision, to about 10⁻⁹. The margin over 0.8 is 0.0099.
+- For every key, the adversary picks each row's delta per edge, independently of the deltas on any other edge. That is a relaxation, so the floor holds for every key but is not tight.
+- The floor is for n = 256's row layout (47 rows of 5 bits, then 3 of 7).
+- It bounds the linear slope μ, the mean cost of a cycle of the mask graph; it says nothing about v3's differential axis.

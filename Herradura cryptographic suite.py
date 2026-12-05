@@ -5349,8 +5349,8 @@ def hske_nl_aead_decrypt(key: BitArray, nonce: BitArray, ct: bytes, tag: bytes,
 #               DS || nonce || len(ad)_be8 || ad || len(ct)_be8 || ct)
 # DS = "HSKE-NL-A3-AEAD-v1" differs from HSKE-NL-AEAD's, and the two subkeys
 # are hash outputs rather than K, so an A1 --aead tag never verifies here.
-# Confidentiality needs v3 only as a PRF in the forward direction, under the
-# same conjecture HSKE-NL-A3 is rated on (TODO #345).  Never reuse a
+# Confidentiality needs v3 only as a PRF in the forward direction, on the
+# same footing as the HSKE-NL-A3 rating (TODO #345, #257).  Never reuse a
 # (key, nonce) pair: as in A1, a repeat is a two-time pad.
 # ---------------------------------------------------------------------------
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""nl_fscx_v3_top_row.py — TODO #257 item (3), twentieth to twenty-third passes: a floor on
+"""nl_fscx_v3_top_row.py — TODO #257 item (3), twentieth to twenty-fourth passes: a floor on
 v3's linear slope at n = 256 for EVERY key, from the round's row structure, a sharper one
-per key, and two sharper ones for every key.
+per key, and three sharper ones for every key -- the last above the 0.8 bar.
 
 §11.87 and §11.89 measured mu exactly at n = 20, 22 and 25, on samples; the only floor at
 n = 256 that held for every cycle was §11.34.2's 0.1926.  This pass proves a better one
@@ -55,6 +55,18 @@ lambda that makes every such loop non-negative is a lower bound on mu.
       4096 pairs at once, ~45 min): FLOOR_ALL3 = 0.7473, pinned, re-derived at its pair.
       WHAT BINDS NOW: the top row's own stay cycle, for the top deltas 16, 17, 80 and 81
       (each at 0.7473 coupled with row 0, every other top delta at 0.89 or more).
+  §9  TWENTY-FOURTH PASS: THE ROW BELOW THE TOP.  A rise from row 48 into the top row was
+      charged as if row 48 were idle; it is now coupled with row 48's own mask (the end of
+      its walk in the loop, every v' and every delta of row 48 taken), so the cycle check
+      becomes a graph on the top's entry masks.  The top's stays are also coupled with
+      row 48 (§6's coupling, its delta adversarial), lazily for the top deltas that need
+      it.  Every non-zero LAT entry at n = 14 (7/7; default: also 3/5/7, 3/7/5, 5/5/5)
+      respects the costs, and the coupling lifts at least 99% of the rises from the row
+      below the top (the rest sit exactly at the old bound); CONTROL:
+      counting one ring state of four breaks it.  Never above mu (n = 17; default: also
+      20, 22).  (40, 7) rises to RISE_4007 (0.808).  Every key at n = 256: FLOOR_ALL4 =
+      0.8099, pinned, re-derived at its pair (104, 25) -- the first every-key floor above
+      the 0.8 bar.  --full re-runs (81, 31) and the sweep (~75 min).
 
   CAVEATS.  The tables are exact; logarithms, shortest walks and the bisection are in
   double precision (to about 1e-9).  The per-key floors are certificates for those keys,
@@ -68,11 +80,11 @@ Exits non-zero if a finding stops reproducing.
 
 Run:  python3 SecurityProofsCode/nl_fscx_v3_top_row.py [--quick | --full | --regenerate]
       --quick      : §1 at n = 10 / 12, §2 at n = 10 / 12 / 15, §3, §4, §5 on 4 keys,
-                     §6 on 1 key at n = 256, §7 and §8 on their least pair (~10 min at 8
-                     threads on an aarch64 SBC)
+                     §6 on 1 key at n = 256, §7 and §8 on their least pair, §9 at n = 14
+                     and n = 17 (~14 min at 8 threads on an aarch64 SBC)
       default      : also §1 at n = 15, §2 at n = 14, §5 on 40 keys, §6 at n = 14 and on 4
-                     keys at n = 256, the rest of §7 and §8 (~45 min)
-      --full       : also §2 at n = 17 and §8's whole pair sweep (~1.5 h)
+                     keys at n = 256, the rest of §7, §8 and §9 (~60 min)
+      --full       : also §2 at n = 17, §8's and §9's whole pair sweeps (~3.5 h)
       --regenerate : the §5 and §6 samples' floors (~9 h at 8 threads on an aarch64 SBC:
                      the coupling with the row below is memory-bound)
       --regenerate-pairs : §7's 4096 pair floors (~2.5 h at 8 threads)
@@ -111,6 +123,12 @@ FLOOR_ALL3 = 0.7473345674           # every key, pair rows (§8; `v3_top_row pai
 BIND3 = (81, 31)                    # a (top, row 0) delta pair at FLOOR_ALL3
 PAIRCHAIN = {2: 1.4699728614, -1: 0.9110711531}   # §7's chain on the pair graph (delta 2; adversary)
 PAIR_N20 = 0.8159370795             # n = 20, delta 2 in every row, pair rows
+FLOOR_ALL4 = 0.8098849815           # every key, the rise and the top's stays coupled with row 48
+                                    # (§9; `RISE=1 v3_top_row pairsweep`, ~75 min)
+BIND4 = (104, 25)                   # a (top, row 0) delta pair at FLOOR_ALL4
+RISE_4007 = 0.8081551278            # (40, 7) with the rise coupled (§8: 0.7723)
+RISE_8131 = 0.9128125669            # (81, 31) with the rise and the top's stays coupled (§8: 0.7473)
+RISE_ENV = {"PAIR": "1", "RISE": "1"}
 
 
 def rule(t):
@@ -525,6 +543,67 @@ def section_8(quick, full):
               % (f2, Q["40"]["7"]))
 
 
+def section_9(quick, full):
+    rule("§9  Twenty-fourth pass: the rise from row 48, and the top's stays, coupled with that row")
+    cfgs = ((14, 0x2bcd, (7, 7)),) + (() if quick else ((15, 0x1abc, (3, 5, 7)), (15, 0x1abc, (3, 7, 5)),
+                                                         (15, 0x1abc, (5, 5, 5))))
+    def snd(cfg, extra):
+        n, B, rows = cfg
+        out = run("sound", rows, RW.delta(B, n), couple=True, below=True, extra=dict(RISE_ENV, **extra))
+        l1, l2 = out.splitlines()[:2]
+        f = l1.split(", ")
+        g = l2.split(": ")[1].split(", ")
+        return (int(f[0].split(": ")[1].split()[0]), int(f[1].split()[0]), int(f[2].split()[0]),
+                int(g[0]), int(g[1].split()[0]), float(g[2].split()[-1]))
+    with ThreadPoolExecutor(min(THREADS, len(cfgs))) as ex:
+        res = list(ex.map(lambda c: snd(c, {"OMP_NUM_THREADS": "1"}), cfgs))
+    for (n, B, rows), (nz, shape, below, nr, nl, sl) in zip(cfgs, res):
+        # a rise whose coupled value merely equals the old bound is not an error, so the
+        # check asks that the coupling lift nearly all of them, not every one
+        check(nz > 0 and shape == 0 and below == 0 and nr > 0 and nl >= 0.99 * nr and sl >= -1e-9,
+              "n = %d, rows %s: all %d non-zero entries respect the costs; the coupling lifts %d of "
+              "the %d rises from the row below the top above the old bound, least slack %.4f" %
+              (n, "/".join(map(str, rows)), nz, nl, nr, sl))
+    nz, shape, below, nr, nl, sl = snd((14, 0x2bcd, (7, 7)), {"BADRISE": "1"})
+    check(below > 0, "CONTROL: counting only one of the four ring states in the rise's coupling puts "
+          "%d entries at n = 14 below the bound, so a rise charged too much would show" % below)
+    W = json.load(open(RW.PINNED))["widths"]["17"]
+    items = [(17, (5, 5, 7), k, W[k][0]) for k in sorted(W)[:: max(1, len(W) // (12 if quick else 40))]]
+    if not quick:
+        for fn, n, rows, grp in (("nl_fscx_v3_n20.json", 20, (5, 5, 5, 5), None),
+                                 ("nl_fscx_v3_wider.json", 22, (5, 5, 5, 7), "22")):
+            Q = json.load(open(os.path.join(HERE, fn)))
+            Q = Q[grp] if grp else Q
+            items += [(n, rows, k, v["mu"]) for k, v in
+                      (list(Q["uniform"].items()) + list(Q["worst"].items()))[::4][:6]]
+    def one(it):
+        n, rows, k, mu = it
+        return mu - float(run("floor", rows, RW.delta(int(k, 16), n), couple=True,
+                              extra=dict(RISE_ENV, BELOWT="99", OMP_NUM_THREADS="1")).split()[1])
+    with ThreadPoolExecutor(THREADS) as ex:
+        gaps = list(ex.map(one, items))
+    check(min(gaps) >= -1e-9, "on %d keys with pinned exact mu (n = 17%s), the floor is at most mu "
+          "(least gap %.4f)" % (len(items), "" if quick else ", 20, 22", min(gaps)))
+    if not quick:
+        f = float(run("worst", ROWS256, couple=True, extra=dict(RISE_ENV, WTOP="40", W0="7")).split()[1])
+        check(abs(f - RISE_4007) < 1e-9 and f > BAR,
+              "(40, 7), §8's loop through row 48: %.4f with the rise coupled (§8: 0.7723)" % f)
+        dt, d0 = BIND4
+        f = float(run("worst", ROWS256, couple=True,
+                      extra=dict(RISE_ENV, WTOP=str(dt), W0=str(d0), BELOWT="1.6")).split()[1])
+        check(abs(f - FLOOR_ALL4) < 1e-9 and FLOOR_ALL4 > BAR,
+              "every key at n = 256: the least of the 4096 (top, row 0) pair floors is %.4f (pinned; "
+              "§8: %.4f), re-derived at (%d, %d) -- above the 0.8 bar" % (FLOOR_ALL4, FLOOR_ALL3, dt, d0))
+    if full:
+        f = float(run("worst", ROWS256, couple=True,
+                      extra=dict(RISE_ENV, WTOP="81", W0="31", BELOWT="1.6")).split()[1])
+        check(abs(f - RISE_8131) < 1e-9, "(81, 31), §8's binding pair: %.4f with the top's stays "
+              "coupled too (§8: %.4f)" % (f, FLOOR_ALL3))
+        out = run("pairsweep", ROWS256, extra=RISE_ENV)
+        g = float(out.split()[1])
+        check(abs(g - FLOOR_ALL4) < 1e-9, "the whole sweep re-run: %.10f" % g)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
@@ -550,6 +629,7 @@ def main():
     section_6(P, a.quick, 1 if a.quick else 4)
     section_7(P, a.quick)
     section_8(a.quick, a.full)
+    section_9(a.quick, a.full)
     print()
     if FAIL:
         print("*** FAILED: %d finding(s) did not reproduce ***" % len(FAIL))
