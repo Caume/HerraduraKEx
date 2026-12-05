@@ -30,6 +30,14 @@ mu >= 0.7473 at n = 256 for EVERY key (from 0.7331); what binds now is the top r
 stay cycle for four top deltas.  Gate `nl_fscx_v3_top_row.py` gains §8 (and builds with
 OpenMP when it can); SecurityProofs-10.md §11.93.
 
+**TODO #432: a flaky signature-layout check in `CliTest/test_stern_128.sh`** (folded into
+this version).  The check required the long-form `hpks-stern` signature's commitment and
+response fields to have exact DER widths, but each is a shortest-form INTEGER, so a field
+whose random bytes start with 0x00 encodes one byte short -- about 1 run in 128 failed
+(seen on PR #400's push run).  It now asserts on the decoded value: it fits in the
+expected E bytes and needs more than E - 16 of them (false failure 2^-128), with the
+predicate's three controls asserted first.
+
 ## [20.0.8] - 2026-12-03
 
 **TODO #257, twenty-first pass: a sharper per-key floor on v3's linear slope.**

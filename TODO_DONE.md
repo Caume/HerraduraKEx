@@ -28318,3 +28318,34 @@ The DFT's p-value lattice makes SP 800-22's uniformity rule fire on an ideal sou
 proportion only.  No rating moves.
 
 Status: **DONE v20.0.5** — CIAT's five tests on thirteen output streams; non-linear streams pass, classical HSKE/HPKE fail as known.
+
+### #432: test_stern_128.sh's signature-layout check fails when a response starts with 0x00
+
+`CliTest/test_stern_128.sh` (line ~183) reads the long-form `hpks-stern` signature's DER
+with `codec.der_scan` and requires the commitment field to be exactly `R x 96` bytes and
+the response field exactly `R x 2 x 288` bytes.  Both are DER INTEGERs, and DER keeps an
+INTEGER in its shortest form: when the random field happens to start with a 0x00 byte, the
+encoded width is one byte short (lead 2 if the next byte has its top bit set, a sign byte
+being needed).  That is about 1 signature in 256 per field, so the check fails on roughly
+1 run in 128 with nothing wrong in the CLI.
+
+Seen on PR #400's push run (CI run 47461635486, `cross-lang-compat`):
+`FAIL c's signature layout: [(2, 0), (1, 0), (768, 2), (2, 2), (4607, 2)]`; the
+pull_request run on the same commit passed.
+
+Fix: assert on the field's VALUE, not its encoded length -- the decoded integer fits in
+the expected byte count (and, to keep telling the long form from the short one, that the
+expected count is the one the verifier pads to), so the verdict is exact rather than
+probabilistic (CLAUDE.md, "a probabilistic subject gets a threshold that follows its
+statistic").  Check the other `der_scan` width assertions in `CliTest/` for the same
+shape.
+
+Fixed in v20.0.9: the check now asserts on the decoded value -- it fits in the
+expected E bytes and needs more than E - 16 of them (a correct field misses with
+probability 2^-128) -- with the predicate's three controls (a leading 0x00 accepted, an
+E+1-byte value and a value 16 bytes short refused) asserted first.  `der_scan` is used
+nowhere else in `CliTest/`.
+
+Status: **DONE v20.0.9**
+
+---
