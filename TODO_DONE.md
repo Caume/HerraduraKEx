@@ -28384,3 +28384,38 @@ Status: **DONE v20.0.11** — the sweep bound is sound and positive at n = 256 b
 the 0.865 bar; a bound driven by the highest mask bit cannot amortise over the width.
 
 ---
+
+### #433: v2's linear axis, the local certificate solved at n = 256 (split from #257)
+
+Split from TODO #257 (v20.0.11).  HSKE-NL-A2 and `twk` rest on v2's key-averaged linear
+per-round cost at n = 256 staying at or above 0.865.  #257's seventh pass
+(SecurityProofs-10.md §11.44, `local_certificate_n256.py`) solved the window-potential
+certificate at n = 256 on the DIFFERENTIAL axis only (four keys, 0.54-0.90 against 1.71);
+the linear axis has never had a nonzero rigorous floor at the deployed width.
+
+**Task.**  Port the certificate to the linear axis: the carry automaton of a mask pair
+through addition with a constant (2x2 transfer matrices per bit), the sound bit-position DP
+with the carry slot, constraint generation / supergradient ascent for the shared window
+table, and per-key solves at n = 64..256.  Hold it to exact mu where exact mu exists
+(n <= 23) with a never-above check, and a negative control that drops the carry slot.
+
+**Expected.**  The sixth and seventh passes measured the certified share falling roughly as
+1/n, so the floor will most likely land below 0.865 and no rating moves.  The value is the
+first linear lower bound for v2 at n = 256.
+
+**Resolution (v20.0.11).**  SecurityProofs-10.md §11.96, `SecurityProofsCode/v2_lin_cert.py`
+(with `v2_lin_cert.c` and the pinned `v2_lin_cert.json`).  The seventh pass's DP (non-negative
+carry slots, componentwise max) does not carry over: a correlation is a signed sum, absolute
+values drop every cancellation, and at this pass's tables it certifies nothing (all values
+negative).  Each DP state instead carries the convex hull of the signed carry vectors that reach
+it; the objective is a largest |linear functional|, so the DP is EXACT (equal to the brute-force
+minimum at n = 7-8; a control keeping one vertex per hull overshoots it).  Trust-region
+constraint generation (HiGHS) over the DP's traced edges chooses the 4-bit-window table.
+Certified: 0.14-0.54 of exact mu at n = 20 (eight keys, mean 0.41, never above mu); at n = 256
+0.275 / 0.288 / 0.065 / 0.450 on four keys (mean 0.27) against 0.865 -- about the share of the
+bar the differential certificate reached against 1.71.  No rating moves.
+
+Status: **DONE v20.0.11** — the linear window certificate, made exact with signed hulls,
+gives v2 floors of 0.07-0.45 at n = 256, far below the 0.865 bar.
+
+---

@@ -111,6 +111,7 @@
   "v2_gap_n23.py": 21,
   "v2_implicit_solver.py": 60,
   "v2_key_quantiles.py": 2,
+  "v2_lin_cert.py": 10,
   "v2_long_window.py": 1,
   "v2_measurement_audit.py": 16,
   "v2_series_n22.py": 9,

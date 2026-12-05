@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.95** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key · A Coupled v3 Floor for Every Key · Pair Rows for the v3 Floor · The Row Below the Top · The v2 Sweep Bound
+> - **Part 10 — §11.43–§11.96** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key · A Coupled v3 Floor for Every Key · Pair Rows for the v3 Floor · The Row Below the Top · The v2 Sweep Bound · The v2 Linear Certificate
 
 ---
 
@@ -2846,3 +2846,43 @@ The lemma constrains only the HIGHEST mask bit, and a cycle can keep that bit in
 ### 11.95.6 What it changes
 
 No rating moves: HSKE-NL-A2 and `twk` stay conjectured. TODO #434 closes with this finding. TODO #433, the window certificate on the linear axis, is the other route split from #257 and stays open.
+
+## 11.96 v2's linear axis: the window certificate, made exact with signed hulls — TODO #433, split from #257 (v20.0.11)
+
+§11.44 solved #257's window certificate at n = 256 on the differential axis only: four keys got 0.54–0.90 against 1.71. This section builds the linear one. Script: `SecurityProofsCode/v2_lin_cert.py`, with `v2_lin_cert.c` and the pinned tables in `v2_lin_cert.json`.
+
+### 11.96.1 The certificate
+
+The linear mask graph has a node γ (the mask before the addition) and edges γ → γ′ of weight −log₂|C_δ(γ, Mγ′)|. For any potential φ, μ ≥ min over edges of w + φ(γ) − φ(γ′), because φ cancels around a cycle. As in §11.44, φ(x) is a sum over positions s of a shared table F[the k bits of x at s][the k bits of δ at s], with k = 4 here.
+
+The minimum is a pass over bit positions. The state is the last k − 1 bits of γ and γ′ plus two non-zero flags, and the first k − 1 bits of both masks and γ′ at position n − 1 are enumerated, because the windows and M wrap around.
+
+### 11.96.2 Why the seventh pass's DP does not carry over, and what replaces it
+
+§11.44's DP kept the carry vector as two non-negative slots and merged states by componentwise maximum. For probabilities that is nearly exact. A correlation, however, is a signed sum, and taking absolute values drops every cancellation: a single top-bit mask, for example, has true |C| = |1 − 2·frac| but relaxed value 1. At this pass's own tables, that relaxation certifies nothing: every value is negative.
+
+Here each state carries instead the convex hull of the signed carry vectors that reach it, together with their negations. Every step is linear in the vector, and the objective is the largest |linear functional|, which is reached at a hull vertex. Merging by hull therefore loses nothing, and the DP's value IS the minimum. This is the same tool as §11.95.2, used inside a DP.
+
+The table F is chosen by trust-region constraint generation in HiGHS. The candidate edges are traced from the DP through back-pointers kept on the hull vertices. Whatever table the search stops at, the DP's value at that table is a sound floor.
+
+### 11.96.3 Checks
+
+- **Exact.** On random tables at n = 7 and 8 (k = 3 and 4), the DP equals the brute-force minimum over every edge, to 5·10⁻¹¹.
+- **Control.** Keeping one vertex per hull, an inner approximation, overshoots that minimum on 4 of 6 tables.
+- **Never above μ.** The eight pinned n = 20 certificates are each at most exact μ (least gap 0.54).
+- **The solver reproduces.** One n = 20 key, re-solved from F = 0, gives its pinned value. This check needs highspy; without it the gate prints a NOTE and skips it.
+
+### 11.96.4 The floors
+
+| | certified | against |
+|---|---|---|
+| n = 20, eight keys with exact μ | 0.09 – 0.75 | 0.14 – 0.54 of μ, mean 0.41 |
+| n = 256, four keys (seed 4340) | 0.275, 0.288, 0.065, 0.450 (mean 0.27) | the 0.865 bar |
+
+Each n = 256 search stopped when the LP inside its final trust region (radius 0.001) agreed with the certificate to 10⁻⁴. The certified value is concave in the table, so this is close to the certificate's best for 4-bit windows, but the stopping rule does not bound the gap. A 5-bit window costs about 25 times as much per DP call (35 s at n = 256) and was not run.
+
+### 11.96.5 What it changes
+
+v2's linear axis now has the window certificate at the deployed width, and it does not reach the bar. Its share of the bar (0.08–0.52) is about what the differential certificate reached against 1.71 (0.32–0.53), as the falling share of §11.43–§11.44 predicted. Together with §11.95, both routes split from #257 give sound, positive v2 linear floors at n = 256, and both are far below 0.865.
+
+No rating moves: HSKE-NL-A2 and `twk` stay conjectured. TODO #433 closes with this finding.
