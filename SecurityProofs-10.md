@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.91** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key
+> - **Part 10 — §11.43–§11.93** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key · A Coupled v3 Floor for Every Key · Pair Rows for the v3 Floor
 
 ---
 
@@ -2619,3 +2619,118 @@ The 23 sampled keys still below 0.8 sit at 0.774–0.8. That is the bound's shor
 
 - The precision is §11.90.4's: exact tables, double-precision logarithms and shortest walks, to about 10⁻⁹.
 - Regenerating the pinned sample takes about 9 hours at 8 threads on an aarch64 SBC, because coupling with the row below is memory-bound. The gate re-derives only one key in quick mode and four by default.
+
+## 11.92 An every-key floor, coupled — TODO #257, item (3), twenty-second pass (v20.0.9)
+
+§11.91 certified μ ≥ 0.8 for most sampled keys but left the every-key floor at §11.90's 0.5406, because its couplings depend on the deltas of two rows and were never run with the deltas adversarial. This pass runs the coupling of §11.90.3 (the top row with row 0, through the wrap bits) for every pair of deltas, and finds what stops the bound from going further. It reuses `v3_top_row.c` (`worst` mode, now with `WTOP` and `W0`, and a new `descent` mode) and adds §7 to the gate `nl_fscx_v3_top_row.py`.
+
+### 11.92.1 Why the floor was 0.5406
+
+In `worst` mode every row's delta is adversarial: each move's cost is the minimum over that row's deltas. Fixing only the top row's delta and leaving the rest adversarial gives floors from 0.5406 to 0.734 across its 128 values. The low ones are bound by the top row's own stays, which `worst` mode cannot couple with row 0 because it does not know row 0's delta. The fix is to fix both.
+
+### 11.92.2 Every pair of deltas
+
+Coupling the top row with row 0 depends only on their two deltas: d_top, 7 bits, and d_0, 5 bits. That is 128 × 32 = 4096 pairs. For each pair the gate's helper fixes those two deltas, couples the two rows as in §11.90.3, leaves the other 48 rows' deltas adversarial and computes the floor. Every key has some pair, so the least of the 4096 floors is a floor for every key:
+
+| | §11.90 (every key) | this pass |
+|---|---|---|
+| every-key floor on μ at n = 256 | 0.5406 | **0.7331**, at (d_top, d_0) = (40, 7) and (104, 7) |
+| the 4096 pair floors: least / median / largest | — | 0.7331 / 0.7407 / 0.7472 |
+
+The sweep takes about 2.4 hours at 8 threads on an aarch64 SBC. The floors are pinned in `nl_fscx_v3_top_row_pairs.json` (`--regenerate-pairs` rebuilds them), and the gate re-derives the least pair, plus three seeded pairs by default. It also checks that each of §11.90.3's 500 sampled keys has a per-key floor at least its own pair's floor. It should, since the adversary's choice of the other deltas is a relaxation of the key.
+
+### 11.92.3 What binds now
+
+All 4096 pair floors are below 0.8, so this pass does not reach the conjecture for every key. The reason is a cycle that the bound allows in the rows nobody couples:
+
+- land on a 5-bit row at mask i, paying that row's descent cost;
+- walk in the row to its lowest bit;
+- descend one row and repeat.
+
+Its least mean over a 5-bit row's 32 deltas is **0.7309, at delta 2**. A long run of such rows drives the floor down toward it. On a 7-bit row the same chain costs 0.9019 (delta 14), so the 5-bit rows set the limit. Two attempts to lift it both failed:
+
+- **Coupling each 5-bit row with the row below it**, that row's delta adversarial (`descent` with `BELOW=1`): the chain stays at 0.7309.
+- **The rise refinement of §11.91.1, run with the deltas adversarial:** it does not move the floor at 50 rows, although it helps on short layouts.
+
+The chain is a weakness of the bound, not of the round. On a key with delta 2 in every row, `v3_ring_cert.c` (new environment `DELTA`) certifies exact μ ≥ 1.4 at n = 10 (rows 5/5) and n = 20 (rows 5/5/5/5). §11.91's refined floor for the same keys is only 0.869 and 0.777.
+
+### 11.92.4 What it changes
+
+**Established:** at n = 256, every linear cycle of v3's round costs at least 0.7331 bits per round, for every key. Like §11.90.4's 0.5406, which it replaces, this is a proof over every key, not a sample. It is about 3.8 times §11.34.2's 0.1926.
+
+**Not established:** μ ≥ 0.8 for every key. Within this family of bounds the descent chain caps any every-key floor near 0.7309 + ε. Getting past it needs a bound that charges a descent for the rows that follow, which the chain shows the round does charge.
+
+**Unchanged:** every v3 rating and the conjecture behind it.
+
+**Caveats.**
+
+- The precision is §11.90.4's, to about 10⁻⁹.
+- The floor is for n = 256's row layout, as in §11.90.4.
+- The pinned pair table is checked against a re-derivation of only one to four pairs per run. Rebuilding all of it takes the 2.4 hours above.
+
+## 11.93 Pair rows: the row below keeps its mask — TODO #257, item (3), twenty-third pass (v20.0.9)
+
+§11.92 traced the every-key floor's limit to a descent chain through the 5-bit rows, at 0.7309. This pass finds why that chain is so cheap, removes the cause, and recomputes the every-key floor. It extends `v3_top_row.c` (environment `PAIR=1`, new mode `pairsweep`) and adds §8 to the gate `nl_fscx_v3_top_row.py`.
+
+### 11.93.1 Why the chain was cheap
+
+The bound charges each move to the topmost active row and lets every row below it act as a matrix of norm at most 1. That lets the row just below choose, at every step, whichever mask makes the active row's carry state worst, with no cost and no memory of the mask it chose the step before. Restricting the row below to mask (0, 0) in §11.92's chain lifts the chain from 0.7309 to 1.0. So the slack is the row below picking a fresh mask at every step.
+
+### 11.93.2 Pair rows
+
+A pair row tracks the row below's mask. In each 5-bit row r with a 5-bit row under it (rows 1 to 46 at n = 256), the nodes become pairs (a, b): a is the row's own mask and b is row r−1's mask, 31 × 32 = 992 nodes per row.
+
+- **A stay** (a, b) → (a′, b′) costs −log₂ max_s |T_{r−1}[b][b′] · y_r[a][a′]|_s, where y_r[a][a′] is the stay vector of §11.90 (row r's matrix applied to a vector of 1s). Rows below r−1 still have norm at most 1.
+- **A descent** onto row r, from row r+1 at its lowest bit, costs −log₂ max over u″ of max_s |T_{r−1}[u″][c] · y′_r[b][i]|_s. Here y′ is the signed vector of §11.90's descent, and row r−1's starting mask u″ is not tracked, so the worst one is taken.
+- **Rises and wraps** keep their old costs, which do not depend on b.
+
+Every pair cost is at least the old one, because |T|∞ ≤ 1. For every key, each edge takes its rows' worst deltas, independently of the deltas on any other edge. That is a relaxation, so the result holds for every key.
+
+### 11.93.3 Checks
+
+- **Sound.** Every non-zero LAT entry respects the pair costs with the actual masks, which are never below the graph's:
+  - at n = 15 with rows 5/5/5, for two keys;
+  - at n = 15 with rows of 3;
+  - in the prototype also at n = 10, 12 and 15 for five further deltas, about 7 × 10⁸ entries in all.
+- **Control.** Taking the row below as inactive, whatever its masks, puts 147 590 entries at n = 15 (312 601 with rows of 3) below the bound.
+- **Never above μ.** On 36 keys with pinned exact μ (24 at n = 17, 6 each at n = 20 and n = 22), the pair floor is at most μ (least gap 0.415). It raises 32 of the 36 floors.
+
+### 11.93.4 The chain and the floors
+
+| | §11.92 | pair rows |
+|---|---|---|
+| descent chain, delta 2 in every row | 0.7309 | **1.4700** |
+| descent chain, every edge's deltas adversarial | 0.7309 | **0.9111** |
+| floor at n = 20, delta 2 in every row (exact μ ≥ 1.4) | 0.7770 | 0.8159 |
+| floor at n = 256, (d_top, d_0) = (40, 7) | 0.7331 | 0.7723 |
+| **every-key floor at n = 256** | 0.7331 | **0.7473** |
+
+The chain no longer binds for any key: even with the adversary choosing every edge's deltas, it costs 0.911.
+
+The every-key floor needs all 4096 (d_top, d_0) pairs. With rises costed as before, everything below the top row reduces, for each λ, to two numbers that depend only on d_0. The best loop from the top is min(seg + α, wrap + β), where seg and wrap are the top row's two exits and α, β depend only on d_0. `pairsweep` therefore computes the 4096 coupled top-row tables once, then bisects on λ with all pairs at each step. That takes 44 minutes at 8 threads on an aarch64 SBC, against an estimated 110 hours one pair at a time. At n = 20 its result matches a direct run of its binding pair to 10⁻¹⁰. The gate re-derives the n = 256 floor at its binding pair, (81, 31), and re-runs the whole sweep under `--full`.
+
+### 11.93.5 What binds now
+
+The 64 pairs that bind are the top deltas 16, 17, 80 and 81, each with every d_0. For those four, the top row's own stay cycle, coupled with row 0, costs 0.7473. Every other top delta's coupled stay cycle costs at least 0.8924. Coupling the top row with the row below it (§11.91.2) lifts this cycle: for top delta 81, on 8 of row 48's 128 deltas, it reaches 0.9536. That is an upper limit, not a result. At this width the coupling costs about 6 CPU-minutes per row-48 delta, so running it over all 128 for the four deltas would take about 7 hours at 8 threads.
+
+Even then, the next limit is already visible. For the pair (40, 7), the cheapest loop descends from the top into row 48, a 7-bit row, walks there and rises back, at 0.7723. Pairing two 7-bit rows means 16 256 nodes per row, which the current method cannot handle.
+
+### 11.93.6 What it changes
+
+**Established:**
+
+- At n = 256, every linear cycle of v3's round costs at least 0.7473 bits per round, for every key. This replaces §11.92's 0.7331. It is about 3.9 times §11.34.2's 0.1926.
+- The 5-bit descent chain is not a limit of the round: tracking one more row puts it at 0.911 for every key.
+
+**Not established:**
+
+- μ ≥ 0.8 for every key.
+- Per-key floors with pair rows on §11.90's 500-key sample. At n = 256, with every row's delta distinct, each key would take about 7 minutes.
+
+**Unchanged:** every v3 rating and the conjecture behind it.
+
+**Caveats.**
+
+- The precision is §11.90.4's, to about 10⁻⁹.
+- Pairing applies only to rows whose width plus the width of the row below is at most 10 bits; the 7-bit rows keep §11.92's costs.
+- The every-key floor is for n = 256's row layout.

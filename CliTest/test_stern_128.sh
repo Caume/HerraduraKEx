@@ -169,14 +169,26 @@ for s in "${LANGS[@]}"; do
         --rounds $R --out "$TMP/s_$s.pem" 2>/dev/null || fail "hpks-stern sign ($s)"
 done
 # The layout, read off the DER: item 2 is rounds x 3 x 32 bytes, item 4 rounds x 2 x N/8.
+# TODO #432: each is a DER INTEGER, kept in its shortest form, so a field whose random
+# bytes start with 0x00 encodes one byte short (1 signature in 256 per field).  Check
+# the VALUE instead: it fits in the expected E bytes and needs more than E - 16 of them.
+# A correct field misses the second half with probability 2^-128; the short form's
+# fields (N/8 = 32-byte responses) are far below it.  The predicate's own controls run
+# first, so a check that accepts everything, or refuses a leading 0x00, shows.
 layout=$(python3 - "$ROOT" "$TMP/s_c.pem" "$R" <<'PYEOF'
 import os, sys
 sys.path.insert(0, os.path.join(sys.argv[1], "HerraduraCli"))
 import herradura as H
+fits = lambda v, e: 8 * (e - 16) < v.bit_length() <= 8 * e
+e = 64
+assert fits(int.from_bytes(b"\x00\x80" + b"\xff" * (e - 2), "big"), e), "leading 0x00 refused"
+assert not fits(1 << (8 * e), e), "an E+1-byte value accepted"
+assert not fits((1 << (8 * (e - 16))) - 1, e), "a value 16 bytes short accepted"
 label, der = H._read_pem(sys.argv[2])
-enc = H._codec_mod.der_scan(der, label)
+vals = H._codec_mod.der_parse_seq(der, label)
 r = int(sys.argv[3])
-print("ok" if [w for w, _ in enc][2] == r * 96 and [w for w, _ in enc][4] == r * 2 * 288 else enc)
+ok = fits(vals[2], r * 96) and fits(vals[4], r * 2 * 288)
+print("ok" if ok else H._codec_mod.der_scan(der, label))
 PYEOF
 )
 [ "$layout" = ok ] && pass "c's signature: 32-byte commitments, N/8-byte responses" \
