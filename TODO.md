@@ -761,6 +761,12 @@ fires on a v3 row still marked conjectured).  Still not proven for v3: a PRF/SPR
 (`twk --v3`'s STPRP question stands) and hulls rather than trails.  A flaw found in this
 pass's bound would put "(conjectured)" back.
 
+**Split in v20.0.11: v2's linear axis.**  Two routes for the v2 half were split out:
+TODO #433 (the window certificate of the seventh pass, on the linear axis, solved at n = 256)
+and TODO #434 (a cycle-level bound from the sweep of the highest mask bit).  #434 closed in
+v20.0.11 (SecurityProofs-10.md §11.95): sound and positive at n = 256, 0.04-0.31, far below
+0.865, because a cycle can keep its highest bit at the top and never sweep.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above (v3's
@@ -777,6 +783,28 @@ ZKP-RNL and, since v12.0.0, the HPKS-NL challenge and the Stern hash) inherit th
 This item can therefore DEMOTE those four rows but cannot promote anything: their
 ratings are already production-track (conjectured), and no measurement short of a bound
 at n = 256 would remove the conjecture.
+
+Status: **OPEN**
+
+---
+
+### #433: v2's linear axis, the local certificate solved at n = 256 (split from #257)
+
+Split from TODO #257 (v20.0.11).  HSKE-NL-A2 and `twk` rest on v2's key-averaged linear
+per-round cost at n = 256 staying at or above 0.865.  #257's seventh pass
+(SecurityProofs-10.md §11.44, `local_certificate_n256.py`) solved the window-potential
+certificate at n = 256 on the DIFFERENTIAL axis only (four keys, 0.54-0.90 against 1.71);
+the linear axis has never had a nonzero rigorous floor at the deployed width.
+
+**Task.**  Port the certificate to the linear axis: the carry automaton of a mask pair
+through addition with a constant (2x2 transfer matrices per bit), the sound bit-position DP
+with the carry slot, constraint generation / supergradient ascent for the shared window
+table, and per-key solves at n = 64..256.  Hold it to exact mu where exact mu exists
+(n <= 23) with a never-above check, and a negative control that drops the carry slot.
+
+**Expected.**  The sixth and seventh passes measured the certified share falling roughly as
+1/n, so the floor will most likely land below 0.865 and no rating moves.  The value is the
+first linear lower bound for v2 at n = 256.
 
 Status: **OPEN**
 

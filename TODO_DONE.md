@@ -28349,3 +28349,38 @@ nowhere else in `CliTest/`.
 Status: **DONE v20.0.9**
 
 ---
+
+### #434: v2's linear slope, an argument about cycles (split from #257)
+
+Split from TODO #257 (v20.0.11).  #257's ninth and tenth passes closed the edge-local
+routes: a single v2 round can cost ~0, so no per-round floor exists and any bound must
+amortise over a cycle.  The linear axis has a structural handle no pass has used as a
+bound: a non-zero correlation of addition with a constant needs equal highest mask bits,
+and M moves the highest bit by one per round, so every cycle sweeps the top bit across
+positions and must wrap.
+
+**Task.**  Turn that into a cycle-level lower bound on v2's linear mu: state the sweep
+lemma exactly, bound what a sweep must pay in terms of delta's structure, and check the
+bound against exact mu at small n (never above, with a control that fires).  If it gives
+a floor whose key average at n = 256 clears 0.865, that would bear on the HSKE-NL-A2 and
+`twk` ratings; if not, record what it does reach and why.
+
+**Resolution (v20.0.11).**  SecurityProofs-10.md §11.95, `SecurityProofsCode/v2_sweep_bound.py`
+(with `v2_sweep_bound.c`).  The sweep lemma is exact: C_delta(g, b) != 0 needs msb(g) ==
+msb(b), and outside the top two bit positions the highest mask bit can only descend, so
+every edge is a descent, a wrap from the top, or a return to the top.  A window graph on
+(h, the w-1 bits below h), with everything below the window free and its best case taken
+exactly from a 2-D convex hull of carry vectors, is a sound lower bound: every non-zero
+edge at n = 10 (and n = 12, w = 7) respects it, a control without the hull fires, and it is
+never above exact mu on pinned n = 20 keys.  **It does not reach the bar.**  At n = 256 the
+floor is 0.04-0.30 at w = 5 (0.23-0.31 at w = 7) against 0.865, and about 0.11-0.15 of
+exact mu at n = 20.  The reason: the lemma constrains only the highest bit, and a cycle can
+keep it at the top forever, where the bound is one round with the lower bits free; cycles
+that do sweep wrap after a few rounds, so the sweep never charges for the width (with the
+top-only steps removed the floor is still 0.18-0.52 at n = 256, no higher than at n = 20).
+No rating moves.  TODO #433 (the window certificate on the linear axis) stays open.
+
+Status: **DONE v20.0.11** — the sweep bound is sound and positive at n = 256 but far below
+the 0.865 bar; a bound driven by the highest mask bit cannot amortise over the width.
+
+---

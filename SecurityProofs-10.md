@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.94** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key · A Coupled v3 Floor for Every Key · Pair Rows for the v3 Floor · The Row Below the Top
+> - **Part 10 — §11.43–§11.95** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key · A Coupled v3 Floor for Every Key · Pair Rows for the v3 Floor · The Row Below the Top · The v2 Sweep Bound
 
 ---
 
@@ -2799,3 +2799,50 @@ The top row's stay cycle that bound §11.93 at 0.7473 is lifted by §11.91.2's c
 - For every key, the adversary picks each row's delta per edge, independently of the deltas on any other edge. That is a relaxation, so the floor holds for every key but is not tight.
 - The floor is for n = 256's row layout (47 rows of 5 bits, then 3 of 7).
 - It bounds the linear slope μ, the mean cost of a cycle of the mask graph; it says nothing about v3's differential axis.
+
+## 11.95 v2's linear slope from the sweep of the highest mask bit — TODO #434, split from #257 (v20.0.11)
+
+HSKE-NL-A2 and `twk` rest on v2's key-averaged linear per-round cost at n = 256 staying at or above 0.865 (TODO #345). §11.46 and §11.47 showed that one v2 round can cost about 0, so no per-round floor exists and any bound has to amortise over a cycle. They also closed the edge-local potential routes. This section tries a cycle-level route that uses a structural fact no earlier pass turned into a bound. Script: `SecurityProofsCode/v2_sweep_bound.py`, with `v2_sweep_bound.c`.
+
+### 11.95.1 The sweep lemma
+
+Write the round as x ↦ Mx + δ, with M = I ⊕ ROL ⊕ ROR. M is symmetric, and B's XOR and #245's round constants only flip signs. A linear trail is a sequence of masks γ before the addition. The edge γ → γ′ costs −log₂|C_δ(γ, Mγ′)|, where C_δ is the correlation of x ↦ x + δ, a product of 2×2 carry transfer matrices.
+
+- **Equal highest bits.** C_δ(γ, β) ≠ 0 needs msb(γ) = msb(β). At the higher of the two, the carry vector's two entries come out equal and opposite, and every bit above preserves their sum, so the correlation is 0.
+- **The highest bit descends.** If msb(γ′) ≤ n − 3, then msb(Mγ′) is msb(γ′) + 1 when γ′₀ = 0, and n − 1 when γ′₀ = 1.
+
+So every edge is one of three kinds:
+- a **descent** from highest bit h to h − 1;
+- a **wrap** from h = n − 1 down to any lower highest bit, with γ′₀ = 1;
+- a **return** into the top two positions, n − 2 or n − 1.
+
+Outside the top two positions the highest bit can only fall, so every cycle passes through them.
+
+### 11.95.2 The bound
+
+A node is (h, the w − 1 mask bits below h). Everything below the window is left free, and the bound on an edge is the best correlation over every completion of those bits. That maximum is computed exactly. The correlation is a linear function of the carry vector after the free prefix, so its largest absolute value is reached at a vertex of the 2-D convex hull of the vectors that prefix can produce, and that hull is built bit by bit from the transfer matrices. Bits of Mγ′ that the target's window does not fix are minimised over. The least cycle mean of this graph is a lower bound on μ. It is computed by bisection: at each λ, the shortest paths between the top two layers, then Floyd–Warshall on those layers.
+
+### 11.95.3 Checks
+
+- **The chain is exact.** The transfer matrices give every correlation at n = 6 (all 262 144 (δ, γ, β) triples), against brute force.
+- **Sound.** At n = 10 (three keys, w = 3 and 5; default: also n = 12 at w = 7), every non-zero edge of the real mask graph is an edge of the window graph and costs at least its bound.
+- **Control.** Dropping the hull, so that the free prefix is the single vector (1, 0), puts 1 538 edges below their bound and 2 816 outside the graph at n = 10.
+- **Never above μ.** On pinned n = 20 keys with exact μ (12; default 40), the floor is at most μ (least gap 0.62).
+
+### 11.95.4 What it reaches
+
+| | w = 5 | w = 7 |
+|---|---|---|
+| n = 20, 12 pinned keys, mean floor / mean μ | 0.148 / 1.190 | 0.191 / 1.190 |
+| n = 256, eight keys, floor | 0.04 – 0.30 (mean 0.19) | 0.23 – 0.31 on four |
+| n = 256, top-only steps removed | 0.18 – 0.52 | |
+
+This is v2's first nonzero linear floor at n = 256, and it is far below 0.865. Widening the window from 5 to 7 bits raises it by a few hundredths; w = 9 costs about 16 times w = 7 and was not run to completion.
+
+### 11.95.5 Why it stops there
+
+The lemma constrains only the HIGHEST mask bit, and a cycle can keep that bit in the top two positions forever. For such a cycle the lemma says nothing about the lower bits, which carry the whole carry chain, so the bound collapses to one round with them free. On 34 of 40 pinned n = 20 keys the least cycle uses such top-only steps, and on 17 it consists of nothing else. Removing those steps does not rescue it either: cycles that do sweep can wrap after a few rounds, so the sweep never charges them for the width. The floor with them removed is no higher at n = 256 than at n = 20. A bound driven by the highest bit cannot amortise over the width; what it would need is a handle on the lower bits of consecutive masks, and that is the edge-local territory §11.43–§11.46 measured falling as 1/n.
+
+### 11.95.6 What it changes
+
+No rating moves: HSKE-NL-A2 and `twk` stay conjectured. TODO #434 closes with this finding. TODO #433, the window certificate on the linear axis, is the other route split from #257 and stays open.

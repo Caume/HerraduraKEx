@@ -2,6 +2,22 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.11] - 2026-12-05
+
+**TODO #257's v2 linear half split into TODO #433 and TODO #434; #434 closed with a negative
+finding.**  #433 (OPEN) is the seventh pass's window certificate on the linear axis, solved at
+n = 256.  #434 is a cycle-level bound from the sweep of the highest mask bit: a non-zero
+correlation of addition with a constant needs equal highest mask bits, and M moves that bit
+down one position per round outside the top two, so every cycle passes through the top.  A
+window graph on (highest bit, the w-1 bits below it), with the lower bits free and their best
+case taken exactly from a 2-D convex hull of carry vectors, is a sound lower bound on v2's
+linear mu (`SecurityProofsCode/v2_sweep_bound.py` with `v2_sweep_bound.c`, a new findings
+gate): every non-zero edge at n = 10 and 12 respects it, a control without the hull fires,
+and it never exceeds exact mu on pinned n = 20 keys.  At n = 256 it gives v2's first nonzero
+linear floor, 0.04-0.31 against the 0.865 bar.  It cannot amortise over the width: a cycle can
+keep its highest bit at the top, where the bound is one round with the lower bits free, and
+cycles that do sweep wrap after a few rounds.  No rating moves.  SecurityProofs-10.md §11.95.
+
 ## [20.0.10] - 2026-12-05
 
 **TODO #257, twenty-fourth pass: v3's every-key floor clears the 0.8 bar.**  The rise from
