@@ -17,6 +17,19 @@ is at least 0.7331, so mu >= 0.7331 at n = 256 for EVERY key (from 0.5406).  The
 delta 2 in every row.  Gate `nl_fscx_v3_top_row.py` gains §7 and `--regenerate-pairs`
 (pinned in the new `nl_fscx_v3_top_row_pairs.json`); SecurityProofs-10.md §11.92.
 
+**TODO #257, twenty-third pass: pair rows** (folded into this version).  The bound let the
+row below the active one pick a fresh mask at every step, which is what made the 5-bit
+chain cheap.  `v3_top_row.c` gains pair rows (`PAIR=1`): in each 5-bit row over a 5-bit row
+the graph tracks the row below's mask, a stay is charged to both rows with their actual
+masks, and a descent to the two rows it lands on.  The pair costs hold on every non-zero
+LAT entry at n = 15 (rows of 5 and of 3), a control (`BADPAIR`: the row below taken as
+inactive) is caught, and the floor stays under every pinned exact mu at n = 17-22.  The
+chain now costs 1.470 for delta 2 in every row and 0.911 with every edge's deltas
+adversarial.  A new `pairsweep` mode takes all 4096 (top, row 0) pairs at once:
+mu >= 0.7473 at n = 256 for EVERY key (from 0.7331); what binds now is the top row's own
+stay cycle for four top deltas.  Gate `nl_fscx_v3_top_row.py` gains §8 (and builds with
+OpenMP when it can); SecurityProofs-10.md §11.93.
+
 ## [20.0.8] - 2026-12-03
 
 **TODO #257, twenty-first pass: a sharper per-key floor on v3's linear slope.**

@@ -1,4 +1,4 @@
-/* v3_top_row.c -- TODO #257 item (3), twentieth and twenty-first passes (nl_fscx_v3_top_row.py).
+/* v3_top_row.c -- TODO #257 item (3), twentieth to twenty-third passes (nl_fscx_v3_top_row.py).
  *
  * A lower bound on v3's linear slope mu that holds at every width and every key, built
  * from the round's row structure instead of from a sample.  The round is
@@ -54,11 +54,16 @@
  * usage: v3_top_row chain|badchain DELTA_hex L1 L2 ...   (n <= 16; env STRIDE)
  *        v3_top_row sound|unsound  DELTA_hex L1 L2 ...   (n <= 22; env COUPLE JUMP BELOW)
  *        v3_top_row floor          DELTA_hex L1 L2 ...   (rows of 3, 5 and 7; env COUPLE JUMP BELOW)
- *        v3_top_row worst                    L1 L2 ...
+ *        v3_top_row worst                    L1 L2 ...   (env WTOP, W0 = a delta or "each")
+ *        v3_top_row descent                              (env BELOW; PAIR=1 with an argument:
+ *                                                         a delta, or -1 for the adversary)
+ *        v3_top_row pairsweep                L1 L2 ...   (every (top, row 0) pair, pair rows)
+ * PAIR=1 (floor, worst, sound) uses the twenty-third pass's pair rows (see below); JUMP is
+ * not used with it.  Build with -fopenmp for threads (it also builds without).
  * badchain flips one delta bit of the top row; unsound lets every row's bound assume a
  * carry-in of 0 (true only of row 0); BADJUMP=1 keeps only the mean's path through the
- * crossed rows; BADBELOW=1 takes the row below the top as inactive.  All four are the
- * gate's controls.
+ * crossed rows; BADBELOW=1 takes the row below the top as inactive; BADPAIR=1 takes the row
+ * below a pair row as inactive.  All five are the gate's controls.
  * Standalone: no herradura.h.
  */
 #include <math.h>
@@ -592,6 +597,39 @@ static void walsh_i(int32_t *a, uint32_t N)
             for (uint32_t j = i; j < i + h; j++) { int32_t p = a[j], q = a[j + h]; a[j] = p + q; a[j + h] = p - q; }
 }
 
+/* PAIR (twenty-third pass): a stay in a non-top row r >= 1 is charged to rows r and r-1 with
+ * their actual masks; a descent onto row r-1 to rows r-1 and r-2 ("sound" with PAIR=1).
+ * BADPAIR=1 (CONTROL) takes the row below as inactive (masks 0, 0) whatever its masks are,
+ * which must break. */
+static double *PT[64]; static int BADPAIR;
+static double pair_vec(int r, unsigned u, unsigned v, int sgn, double *y)
+{
+    int N = 1 << RL[r]; const double *t = PT[r] + (size_t)(u * N + v) * 64;
+    double m = 0;
+    for (int s = 0; s < 8; s++) { double a = 0; for (int c = 0; c < 8; c++) a += (sgn && (c & 1) ? -1 : 1) * t[s * 8 + c]; y[s] = a; if (fabs(a) > m) m = fabs(a); }
+    return m;
+}
+static double pair_cost(int r, unsigned u, unsigned v, int sgn, uint32_t U, uint32_t V)
+{   /* -log2 max_s |T_{r-1}[U_{r-1}][V_{r-1}] y_r|, y_r = (signed) row sums of T_r[u][v] */
+    double y[8], m = pair_vec(r, u, v, sgn, y);
+    if (r == 0) return lg(m);
+    int N = 1 << RL[r - 1];
+    const double *A = PT[r - 1] + (BADPAIR ? 0 : (size_t)(rowof(U, r - 1) * N + rowof(V, r - 1)) * 64);   /* CONTROL: row below inactive */
+    double z = 0;
+    for (int i = 0; i < 8; i++) { double x = 0; for (int j = 0; j < 8; j++) x += A[i * 8 + j] * y[j]; if (fabs(x) > z) z = fabs(x); }
+    return lg(z);
+}
+static double pair_bound(costs_t *K, uint32_t u, uint32_t v)
+{
+    double b = bound(K, u, v);
+    if (b < 0 || !PT[0]) return b;
+    int hu = toprow(u), hv = toprow(v), top = NR - 1;
+    if (hv == hu && hu < top && hu >= 1) b = fmax(b, pair_cost(hu, rowof(u, hu), rowof(v, hu), 0, u, v));
+    else if (hv == hu - 1 && hu < top + 1 && rowof(u, hu) == 1 && !(hu == top && rowof(u, hu) == (1u | (1u << (RL[hu] - 1)))))
+        b = fmax(b, pair_cost(hv, rowof(u, hv), rowof(v, hv), 1, u, v));
+    return b;
+}
+
 /* every nonzero LAT entry of the round at a small width against its bound */
 static int sound(const uint8_t *dl, int unsound)
 {
@@ -603,6 +641,8 @@ static int sound(const uint8_t *dl, int unsound)
         couple_top(&K[NR - 1], RL[NR - 1], drow(dl, NR - 1), RL[0], drow(dl, 0));
     if (getenv("BELOW") && atoi(getenv("BELOW"))) couple_below(&K[NR - 1], RL[NR - 1], drow(dl, NR - 1), RL[NR - 2], drow(dl, NR - 2));
     if (getenv("JUMP") && atoi(getenv("JUMP"))) build_jumps(dl, getenv("BADJUMP") && atoi(getenv("BADJUMP")));
+    BADPAIR = getenv("BADPAIR") && atoi(getenv("BADPAIR"));
+    if (getenv("PAIR") && atoi(getenv("PAIR"))) for (int r = 0; r < NR; r++) PT[r] = row_T(RL[r], drow(dl, r));
     uint32_t *T = malloc(N * 4); int32_t *a = malloc(N * 4);
     for (uint32_t x = 0; x < N; x++) {
         uint32_t y = x ^ rol(x, 1) ^ rol(x, n - 1), z = (y + D) & MASK, o = 0;
@@ -616,7 +656,7 @@ static int sound(const uint8_t *dl, int unsound)
         for (uint32_t u = 1; u < N; u++) {
             if (!a[u]) continue;
             nz++;
-            double w = -log2(fabs((double)a[u]) / N), b = bound(K, u, v);
+            double w = -log2(fabs((double)a[u]) / N), b = pair_bound(K, u, v);
             if (b < 0) { shape++; continue; }
             if (w < b - 1e-9) below++;
             if (w - b < slack) slack = w - b;
@@ -865,8 +905,347 @@ static int hexbits(const char *h, uint8_t *dl, int nb)
     return 0;
 }
 
+/* ---- TWENTY-THIRD PASS: pair rows (env PAIR=1; mode pairsweep) ----
+ * A row r (1 <= r < top) with RL[r] + RL[r-1] <= 10 becomes a PAIR row: its nodes are (a, b),
+ * a = its own mask (non-zero), b = row r-1's mask.  A stay costs -log2 max_s
+ * |T_{r-1}[b][b'] y0_r[a][a']| (y0 = row sums), a descent from row r+1 (mask 1, which tracks
+ * b = row r's u) onto (i, c) costs -log2 max_{u''} max_s |T_{r-1}[u''][c] y1_r[b][i]| (y1 = row
+ * sums signed by x_{e+1}); rises and wraps keep their old costs, which do not depend on b.
+ * The row below can no longer pick a fresh mask at every step, which is what let the old
+ * bound's descent chain (§7) through.  Costs are minimised over each row's delta set (one
+ * delta per key; all of them for the adversary).  "sound" holds every non-zero LAT entry to
+ * the pair costs with the ACTUAL masks (PAIR=1), which bound the graph's. */
+static int isP(int r) { return r >= 1 && r < NR - 1 && RL[r] + RL[r - 1] <= 10; }
+
+/* Y[d][(u*N+v)*16 + g*8 + s]: g = 0 row sums, g = 1 signed by f' */
+static double *Ytab(int L, int d)
+{
+    int N = 1 << L; double *T = row_T(L, d), *Y = malloc((size_t)N * N * 16 * sizeof *Y);
+    for (int uv = 0; uv < N * N; uv++) for (int s = 0; s < 8; s++) {
+        double a = 0, b = 0; const double *t = T + (size_t)uv * 64;
+        for (int c = 0; c < 8; c++) { a += t[s * 8 + c]; b += (c & 1 ? -1 : 1) * t[s * 8 + c]; }
+        Y[(size_t)uv * 16 + s] = a; Y[(size_t)uv * 16 + 8 + s] = b;
+    }
+    free(T); return Y;
+}
+
+typedef struct { int Na, Nb, V; double *S; double *E; double *Emin; } ptab_t;
+/* S[x*V + y], x = (a-1)*Nb + b;  E[b*V + y] (descent from above tracking b);  Emin[y] = min_b */
+static ptab_t ptab(int r, const int *dlo, const int *dhi)
+{
+    ptab_t P; int La = RL[r], Lb = RL[r - 1], Na = 1 << La, Nb = 1 << Lb;
+    P.Na = Na; P.Nb = Nb; P.V = (Na - 1) * Nb;
+    int V = P.V;
+    P.S = malloc((size_t)V * V * sizeof(double)); P.E = malloc((size_t)Na * V * sizeof(double));
+    P.Emin = malloc(V * sizeof(double));
+    float *Z0 = calloc((size_t)Na * Na * Nb * Nb, sizeof(float));   /* max over deltas of |.|: [aa][bb] */
+    float *Z1 = calloc((size_t)Na * Na * Nb, sizeof(float));        /* [b][i][c]: max over u'' */
+    for (int da = dlo[r]; da < dhi[r]; da++) {
+        double *Ya = Ytab(La, da);
+        for (int db = dlo[r - 1]; db < dhi[r - 1]; db++) {
+            double *Tb = row_T(Lb, db);
+            #pragma omp parallel for schedule(dynamic)
+            for (int aa = 0; aa < Na * Na; aa++)
+                for (int bb = 0; bb < Nb * Nb; bb++) {
+                    const double *A = Tb + (size_t)bb * 64;
+                    int c = bb % Nb;
+                    for (int g = 0; g < 2; g++) {
+                        const double *y = Ya + (size_t)aa * 16 + g * 8;
+                        double m = 0;
+                        for (int i = 0; i < 8; i++) { double z = 0; for (int j = 0; j < 8; j++) z += A[i * 8 + j] * y[j]; if (fabs(z) > m) m = fabs(z); }
+                        float *p = g ? Z1 + (size_t)aa * Nb + c : Z0 + (size_t)aa * Nb * Nb + bb;
+                        if (m > *p) *p = m;
+                    }
+                }
+            free(Tb);
+        }
+        free(Ya);
+    }
+    /* NOTE: max over deltas inside -log2 = min over deltas of the cost (adversary) */
+    for (int a = 1; a < Na; a++) for (int b = 0; b < Nb; b++) for (int a2 = 1; a2 < Na; a2++) for (int b2 = 0; b2 < Nb; b2++)
+        P.S[(size_t)((a - 1) * Nb + b) * V + (a2 - 1) * Nb + b2] = lg(Z0[(size_t)(a * Na + a2) * Nb * Nb + b * Nb + b2]);
+    for (int y = 0; y < V; y++) P.Emin[y] = INFINITY;
+    for (int b = 0; b < Na; b++) for (int i = 1; i < Na; i++) for (int c = 0; c < Nb; c++) {
+        int y = (i - 1) * Nb + c;
+        double e = lg(Z1[(size_t)(b * Na + i) * Nb + c]);
+        P.E[(size_t)b * V + y] = e;
+        if (e < P.Emin[y]) P.Emin[y] = e;
+    }
+    free(Z0); free(Z1);
+    return P;
+}
+
+/* row 0 (or any non-pair row r) entered from a pair row above tracking b: min over deltas of
+ * -log2 max_s |y1_r[b][i]|  ->  E0[b*N + i] */
+static double *etab_plain(int r, const int *dlo, const int *dhi)
+{
+    int L = RL[r], N = 1 << L; double *E = malloc((size_t)N * N * sizeof *E);
+    for (int k = 0; k < N * N; k++) E[k] = INFINITY;
+    for (int d = dlo[r]; d < dhi[r]; d++) {
+        double *Y = Ytab(L, d);
+        for (int b = 0; b < N; b++) for (int i = 1; i < N; i++) {
+            double m = 0; for (int s = 0; s < 8; s++) m = fmax(m, fabs(Y[(size_t)(b * N + i) * 16 + 8 + s]));
+            if (lg(m) < E[b * N + i]) E[b * N + i] = lg(m);
+        }
+        free(Y);
+    }
+    return E;
+}
+
+static double *apspV(const double *S, int V, double lam, int *neg)
+{
+    double *D = malloc((size_t)V * V * sizeof *D);
+    for (size_t k = 0; k < (size_t)V * V; k++) D[k] = S[k] - lam;
+    for (int i = 0; i < V; i++) if (D[(size_t)i * V + i] > 0) D[(size_t)i * V + i] = 0;
+    for (int k = 0; k < V; k++) {
+        const double *Dk = D + (size_t)k * V;
+        #pragma omp parallel for schedule(static)
+        for (int i = 0; i < V; i++) {
+            double dik = D[(size_t)i * V + k];
+            if (dik == INFINITY) continue;
+            double *Di = D + (size_t)i * V;
+            for (int j = 0; j < V; j++) { double t = dik + Dk[j]; if (t < Di[j]) Di[j] = t; }
+        }
+    }
+    *neg = 0;
+    for (int i = 0; i < V; i++) if (D[(size_t)i * V + i] < -1e-12) *neg = 1;
+    return D;
+}
+
+static ptab_t PTB[64]; static int PAL[64]; static double *E0[64];
+
+static void pinit(const int *dlo, const int *dhi)
+{
+    for (int r = 0; r < NR; r++) {
+        PAL[r] = 0; E0[r] = 0;
+        if (!isP(r)) { if (r + 1 < NR - 1 && isP(r + 1)) E0[r] = etab_plain(r, dlo, dhi); continue; }
+        if (r > 2 && isP(r - 1) && RL[r] == RL[r - 1] && RL[r - 1] == RL[r - 2] && dlo[r] == dlo[r - 1] && dhi[r] == dhi[r - 1]
+            && dlo[r - 1] == dlo[r - 2] && dhi[r - 1] == dhi[r - 2] && dhi[r] - dlo[r] > 1) { PTB[r] = PTB[r - 1]; PAL[r] = 1; continue; }
+        PTB[r] = ptab(r, dlo, dhi);
+    }
+}
+
+/* everything below the top row: the cheapest loop value given the top's descent value seg
+ * and wrap value wrap.  Min-plus linear: lower(seg, wrap) = min(seg + alpha, wrap + beta). */
+static double lower(double seg, double wrap, double lam, double wdany0, costs_t **Kr, int *nk,
+                    double ***Ds, double **DP, int *bestrowp)
+{
+    int top = NR - 1, bestrow = -1; double best = INFINITY;
+            double prev = seg, *pv = 0; int pvN = 0;     /* scalar, or vector over b (row above pair) */
+    for (int h = top - 1; h >= 0; h--) {
+        if (isP(h)) {
+            ptab_t *P = &PTB[h]; int V = P->V, Nb = P->Nb, Na = P->Na;
+            double *X = malloc(V * sizeof *X), *G = malloc(V * sizeof *G);
+            for (int y = 0; y < V; y++) {
+                int i = y / Nb + 1;
+                double ent = INFINITY;
+                if (pv) for (int b = 0; b < Na; b++) ent = fmin(ent, pv[b] + P->E[(size_t)b * V + y]);
+                else ent = prev + P->Emin[y];
+                double ld = INFINITY;
+                for (int k = 0; k < nk[h]; k++) ld = fmin(ld, fmax(wdany0, Kr[h][k].land[i]));
+                X[y] = fmin(ent, wrap + ld) - lam;
+            }
+            const double *D = DP[h];
+            for (int x = 0; x < V; x++) G[x] = INFINITY;
+            for (int y = 0; y < V; y++) {
+                if (X[y] == INFINITY) continue;
+                const double *Dy = D + (size_t)y * V;
+                for (int x = 0; x < V; x++) { double t = X[y] + Dy[x]; if (t < G[x]) G[x] = t; }
+            }
+            double last = INFINITY;
+            for (int x = 0; x < V; x++) last = fmin(last, G[x]);
+            if (last < best) bestrow = h;
+            best = fmin(best, last);
+            free(pv); pv = malloc(Nb * sizeof *pv); pvN = Nb;
+            for (int b = 0; b < Nb; b++) pv[b] = G[b];          /* node (1, b) */
+            free(X); free(G);
+        } else {
+            double A = INFINITY, last = INFINITY;
+            int N = 1 << RL[h], M = N - 1;
+            for (int k = 0; k < nk[h]; k++) {
+                const costs_t *K = &Kr[h][k]; const double *D = Ds[h][k];
+                for (int i = 0; i < M; i++) {
+                    double land = fmax(h == 0 ? K->wd[i + 1] : wdany0, K->land[i + 1]);
+                    double ent;
+                    if (pv) { ent = INFINITY; for (int b = 0; b < pvN; b++) ent = fmin(ent, pv[b] + E0[h][b * N + i + 1]); ent = fmax(ent, -INFINITY); }
+                    else ent = prev + K->dn[i + 1];
+                    double X = fmin(ent, wrap + land) - lam;
+                    if (X == INFINITY) continue;
+                    double rowmin = INFINITY;
+                    for (int j = 0; j < M; j++) rowmin = fmin(rowmin, D[i * M + j]);
+                    A = fmin(A, X + D[i * M]); last = fmin(last, X + rowmin);
+                }
+            }
+            if (last < best) bestrow = h;
+            best = fmin(best, last);
+            free(pv); pv = 0; prev = A;
+        }
+    }
+    free(pv);
+    *bestrowp = bestrow;
+    return best;
+}
+
+/* the floor with pair rows (PAIR=1; JUMP is not used with it) */
+static double pfloor(costs_t **Kr, int *nk)
+{
+    double lo = 0, hi = 3; int top = NR - 1;
+    for (int it = 0; it < 32; it++) {
+        double lam = (lo + hi) / 2, seg = INFINITY, wrap = INFINITY, wdany0 = INFINITY, best = INFINITY;
+        int bad = 0, badrow = -1, bestrow = -1;
+        double **Ds[64] = {0}; double *DP[64] = {0};
+        for (int r = 0; r < NR && !bad; r++) {
+            DP[r] = 0; Ds[r] = 0;
+            if (isP(r)) {
+                if (PAL[r]) { DP[r] = DP[r - 1]; continue; }
+                int neg; DP[r] = apspV(PTB[r].S, PTB[r].V, lam, &neg); bad |= neg; if (neg && badrow < 0) badrow = r; continue;
+            }
+            Ds[r] = malloc(nk[r] * sizeof(double *));
+            for (int k = 0; k < nk[r]; k++) { int neg; Ds[r][k] = apsp(&Kr[r][k], lam, r == top, &neg); bad |= neg; if (neg && badrow < 0) badrow = r; }
+        }
+        if (!bad) {
+            for (int k = 0; k < nk[top]; k++) { double a, b; top_segments(&Kr[top][k], Ds[top][k], lam, &a, &b); seg = fmin(seg, a); wrap = fmin(wrap, b); }
+            for (int k = 0; k < nk[0]; k++) wdany0 = fmin(wdany0, Kr[0][k].wdany);
+            best = lower(seg, wrap, lam, wdany0, Kr, nk, Ds, DP, &bestrow);
+        }
+        for (int r = 0; r < NR; r++) {
+            if (isP(r)) { if (!PAL[r] && DP[r]) free(DP[r]); continue; }
+            if (Ds[r]) { for (int k = 0; k < nk[r]; k++) free(Ds[r][k]); free(Ds[r]); }
+        }
+        if (getenv("DIAG") && atoi(getenv("DIAG"))) fprintf(stderr, "lam %.6f bad %d (row %d) best %.4f (row %d) seg %.4f wrap %.4f\n", lam, bad, badrow, best, bestrow, seg, wrap);
+        if (!bad && best >= 0) lo = lam; else hi = lam;
+    }
+    return lo;
+}
+
+/* pairsweep: every (top, row 0) delta pair at once, the top row coupled with row 0; the other rows adversarial.  Per lambda the
+ * part below the top depends on d0 only (alpha, beta); the top part on the pair (coupled). */
+static int pairsweep(int argc, char **argv)
+{
+    NR = argc - 2; n = 0;
+    for (int r = 0; r < NR; r++) { RL[r] = atoi(argv[2 + r]); RS[r] = n; n += RL[r]; }
+    int top = NR - 1, Lt = RL[top], L0 = RL[0], Nt = 1 << Lt, N0 = 1 << L0, MT = Nt - 1;
+    costs_t *cache[3][128] = {{0}};
+    costs_t *Kr[64]; int nk[64], dlo[64], dhi[64];
+    for (int r = 0; r < NR; r++) {
+        int L = RL[r], ci = L == 3 ? 0 : L == 5 ? 1 : 2;
+        Kr[r] = malloc((1 << L) * sizeof(costs_t)); nk[r] = 1 << L; dlo[r] = 0; dhi[r] = 1 << L;
+        for (int d = 0; d < (1 << L); d++) { if (!cache[ci][d]) { cache[ci][d] = malloc(sizeof(costs_t)); *cache[ci][d] = costs(L, d, 0); } Kr[r][d] = *cache[ci][d]; }
+    }
+    costs_t *Kall0 = Kr[0], *KallT = Kr[top];
+    /* pair tables: rows >= 2 shared; row 1 per d0; row 0's entry table per d0 */
+    ptab_t *P1 = malloc(N0 * sizeof *P1); double **E00 = malloc(N0 * sizeof *E00);
+    pinit(dlo, dhi);                                  /* full sets: rows >= 2 (and row 1 unused) */
+    for (int d = 0; d < N0; d++) {
+        dlo[0] = d; dhi[0] = d + 1;
+        P1[d] = isP(1) ? ptab(1, dlo, dhi) : (ptab_t){0};
+        E00[d] = isP(1) ? etab_plain(0, dlo, dhi) : 0;
+    }
+    dlo[0] = 0; dhi[0] = N0;
+    fprintf(stderr, "pair tables done\n");
+    /* coupled top tables, per pair */
+    double **AT = malloc((size_t)Nt * N0 * sizeof *AT);
+    #pragma omp parallel for schedule(dynamic)
+    for (int p = 0; p < Nt * N0; p++) {
+        costs_t k = KallT[p / N0];
+        k.at = malloc((size_t)Nt * Nt * sizeof(double)); memcpy(k.at, KallT[p / N0].at, (size_t)Nt * Nt * sizeof(double));
+        couple_top(&k, Lt, p / N0, L0, p % N0);
+        AT[p] = k.at;
+    }
+    fprintf(stderr, "coupled tops done\n");
+    double lo = 0, hi = 3; int bp = -1;
+    for (int it = 0; it < 32; it++) {
+        double lam = (lo + hi) / 2; int bad = 0, bpair = -1;
+        double **Ds[64] = {0}; double *DP[64] = {0};
+        for (int r = 1; r < top && !bad; r++) {
+            if (isP(r)) {
+                if (r == 1) continue;
+                if (PAL[r]) { DP[r] = DP[r - 1]; continue; }
+                int neg; DP[r] = apspV(PTB[r].S, PTB[r].V, lam, &neg); bad |= neg; continue;
+            }
+            Ds[r] = malloc(nk[r] * sizeof(double *));
+            for (int k = 0; k < nk[r]; k++) { int neg; Ds[r][k] = apsp(&Kr[r][k], lam, 0, &neg); bad |= neg; }
+        }
+        double *alpha = malloc(N0 * sizeof(double)), *beta = malloc(N0 * sizeof(double));
+        for (int d = 0; d < N0 && !bad; d++) {
+            int neg; double *D1 = 0;
+            if (isP(1)) { PTB[1] = P1[d]; D1 = apspV(P1[d].S, P1[d].V, lam, &neg); bad |= neg; DP[1] = D1; E0[0] = E00[d]; }
+            double *D0 = apsp(&Kall0[d], lam, 0, &neg); bad |= neg;
+            double *Ds0[1] = {D0}; Ds[0] = Ds0;
+            Kr[0] = Kall0 + d; nk[0] = 1;
+            int br;
+            alpha[d] = lower(0, INFINITY, lam, Kall0[d].wdany, Kr, nk, Ds, DP, &br);
+            beta[d] = lower(INFINITY, 0, lam, Kall0[d].wdany, Kr, nk, Ds, DP, &br);
+            Ds[0] = 0; free(D0); free(D1); DP[1] = 0;
+        }
+        Kr[0] = Kall0; nk[0] = N0;
+        if (!bad) {
+            int nbad = 0;
+            #pragma omp parallel for schedule(dynamic) reduction(+:nbad)
+            for (int p = 0; p < Nt * N0; p++) {
+                costs_t k = KallT[p / N0]; k.at = AT[p];
+                int neg; double *D = apsp(&k, lam, 1, &neg), a, b;
+                if (neg) { nbad++; free(D); bpair = p; continue; }
+                top_segments(&k, D, lam, &a, &b);
+                free(D);
+                if (fmin(a + alpha[p % N0], b + beta[p % N0]) < 0) { nbad++; bpair = p; }
+            }
+            bad = nbad > 0;
+            fprintf(stderr, "lam %.10f: %d pairs infeasible\n", lam, nbad);
+        } else fprintf(stderr, "lam %.10f: a lower stay cycle is negative\n", lam);
+        free(alpha); free(beta);
+        for (int r = 1; r < top; r++) {
+            if (isP(r)) { if (r > 1 && !PAL[r] && DP[r]) free(DP[r]); continue; }
+            if (Ds[r]) { for (int k = 0; k < nk[r]; k++) free(Ds[r][k]); free(Ds[r]); }
+        }
+        if (!bad) lo = lam; else { hi = lam; if (bpair >= 0) bp = bpair; }
+    }
+    (void)MT;
+    printf("PAIRSWEEP %.10f (an infeasible pair just above: dt %d d0 %d)\n", lo, bp / N0, bp % N0);
+    return 0;
+}
+
+
+/* "descent" with PAIR=1: the descent chain of §7 on the pair graph, rows of L bits, every
+ * row's delta d (d < 0: each edge's deltas adversarial, a relaxation that holds for every
+ * key).  The least mean cycle of stays and descents (Karp). */
+static double pairchain(int L, int d)
+{
+    NR = 3; n = 3 * L; for (int r = 0; r < 3; r++) { RL[r] = L; RS[r] = r * L; }
+    int dlo[3], dhi[3];
+    for (int r = 0; r < 3; r++) { dlo[r] = d < 0 ? 0 : d; dhi[r] = d < 0 ? 1 << L : d + 1; }
+    ptab_t P = ptab(1, dlo, dhi);
+    int V = P.V, Nb = P.Nb;
+    double *W = malloc((size_t)V * V * sizeof *W);
+    memcpy(W, P.S, (size_t)V * V * sizeof *W);
+    for (int b = 0; b < Nb; b++)                     /* (1, b) descends onto (i, c) */
+        for (int y = 0; y < V; y++) { size_t e = (size_t)b * V + y; if (P.E[(size_t)b * V + y] < W[e]) W[e] = P.E[(size_t)b * V + y]; }
+    double *D = malloc((size_t)(V + 1) * V * sizeof *D);
+    for (int v = 0; v < V; v++) D[v] = 0;
+    for (int k = 1; k <= V; k++) {
+        double *Pk = D + (size_t)(k - 1) * V, *Q = D + (size_t)k * V;
+        #pragma omp parallel for
+        for (int v = 0; v < V; v++) { double m = INFINITY; for (int u = 0; u < V; u++) { double x = Pk[u] + W[(size_t)u * V + v]; if (x < m) m = x; } Q[v] = m; }
+    }
+    double best = INFINITY;
+    for (int v = 0; v < V; v++) {
+        double Dn = D[(size_t)V * V + v]; if (!isfinite(Dn)) continue;
+        double mx = -INFINITY;
+        for (int k = 0; k < V; k++) { double Dk = D[(size_t)k * V + v]; if (isfinite(Dk)) { double r = (Dn - Dk) / (V - k); if (r > mx) mx = r; } }
+        if (mx < best) best = mx;
+    }
+    free(W); free(D); free(P.S); free(P.E); free(P.Emin);
+    return best;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 3 && !strcmp(argv[1], "descent") && getenv("PAIR") && atoi(getenv("PAIR"))) {
+        int d = atoi(argv[2]);
+        printf("DESCENT L=5 (pair graph, %s) %.10f\n", d < 0 ? "every delta adversarial" : "one delta", pairchain(5, d));
+        return 0;
+    }
+    if (argc >= 2 && !strcmp(argv[1], "pairsweep")) return pairsweep(argc, argv);
     if (argc >= 2 && !strcmp(argv[1], "descent")) return descent(getenv("BELOW") && atoi(getenv("BELOW")));
     if (argc < 4) {
         fprintf(stderr, "usage: v3_top_row sound|unsound|floor DELTA_hex L1 L2 ...\n"
@@ -918,6 +1297,11 @@ int main(int argc, char **argv)
         couple_top(k, RL[NR - 1], dtop, RL[0], d0);
         if (getenv("BELOW") && atoi(getenv("BELOW"))) couple_below(k, RL[NR - 1], drow(dl, NR - 1), RL[NR - 2], drow(dl, NR - 2));
         Kr[NR - 1] = k;
+    }
+    if (getenv("PAIR") && atoi(getenv("PAIR"))) {
+        pinit(dlo, dhi);
+        printf("%s %.10f\n", worst ? "WORST" : "FLOOR", pfloor(Kr, nk));
+        return 0;
     }
     int jump = getenv("JUMP") && atoi(getenv("JUMP"));
     if (worst && wtop >= 0 && getenv("W0") && !strcmp(getenv("W0"), "each")) {

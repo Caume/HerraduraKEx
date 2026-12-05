@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""nl_fscx_v3_top_row.py — TODO #257 item (3), twentieth to twenty-second passes: a floor on
+"""nl_fscx_v3_top_row.py — TODO #257 item (3), twentieth to twenty-third passes: a floor on
 v3's linear slope at n = 256 for EVERY key, from the round's row structure, a sharper one
-per key, and a sharper one for every key.
+per key, and two sharper ones for every key.
 
 §11.87 and §11.89 measured mu exactly at n = 20, 22 and 25, on samples; the only floor at
 n = 256 that held for every cycle was §11.34.2's 0.1926.  This pass proves a better one
@@ -43,6 +43,18 @@ lambda that makes every such loop non-negative is a lower bound on mu.
       each row is also coupled with the row below it.  It is the bound's: on a key with
       that delta in every row the exact mu is at least 1.4 at n = 10 and 20 (v3_ring_cert,
       DELTA), while the refined floor there is 0.777.
+  §8  TWENTY-THIRD PASS: PAIR ROWS.  §7's chain lives because the bound lets the row below
+      the active one pick a fresh mask at every step.  A pair row tracks that mask: a stay is
+      charged to its row and the row below with their actual masks, a descent to the two
+      rows it lands on.  Every non-zero LAT entry at n = 15 (rows of 5; default: also rows
+      of 3 and a second key) respects the pair costs; CONTROL: taking the row below as
+      inactive puts entries below them.  The chain on the pair graph costs PAIRCHAIN[2]
+      (1.47) with delta 2 in every row and, default, PAIRCHAIN[-1] (0.911) with every edge's
+      deltas adversarial -- above the bar.  The floor stays under every pinned exact mu
+      (n = 17; default: also 20, 22).  Every key at n = 256 (`v3_top_row pairsweep`, the
+      4096 pairs at once, ~45 min): FLOOR_ALL3 = 0.7473, pinned, re-derived at its pair.
+      WHAT BINDS NOW: the top row's own stay cycle, for the top deltas 16, 17, 80 and 81
+      (each at 0.7473 coupled with row 0, every other top delta at 0.89 or more).
 
   CAVEATS.  The tables are exact; logarithms, shortest walks and the bisection are in
   double precision (to about 1e-9).  The per-key floors are certificates for those keys,
@@ -56,10 +68,11 @@ Exits non-zero if a finding stops reproducing.
 
 Run:  python3 SecurityProofsCode/nl_fscx_v3_top_row.py [--quick | --full | --regenerate]
       --quick      : §1 at n = 10 / 12, §2 at n = 10 / 12 / 15, §3, §4, §5 on 4 keys,
-                     §6 on 1 key at n = 256 (~5 min)
+                     §6 on 1 key at n = 256, §7 and §8 on their least pair (~10 min at 8
+                     threads on an aarch64 SBC)
       default      : also §1 at n = 15, §2 at n = 14, §5 on 40 keys, §6 at n = 14 and on 4
-                     keys at n = 256 (~20 min)
-      --full       : also §2 at n = 17 (~35 min)
+                     keys at n = 256, the rest of §7 and §8 (~45 min)
+      --full       : also §2 at n = 17 and §8's whole pair sweep (~1.5 h)
       --regenerate : the §5 and §6 samples' floors (~9 h at 8 threads on an aarch64 SBC:
                      the coupling with the row below is memory-bound)
       --regenerate-pairs : §7's 4096 pair floors (~2.5 h at 8 threads)
@@ -94,6 +107,10 @@ PAIRS = os.path.join(HERE, "nl_fscx_v3_top_row_pairs.json")
 FLOOR_ALL2 = 0.7331053885                  # every key, top row coupled with row 0 (§7)
 DESCENT5 = 0.7308816926             # the 5-bit descent chain's least mean (§7)
 RING = os.path.join(HERE, "v3_ring_cert.c")
+FLOOR_ALL3 = 0.7473345674           # every key, pair rows (§8; `v3_top_row pairsweep`, ~45 min)
+BIND3 = (81, 31)                    # a (top, row 0) delta pair at FLOOR_ALL3
+PAIRCHAIN = {2: 1.4699728614, -1: 0.9110711531}   # §7's chain on the pair graph (delta 2; adversary)
+PAIR_N20 = 0.8159370795             # n = 20, delta 2 in every row, pair rows
 
 
 def rule(t):
@@ -127,7 +144,9 @@ def build():
         print("  no C compiler found (gcc/cc/clang): this gate cannot run.")
         sys.exit(1)
     exe = os.path.join(tempfile.mkdtemp(prefix="v3top_"), "v3_top_row")
-    r = subprocess.run([cc, "-O3", "-o", exe, CSRC, "-lm"], capture_output=True, text=True)
+    r = subprocess.run([cc, "-O3", "-fopenmp", "-o", exe, CSRC, "-lm"], capture_output=True, text=True)
+    if r.returncode:                        # no OpenMP: the same code, one thread
+        r = subprocess.run([cc, "-O3", "-o", exe, CSRC, "-lm"], capture_output=True, text=True)
     if r.returncode:
         print(r.stderr)
         print("  v3_top_row.c FAILED TO BUILD with a present compiler")
@@ -442,6 +461,70 @@ def section_7(P, quick):
               "the round's" % (n, fl))
 
 
+def section_8(quick, full):
+    rule("§8  Twenty-third pass: pair rows -- the row below keeps its mask")
+    for n, B, rows in ((15, 0x1abc, (5, 5, 5)),) + (() if quick else ((15, 0x1abc, (3, 3, 3, 3, 3)),
+                                                                     (15, 0x2bcd, (5, 5, 5)))):
+        out = run("sound", rows, RW.delta(B, n), couple=True, extra={"PAIR": "1"})
+        f = out.split(", ")
+        nz, shape, below = int(f[0].split(": ")[1].split()[0]), int(f[1].split()[0]), int(f[2].split()[0])
+        check(nz > 0 and shape == 0 and below == 0, "n = %d, rows %s: all %d non-zero entries respect "
+              "the pair costs (a stay charged to its row and the row below, a descent to the rows "
+              "it lands on), with the actual masks" % (n, "/".join(map(str, rows)), nz))
+    out = run("sound", (5, 5, 5), RW.delta(0x1abc, 15), couple=True, extra={"PAIR": "1", "BADPAIR": "1"})
+    below = int(out.split(", ")[2].split()[0])
+    check(below > 0, "CONTROL: taking the row below as inactive whatever its masks puts %d entries "
+          "at n = 15 below the bound, so a pair cost charged too much would show" % below)
+    out = run("descent", (2,), extra={"PAIR": "1"})
+    c2 = float(out.split()[-1])
+    check(abs(c2 - PAIRCHAIN[2]) < 1e-9 and c2 > 1.4 > DESCENT5,
+          "§7's descent chain on the pair graph, delta 2 in every row: least mean %.4f (§7: %.4f), "
+          "where the exact mu is certified at least 1.4" % (c2, DESCENT5))
+    if not quick:
+        out = run("descent", (-1,), extra={"PAIR": "1"})
+        ca = float(out.split()[-1])
+        check(abs(ca - PAIRCHAIN[-1]) < 1e-9 and ca > BAR,
+              "the same chain with every edge's deltas chosen by an adversary: %.4f, above the 0.8 bar "
+              "-- the chain no longer binds for any key" % ca)
+    old = float(run("floor", (5, 5, 5, 5), 0x10842, couple=True).split()[1])
+    new = float(run("floor", (5, 5, 5, 5), 0x10842, couple=True, extra={"PAIR": "1"}).split()[1])
+    check(abs(new - PAIR_N20) < 1e-9 and old < new < 1.4,
+          "n = 20, delta 2 in every row: the floor rises from %.4f to %.4f with pair rows (exact mu "
+          ">= 1.4)" % (old, new))
+    W = json.load(open(RW.PINNED))["widths"]["17"]
+    items = [(17, (5, 5, 7), k, W[k][0]) for k in sorted(W)[:: max(1, len(W) // (12 if quick else 40))]]
+    if not quick:
+        for fn, n, rows, grp in (("nl_fscx_v3_n20.json", 20, (5, 5, 5, 5), None),
+                                 ("nl_fscx_v3_wider.json", 22, (5, 5, 5, 7), "22")):
+            Q = json.load(open(os.path.join(HERE, fn)))
+            Q = Q[grp] if grp else Q
+            items += [(n, rows, k, v["mu"]) for k, v in
+                      (list(Q["uniform"].items()) + list(Q["worst"].items()))[::4][:6]]
+    def one(it):
+        n, rows, k, mu = it
+        return mu - float(run("floor", rows, RW.delta(int(k, 16), n), couple=True,
+                              extra={"PAIR": "1", "OMP_NUM_THREADS": "1"}).split()[1])
+    with ThreadPoolExecutor(THREADS) as ex:
+        gaps = list(ex.map(one, items))
+    check(min(gaps) >= -1e-9, "on %d keys with pinned exact mu (n = 17%s), the pair floor is at most "
+          "mu (least gap %.4f)" % (len(items), "" if quick else ", 20, 22", min(gaps)))
+    dt, d0 = BIND3
+    f = float(run("worst", ROWS256, couple=True,
+                  extra={"PAIR": "1", "WTOP": str(dt), "W0": str(d0)}).split()[1])
+    check(abs(f - FLOOR_ALL3) < 1e-9 and FLOOR_ALL3 > FLOOR_ALL2,
+          "every key at n = 256: the least of the 4096 (top, row 0) pair floors with pair rows is "
+          "%.4f (pinned; §7: %.4f), re-derived at (%d, %d)" % (FLOOR_ALL3, FLOOR_ALL2, dt, d0))
+    if full:
+        out = run("pairsweep", ROWS256)
+        g = float(out.split()[1])
+        check(abs(g - FLOOR_ALL3) < 1e-9, "the whole sweep re-run: %.10f" % g)
+    if not quick:
+        Q = json.load(open(PAIRS))["pairs"]
+        f2 = float(run("worst", ROWS256, couple=True, extra={"PAIR": "1", "WTOP": "40", "W0": "7"}).split()[1])
+        check(f2 > Q["40"]["7"] + 0.03, "§7's least pair, (40, 7): %.4f with pair rows (§7: %.4f)"
+              % (f2, Q["40"]["7"]))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
@@ -466,6 +549,7 @@ def main():
     section_5(P, 4 if a.quick else 40)
     section_6(P, a.quick, 1 if a.quick else 4)
     section_7(P, a.quick)
+    section_8(a.quick, a.full)
     print()
     if FAIL:
         print("*** FAILED: %d finding(s) did not reproduce ***" % len(FAIL))

@@ -722,6 +722,24 @@ and 20, where the refined floor is 0.869 / 0.777.  No rating moves.  What is lef
 that charges a descent for the rows after it (the chain caps this family near 0.731), or
 the last 23 sampled keys.
 
+**Twenty-third pass (v20.0.9, SecurityProofs-10.md §11.93, `nl_fscx_v3_top_row.py` §8): pair
+rows, item (3).**  The 0.7309 chain lived because the bound let the row below the active one
+pick a fresh mask at every step (pinning it to (0, 0) lifts the chain to 1.0).  A pair row
+tracks that mask: nodes (a, b), a stay charged to its row and the row below with their
+actual masks, a descent to the two rows it lands on (`v3_top_row.c`, `PAIR=1`).  Sound on
+every non-zero LAT entry at n = 15 (rows of 5 and of 3), a control is caught, and the floor
+stays under every pinned exact mu (36 keys, n = 17-22).  The chain now costs 1.470 with
+delta 2 in every row and **0.911 with every edge's deltas adversarial**, so it no longer
+binds for any key.  `pairsweep` takes all 4096 (top, row 0) pairs at once (below the top
+everything reduces to two numbers per d0; 44 min): **the every-key floor rises from 0.7331
+to 0.7473**.  What binds now: the top row's own stay cycle, coupled with row 0, for top
+deltas 16, 17, 80 and 81 (every other top delta is at 0.89 or more).  Coupling it with the
+row below lifts top delta 81 to at most 0.9536 (8 of 128 row-48 deltas, ~6 CPU-min each, so
+~7 h for the four), and the loop into the 7-bit row 48 then caps the floor near 0.772
+(pair (40, 7)).  No rating moves.  What is left: the top row coupled with row 48 for those
+four deltas, then a bound for the 7-bit rows' loops (a 7-bit pair graph has 16 256 nodes
+per row, too many for the current method).
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above, and
