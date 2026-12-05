@@ -2,6 +2,19 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.10] - 2026-12-05
+
+**TODO #257, twenty-fourth pass: v3's every-key floor clears the 0.8 bar.**  The rise from
+row 48 (the row just below the top) into the top row is now coupled with row 48's own mask,
+and the top row's stays with row 48 (its delta adversarial), in `v3_top_row.c` (`RISE=1`).
+The loop that bound (40, 7) goes from 0.7723 to 0.8082, the top-row stay cycle at (81, 31)
+from 0.7473 to 0.9128, and `pairsweep` over all 4096 (top, row 0) pairs gives
+**mu >= 0.8099 at n = 256 for EVERY key** (from 0.7473), binding at (104, 25).  Sound on
+about 1.4 x 10^9 LAT entries at n = 14-15, with a control that fires; never above the exact mu
+on 52 pinned keys.  Gate `nl_fscx_v3_top_row.py` gains §9; SecurityProofs-10.md §11.94.  No
+rating changes: whether the v3 rows drop "(conjectured)" for the linear criterion is left to
+the maintainer (TODO #257).
+
 ## [20.0.9] - 2026-12-04
 
 **TODO #257, twenty-second pass: an every-key floor on v3's linear slope, coupled.**
