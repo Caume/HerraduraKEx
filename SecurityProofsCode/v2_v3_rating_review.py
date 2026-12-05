@@ -34,10 +34,13 @@ would leave SECURITY.md recommending a demo-only variant over a production-track
   §5  THE CONSTRAINTS, RE-DERIVED against the shipped code: both versions are
       deterministic; v2's affine screen still rejects; v3 has no key check.
 
-  §6  THE DOCUMENTS AGREE WITH THE VERDICT.  The four SECURITY.md rows read
-      "Production-track (conjectured)", each names its conjecture and TODO #345,
-      the A2 row still says to prefer HSKE-NL-A3, and spec/ says `production` for
-      all four.  CONTROL: the row check FIRES on the pre-#345 status.
+  §6  THE DOCUMENTS AGREE WITH THE VERDICT.  The v2 rows read "Production-track
+      (conjectured)"; the v3 rows read "Production-track" without it, since TODO
+      #257's twenty-fourth pass (v20.0.10) proved their linear conjecture at
+      n = 256 for every key, and name TODO #257.  Each names its conjecture and
+      TODO #345, the A2 row still says to prefer HSKE-NL-A3, and spec/ says
+      `production` for all four.  CONTROLS: the row check FIRES on the pre-#345
+      status, and on a v3 row still marked "(conjectured)".
 
   §7  VERDICT.  Prose.
 
@@ -67,14 +70,18 @@ STANDARD = ("HSKE-NL-A1", "HKEX-RNL", "ZKP-RNL Σ-protocol")
 DEMOTED_346 = ("HFSCX-256 / HFSCX-256-DS", "HPKS-WOTS", "HPKS-XMSS")
 
 # The four rows this review moves: SECURITY.md heading -> (spec/ id, version, the
-# numbers its conjecture must name).
+# numbers its conjecture must name).  v3's rows also name the floor that proved it.
 REVIEWED = {
     "HSKE-NL-A2":              ("hske-nla2", 2, ("1.71", "0.865")),
     "Tweakable wide-block":    ("twk",       2, ("1.71", "0.865")),
-    "HSKE-NL-A3":              ("hske-nla3", 3, ("0.8",)),
-    "Tweakable wide-block V3": ("twk-v3",    3, ("0.8",)),
+    "HSKE-NL-A3":              ("hske-nla3", 3, ("0.8", "0.8099", "TODO #257")),
+    "Tweakable wide-block V3": ("twk-v3",    3, ("0.8", "0.8099", "TODO #257")),
 }
 STATUS = "Production-track (conjectured)"
+# TODO #257's twenty-fourth pass (v20.0.10) proved v3's linear conjecture at n = 256
+# for every key (mu >= 0.8099, SecurityProofs-10.md §11.94); the v3 rows dropped
+# "(conjectured)" by the maintainer's decision.
+STATUS_V3 = "Production-track — "
 
 
 def rule(t):
@@ -123,9 +130,9 @@ def security_rows(text):
     return rows
 
 
-def row_ok(status, row, nums):
+def row_ok(status, row, nums, ver=2):
     """The four conditions §6 holds each reviewed row to."""
-    return (status.startswith(STATUS) and "TODO #345" in row
+    return (status.startswith(STATUS if ver == 2 else STATUS_V3) and "TODO #345" in row
             and "Conjecture" in row and all(x in row for x in nums))
 
 
@@ -275,7 +282,7 @@ def section_6(rows):
     st = {p["id"]: p["security"]["status"] for p in spec["protocols"]}
     for h, (pid, ver, nums) in REVIEWED.items():
         status, row = rows.get(h, ("(missing)", ""))
-        check(row_ok(status, row, nums), "SECURITY.md '%s' reads '%s...', names its "
+        check(row_ok(status, row, nums, ver), "SECURITY.md '%s' reads '%s...', names its "
               "conjecture (%s) and TODO #345" % (h, status[:30], ", ".join(nums)))
         check(st.get(pid) == "production", "spec/ '%s' is 'production' (is '%s')"
               % (pid, st.get(pid)))
@@ -286,6 +293,9 @@ def section_6(rows):
     old = "Demo-only — reviewed twice; the gap is one specific measurement"
     check(not row_ok(old, row.replace(status, old), REVIEWED["HSKE-NL-A2"][2]),
           "CONTROL: the row check FIRES on the pre-#345 status")
+    status, row = rows["HSKE-NL-A3"]
+    check(not row_ok(STATUS, row.replace(status, STATUS), REVIEWED["HSKE-NL-A3"][2], 3),
+          "CONTROL: the v3 row check FIRES on a row still marked '(conjectured)'")
     for h in ("HPKE-NL3", "HSKE-Duplex-V3", "FPE-V3"):
         print("    out of scope, unchanged: %-16s %s" % (h, rows.get(h, ("?",))[0][:50]))
 
@@ -322,7 +332,14 @@ def section_7():
 
   WHAT WOULD UNDO IT.  A v2 measurement past n = 23 below the bar, the linear
   share failing in the UNFAVOURABLE direction, a v3 key below 0.8 outside a
-  negligible class, or any attack.  TODO #257 carries the measurements.""")
+  negligible class, or any attack.  TODO #257 carries the measurements.
+
+  SINCE (v20.0.10).  TODO #257's twenty-fourth pass proved v3's conjecture at
+  n = 256 for every key: the linear slope is at least 0.8099 (SecurityProofs-10.md
+  §11.94, gate nl_fscx_v3_top_row.py).  HSKE-NL-A3 and `twk --v3` drop
+  "(conjectured)"; v2's two rows keep it.  Still not proven for v3: a PRF/SPRP
+  reduction (so `twk --v3`'s STPRP question stands), and hulls rather than
+  trails.  A flaw in that proof, or any attack, would undo this step.""")
 
 
 def main():

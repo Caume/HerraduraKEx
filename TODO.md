@@ -754,14 +754,17 @@ ring state of four counted puts 577 465 below); never above mu on 52 pinned keys
 direct run; 74 min at 8 threads.  **What this settles, and what it does not:** the v3 half of
 the conjecture in "Ratings now rest on this item" (v3's linear slope >= 0.8) now has a proof
 at n = 256, to double precision (margin 0.0099).  The v2 conjectures and item (1) are
-untouched, so HSKE-NL-A2 and `twk` stay as they are.  **No rating moves in this pass:**
-whether HSKE-NL-A3 and `twk --v3` drop "(conjectured)" for the linear criterion is a rating
-decision for the maintainer (`v2_v3_rating_review.py` holds SECURITY.md to the current
-verdict).
+untouched, so HSKE-NL-A2 and `twk` stay as they are.  **Rating (maintainer's decision,
+v20.0.10):** HSKE-NL-A3 and `twk --v3` drop "(conjectured)" and read "Production-track",
+naming this proof (`v2_v3_rating_review.py` holds SECURITY.md to it, with a control that
+fires on a v3 row still marked conjectured).  Still not proven for v3: a PRF/SPRP reduction
+(`twk --v3`'s STPRP question stands) and hulls rather than trails.  A flaw found in this
+pass's bound would put "(conjectured)" back.
 
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
-each under the conjecture named in the "Ratings now rest on this item" block above, and
+each under the conjecture named in the "Ratings now rest on this item" block above (v3's
+proven at n = 256 since v20.0.10, so its two rows rest on that proof), and
 a measurement failing one of those conjectures reopens all four
 (`SecurityProofsCode/v2_v3_rating_review.py` holds SECURITY.md to that verdict).  No other row does.  The v1
 rows fall outside it, each for its own reason.  HSKE-NL-A1's attacked input is v1's round

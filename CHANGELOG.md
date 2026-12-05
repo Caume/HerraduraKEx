@@ -11,9 +11,17 @@ The loop that bound (40, 7) goes from 0.7723 to 0.8082, the top-row stay cycle a
 from 0.7473 to 0.9128, and `pairsweep` over all 4096 (top, row 0) pairs gives
 **mu >= 0.8099 at n = 256 for EVERY key** (from 0.7473), binding at (104, 25).  Sound on
 about 1.4 x 10^9 LAT entries at n = 14-15, with a control that fires; never above the exact mu
-on 52 pinned keys.  Gate `nl_fscx_v3_top_row.py` gains §9; SecurityProofs-10.md §11.94.  No
-rating changes: whether the v3 rows drop "(conjectured)" for the linear criterion is left to
-the maintainer (TODO #257).
+on 52 pinned keys.  Gate `nl_fscx_v3_top_row.py` gains §9; SecurityProofs-10.md §11.94.
+
+**Rating: HSKE-NL-A3 and `twk --v3` drop "(conjectured)"** (maintainer's decision).  Their one
+named conjecture, v3's linear slope >= 0.8 at n = 256 (TODO #345), is now proven for every
+key, so SECURITY.md, spec/ (notes only; the status was already `production`), llms.txt,
+docs/TUTORIAL.md and SPEC.md read "Production-track" and name TODO #257.  What is still not
+proven is stated in each row: no PRF/SPRP reduction (`twk --v3`'s STPRP question stands),
+and a trail bound rather than a hull bound, margin 0.0099.  HSKE-NL-A2 and `twk` stay
+conjectured.  `v2_v3_rating_review.py` holds the v3 rows to the new status and names the
+proof, with a control that fires on a v3 row still marked conjectured.  No wire format,
+key or ciphertext changes.
 
 ## [20.0.9] - 2026-12-04
 

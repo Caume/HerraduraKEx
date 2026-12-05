@@ -2791,7 +2791,7 @@ The top row's stay cycle that bound §11.93 at 0.7473 is lifted by §11.91.2's c
 
 **Not established:** anything about v2. The v2 conjectures (key-averaged cost ≥ 1.71 / 0.865) are untouched, so HSKE-NL-A2 and `twk` stay where they are, and item (1)'s monotonicity question is still open.
 
-**Unchanged by this pass:** every rating. Whether the bound lets the v3 rows drop "(conjectured)" for the linear criterion is a rating decision, recorded in TODO #257 and left to the maintainer.
+**Rating, by the maintainer's decision (v20.0.10):** HSKE-NL-A3 and `twk --v3` drop "(conjectured)" and read "Production-track", since the one conjecture they were rated on is now proven at n = 256. They are the only symmetric production-track rows without it, and the step is narrow. What is proven is a trail bound with a margin of 0.0099. v3 still has no PRF/SPRP reduction, so `twk --v3`'s STPRP question stands, and linear hulls are not covered. A flaw in this section's bound would put "(conjectured)" back. HSKE-NL-A2 and `twk` keep it. `v2_v3_rating_review.py` holds SECURITY.md to this, with a control that fires on a v3 row still marked conjectured.
 
 **Caveats.**
 
