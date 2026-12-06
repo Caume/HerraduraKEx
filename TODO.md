@@ -761,6 +761,14 @@ fires on a v3 row still marked conjectured).  Still not proven for v3: a PRF/SPR
 (`twk --v3`'s STPRP question stands) and hulls rather than trails.  A flaw found in this
 pass's bound would put "(conjectured)" back.
 
+**Split in v20.0.11: v2's linear axis.**  Two routes for the v2 half were split out:
+TODO #433 (the window certificate of the seventh pass, on the linear axis, solved at n = 256)
+and TODO #434 (a cycle-level bound from the sweep of the highest mask bit).  #434 closed in
+v20.0.11 (SecurityProofs-10.md §11.95): sound and positive at n = 256, 0.04-0.31, far below
+0.865, because a cycle can keep its highest bit at the top and never sweep.  #433 closed in
+v20.0.11 too (§11.96): the window certificate, made exact with signed hulls, gives 0.07-0.45
+at n = 256 on four keys.  Both routes are sound and both are far below the bar.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above (v3's
