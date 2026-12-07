@@ -769,6 +769,17 @@ v20.0.11 (SecurityProofs-10.md §11.95): sound and positive at n = 256, 0.04-0.3
 v20.0.11 too (§11.96): the window certificate, made exact with signed hulls, gives 0.07-0.45
 at n = 256 on four keys.  Both routes are sound and both are far below the bar.
 
+**Twenty-fifth pass (v20.0.12, SecurityProofs-10.md §11.97, `period_series_n22.py`): the period
+to n = 22.**  P(19), the next period in n = 256's class, solved at §11.50's size (500 pairs per
+axis, 36 h at JOBS = 7 with the implicit solver at n = 22, pinned).  E[mu] still rises (P(19) =
+0.191 / 0.137, 25 / 34 SE above zero), P still falls from P(16) (4.2 / 3.1 SE), and **the ratio
+does not fall further**: P(19)/P(16) = 0.78 / 0.87 against P(16)/P(13) = 0.68 / 0.79 (+1.8 SE
+each, a control lowering every mu_22 by about one period's fall fires).  E[mu_22] = 2.774 /
+1.452 over uniform deltas.  Held at either measured ratio, E[mu] would level 1.9x-2.8x the bars
+(printed, not scored).  This answers item (1)'s question for one more period, favourably; it is
+still a measurement, so no rating moves.  What is left: the same question one period on (P(22)
+needs n = 25, ~17-26 h per key), or a bound.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above (v3's

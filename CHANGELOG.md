@@ -2,6 +2,22 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.12] - 2026-12-07
+
+**TODO #257, twenty-fifth pass: the period series to n = 22.**  P(19) = E[mu_22] - E[mu_19],
+the next period in n = 256's residue class, measured on 500 (delta, three-bit insertion) pairs
+per axis with the certified solver (n = 22 in its implicit-edge mode; 36 h at 7 solves in
+parallel, pinned in `SecurityProofsCode/period_series_n22.json`).  E[mu] still rises (0.191 /
+0.137, 25 / 34 standard errors above zero) and P still falls, but the per-period ratio does not
+fall further: P(19)/P(16) = 0.78 / 0.87 against P(16)/P(13) = 0.68 / 0.79.  New findings gate
+`SecurityProofsCode/period_series_n22.py`, with a control that fires on a further fall.
+Evidence for the v2 conjecture, not a proof; no rating moves.  SecurityProofs-10.md §11.97.
+
+**CLAUDE.md trimmed.**  The root CLAUDE.md drops content other files already hold (the Part 10
+section list, the classical and NL/PQC protocol trees, the CI job list, the License section) and
+moves two task-specific sections out: the optional-dependency table to a new
+`SecurityProofsCode/CLAUDE.md`, and the MINOR/PATCH/MAJOR rules to the `todo-status` skill.
+
 ## [20.0.11] - 2026-12-05
 
 **TODO #257's v2 linear half split into TODO #433 and TODO #434; #434 closed with a negative
