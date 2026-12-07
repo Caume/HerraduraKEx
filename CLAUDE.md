@@ -68,7 +68,7 @@ SecurityProofs-6.md        — §11.9: HFSCX-256-DM (131 math expressions)
 SecurityProofs-7.md        — §11.10–§11.13, §11.15–§11.33: ZKP extensions · research reviews (698 math expressions)
 SecurityProofs-8.md        — §11.34–§11.36: NL-FSCX v3 · asymptotic slopes (436 math expressions)
 SecurityProofs-9.md        — §11.37–§11.42: width residue · annealed / quenched / exact ladders (726 math expressions)
-SecurityProofs-10.md       — §11.43–§11.96: local certificate · linear hull · coupled ladder · period series · v3 trail criterion · v3 linear slope · v2 measurement audit · key-sampled series · implicit solver · transient over keys · quantiles over keys · short-window class · discount share · long-window keys · series at n = 22 · tail and arc · arc curve · gap curve · gap at n = 23 · series at n = 23 · rating review · v1 modes · v1 floor · v1 core break · v1 at 3n/4 · v1 remaining sites · 32-bit at 3n/4 · HFSCX at MMO · Schnorr/Stern off v1 · v2/v3 B setters · n = 22 fail share · fail-share fall · fall within a class · arc screen · v3 worst class · literature 2026 · Stern-L vs sieving ISD · v3 row windows · v3 wide windows · v3 at n = 20 · CIAT randomness tests · v3 at n = 22 / 25 · v3 every-key floor · v3 per-key floor · v3 every-key floor, coupled · v3 pair rows · v3 row below the top · v2 sweep bound · v2 linear certificate (126 math expressions)
+SecurityProofs-10.md       — §11.43–§11.97: local certificate … v2 linear certificate; full list in SecurityProofs.md (126 math expressions)
 spec/                      — machine-readable protocol spec (generate_spec.py; --check gates
                              it) and the cross-document / cross-language checkers; see
                              spec/README.md.  measure_sampled_rates.py is NOT run in CI
@@ -89,26 +89,9 @@ All notable changes are documented in `CHANGELOG.md` only.  Do **not** add versi
 
 Work items are tracked as numbered entries (#1–#N) with a `Status:` line, split across two files (TODO #154): **`TODO.md`** holds only currently-`OPEN` entries; **`TODO_DONE.md`** archives everything else (`DONE`/`DEPRECATED`/`ACKNOWLEDGED`), in original numeric/chronological order. Numbering is global and never reused across the two files — an item keeps its `#N` forever, whichever file it currently lives in. When completing a TODO, update its `Status:` line to `**DONE vX.Y.Z**` with the release version, move the whole entry from `TODO.md` to the end of `TODO_DONE.md`, then add the corresponding `CHANGELOG.md` entry. Version numbers follow `MAJOR.MINOR.PATCH`; each TODO completion is typically one PATCH bump. When creating a new item, add it to `TODO.md` with `Status: **OPEN**`.
 
-**MINOR vs. PATCH (post-2.0.0):** bump MINOR, not PATCH, for a TODO that adds a new
-protocol, CLI subcommand, or public API surface without breaking any existing one (e.g.
-a new `--algo` variant, a new language-target port of an existing protocol). Bump PATCH
-for everything else — bug fixes, documentation, internal refactors, parameter tuning,
-new tests. This mirrors ordinary semver practice; `TODO_DONE.md`'s pre-2.0.0 history
-used PATCH almost everywhere (matching this project's fast, incremental TODO cadence)
-and that history is not being renumbered retroactively.
-
-**MAJOR (post-2.0.0):** reserved for changes that break the stable CLI/PEM/wire-format
-surface 2.0.0 establishes — a PEM boundary label change, a CLI flag rename or removal,
-a change to what an existing `--algo` value produces or accepts, or any change that
-makes an existing key/ciphertext/signature file unreadable by a newer build. Any TODO
-that would require one of these must call it out explicitly in its own text (not just
-in the `Status:` line) and get a `MIGRATING.md` entry alongside the version bump —
-follow the format already used there. Internal changes with no effect on stored
-artifacts or the CLI surface (e.g. an internal hash construction upgrade that also
-changes wire format, like the HFSCX-256-DM and Stern H-matrix changes predating 2.0.0)
-are wire-format breaking but not necessarily MAJOR-worthy on their own; use judgment
-and err toward documenting in `MIGRATING.md` regardless of which version-component
-changes.
+**Which component to bump:** PATCH by default.  The MINOR and MAJOR rules, and the
+`MIGRATING.md` entry a MAJOR bump requires (`spec/check_docs_consistency.py` A4), are in
+the `todo-status` skill.
 
 The `Status:` line format for `TODO.md` / `TODO_DONE.md` sections, and the list of
 grandfathered pre-#154 entries, live in the `todo-status` skill
@@ -116,24 +99,11 @@ grandfathered pre-#154 entries, live in the `todo-status` skill
 
 ## Third-party dependencies
 
-The shipped primitives and CLIs have **none**, in any language, and that is a property
-worth preserving — `./build_c.sh`, `./build_go.sh` and every `HerraduraCli/` entry point
-run against a bare toolchain.  Four optional packages exist, all analysis- or
-tooling-only.  Most consumers degrade to a printed NOTE rather than failing; `z3-solver`
-and `highspy` are the documented exceptions, for the reasons in their rows (TODO #290,
-TODO #257's sixth pass).
-
-| package | used by | absent ⇒ | install |
-|---|---|---|---|
-| `jsonschema` | `spec/generate_spec.py` schema validation | NOTE, but CI passes `--require-schema` so a skipped validation cannot pass | `pip install jsonschema` |
-| `z3-solver` | `SecurityProofsCode/nl_fscx_exact_trail_search.py` (TODO #214), `fscx_periodicity_z3.py`, `hpks_schnorr_z3.py` | **the gate FAILS** — those last two are z3 from top to bottom, so there is no section left to skip and a printed NOTE plus exit 0 would report a finding as reproducing that was never checked.  All three print the install line and exit non-zero; CI's `analysis-findings` job installs the package for exactly this reason (TODO #290) | `pip install z3-solver` |
-| `pulp` (CBC) | `SecurityProofsCode/nl_fscx_v2_bounds.py` §(d) MILP bounds (TODO #247) | section skipped | `sudo apt-get install -y python3-pulp`, or a venv: `python3 -m venv ~/.venvs/herradura-milp && ~/.venvs/herradura-milp/bin/pip install pulp` |
-| `highspy` | the same §(d) model under a stronger backend (TODO #252 §11.35.6); and `SecurityProofsCode/local_potential_certificate.py` / `local_certificate_n256.py` / `live_region_certificate.py` (TODO #257, sixth, seventh and ninth passes), where every bound is an LP optimum | in `nl_fscx_v2_bounds.py`, CBC is used instead and reaches one round fewer; in `local_potential_certificate.py`, `local_certificate_n256.py` and `live_region_certificate.py` **the gate FAILS**, on z3's reasoning -- the solver is the whole gate, so there is nothing left to skip.  CI's `analysis-findings` job installs it beside z3-solver | `pip install highspy` (pulls in numpy), or `~/.venvs/herradura-milp/bin/pip install highspy` (PuLP finds it as the `HiGHS` solver) |
-
-Never add one to a shipped primitive.  If an analysis script needs a solver, it imports it
-inside a `try`/`except ImportError` and prints what to install — and then decides its exit
-status by what is left: non-zero if the solver WAS the gate, zero with a NOTE if the gate
-survives without it.
+The shipped primitives and CLIs have **none**, in any language — `./build_c.sh`,
+`./build_go.sh` and every `HerraduraCli/` entry point run against a bare toolchain.  Never
+add one to a shipped primitive.  The four optional analysis/tooling packages (`jsonschema`,
+`z3-solver`, `pulp`, `highspy`), which gates FAIL without them and how to install each, are
+in `SecurityProofsCode/CLAUDE.md`.
 
 ## Build Commands
 
@@ -260,19 +230,8 @@ themselves, and **any `[FAIL]` fails the build**.
 
 ### CI
 
-`.github/workflows/ci.yml` runs sixteen jobs on every push/PR, **all required**:
-`native-c`, `native-go` (build + suite tests + that language's own `CliTest/` scripts),
-`native-python` (the Python test suite in two shards, `--shard K/2`), `native-python-cli`
-(the Python demo, examples, `spec/` checkers and Python `CliTest/` scripts),
-`native-interop` (multi-CLI scripts, plus the CliTest coverage guard
-and the DFR guard), `native-interop-width` (`test_width_matrix.sh` in three shards,
-`HKX_SHARD=K/3`), `native-java`, `cross-lang-compat` (4×4 matrices:
-`test_cross_lang_matrix.sh`, `test_malformed_pem_matrix.sh`, and others; it waits for
-the C, Go and Java jobs, not Python's), `arm-i386` (qemu), `katex` (+ part-index check),
-`arduino` (simavr), `fuzz-smoke`, `sanitizers` (ASan+UBSan + valgrind),
-`analysis-findings-shard` (`run_findings_gates.py --shard K/6`), `analysis-findings`
-(collects the six shards and checks the partition) and `docker` (image build +
-reduced-cap entrypoint).  The matrix jobs (TODO #391, #392) keep a push near 20 min of
+`.github/workflows/ci.yml` runs every job on every push/PR, and **all are required**
+(the job list is in the file).  The matrix jobs (TODO #391, #392) keep a push near 20 min of
 wall clock; the Python suite's shards come from its own `_SHARD_COST` table, and a
 findings shard is balanced from `SecurityProofsCode/gate_durations.json`, which
 `--record-durations <log>` refreshes and which may go stale without dropping a gate.  The two QC-MDPC gates also run in `native-python-cli`
@@ -382,29 +341,8 @@ Linear map M = I ⊕ ROL ⊕ ROR; order of M is n/2 when n is a power of two (el
 
 ### Protocol Stack
 
-**Classical (v1.4.0):**
-```
-FSCX_REVOLVE + GF(2^n)* arithmetic
-├── HKEX-GF  — C = g^a; C2 = g^b; sk = C2^a = C^b = g^{ab}
-├── HSKE     — E = fscx_revolve(P, key, i); D = fscx_revolve(E, key, r) = P
-├── HPKS     — Schnorr: R = g^k; e = fscx_revolve(R, msg, i);
-│              s = (k - a·e) mod ord(g); verify: s < ord(g), g^s · C^e == R
-│              (ord(g) = (2^n-1)/15 at n=32, /3 at n=128, 2^n-1 at 64/256; #423)
-└── HPKE     — El Gamal: enc_key = C^r = g^{ar};
-               E = fscx_revolve(P, enc_key, i);
-               dec_key = R^a = g^{ra};
-               D = fscx_revolve(E, dec_key, r) = P
-```
-
-**NL/PQC (v1.5.0):**
-```
-NL-FSCX primitives + Ring-LWR
-├── HSKE-NL-A1 — counter-mode: ks = nl_fscx_revolve_v1(K, K⊕ctr, 3n/4); E = P ⊕ ks
-├── HSKE-NL-A2 — revolve-mode: E = nl_fscx_revolve_v2(P, K, r); D = inverse
-├── HKEX-RNL   — Ring-LWR key exchange (conjectured quantum-resistant)
-├── HPKS-NL    — Schnorr with e = HFSCX-256-DS(0x30, R ‖ msg) (v1(R, msg, i) until v11.x, #348)
-└── HPKE-NL    — El Gamal with NL-FSCX v2: E = nl_fscx_revolve_v2(P, enc_key, i)
-```
+The classical (HKEX-GF / HSKE / HPKS / HPKE) and NL/PQC (HSKE-NL-A1/A2, HKEX-RNL,
+HPKS-NL, HPKE-NL) constructions are specified in `SPEC.md`.
 
 **Code-Based PQC (v1.5.18):**
 ```
@@ -449,7 +387,3 @@ Four CLIs (Python, C, Go, Java) share one PEM wire format and subcommand interfa
 GitHub renders math in `README.md`, `SecurityProofs.md`, and similar files via KaTeX, and the rendering pipeline (markdown/CommonMark first, then KaTeX) has ~11 sharp edges around `_`, `$`, `*`, spacing commands, and a ~750-expression per-page limit that silently breaks math past that threshold.
 
 Before editing any `$...$`/`$$...$$` math span in this repo, read `SecurityProofsCode/KATEX_RULES.md` in full — it documents every rule, the correct-pattern table, and the local validation script (`SecurityProofsCode/validate_katex.js`). Do not guess at KaTeX-safe syntax from general LaTeX knowledge; GitHub's pipeline rejects several constructs that are valid in standalone KaTeX.
-
-## License
-
-Dual-licensed under GPL v3.0 and MIT. Users may choose either.

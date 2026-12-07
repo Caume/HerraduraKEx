@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.96** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key · A Coupled v3 Floor for Every Key · Pair Rows for the v3 Floor · The Row Below the Top · The v2 Sweep Bound · The v2 Linear Certificate
+> - **Part 10 — §11.43–§11.97** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key · A Coupled v3 Floor for Every Key · Pair Rows for the v3 Floor · The Row Below the Top · The v2 Sweep Bound · The v2 Linear Certificate · The Period Series to n = 22
 
 ---
 
@@ -2886,3 +2886,45 @@ Each n = 256 search stopped when the LP inside its final trust region (radius 0.
 v2's linear axis now has the window certificate at the deployed width, and it does not reach the bar. Its share of the bar (0.08–0.52) is about what the differential certificate reached against 1.71 (0.32–0.53), as the falling share of §11.43–§11.44 predicted. Together with §11.95, both routes split from #257 give sound, positive v2 linear floors at n = 256, and both are far below 0.865.
 
 No rating moves: HSKE-NL-A2 and `twk` stay conjectured. TODO #433 closes with this finding.
+
+## 11.97 The period series to n = 22 — TODO #257, twenty-fifth pass (v20.0.12)
+
+§11.51 left #257's item (1) at one question: does the per-period increment P(n) = E[μ at n + 3] − E[μ at n] keep falling by a steady ratio, or does the ratio itself fall? A steady ratio levels E[μ] well above the bars; a falling one leaves it near 2× them or lower. The next period in n = 256's residue class (1 mod 3) is P(19), and it needs one exact solve at n = 22 per pair. §11.53's implicit-edge mode of the certified solver does that in about 9 min (linear) to 19 min (differential) at under 1 GB, so the cell was solved at §11.50's size. Script: `SecurityProofsCode/period_series_n22.py`, with the pinned `period_series_n22.json`.
+
+### 11.97.1 The sample
+
+500 pairs per axis from `period_series_n19.py`'s own draws (seed 2257, start n = 19): a uniform non-degenerate 19-bit delta and the same delta with three uniformly random bits inserted, solved exactly at both widths. The run took 36 h at 7 solves in parallel on an aarch64 SBC, so it is pinned. The gate shows the file is the whole seeded sample in draw order, and re-solves the cheap n = 19 end of a prefix plus one whole pair, n = 22 included (max difference 4.5·10⁻¹⁰).
+
+### 11.97.2 The period
+
+With §11.50's estimator (the run-count control variate at its exact mean):
+
+| | differential | linear |
+|---|---|---|
+| P(13), 13 → 16 (§11.50) | 0.357 ± 0.006 | 0.199 ± 0.003 |
+| P(16), 16 → 19 (§11.50) | 0.244 ± 0.010 | 0.157 ± 0.005 |
+| **P(19), 19 → 22 (new)** | **0.191 ± 0.008** | **0.137 ± 0.004** |
+| P(16) / P(13) | 0.684 ± 0.030 | 0.789 ± 0.028 |
+| **P(19) / P(16)** | **0.783 ± 0.045** | **0.872 ± 0.038** |
+| local exponent, 13 → 16 then 16 → 19 | −2.02 then −1.55 (change +0.47 ± 0.55) | −1.26 then −0.87 (change +0.39 ± 0.43) |
+| E[μ] at n = 22, uniform deltas | 2.774 ± 0.012 | 1.452 ± 0.008 |
+
+1. **E[μ] still rises**: P(19) is 25 and 34 standard errors above zero.
+2. **P still falls**, from P(16), by 4.2 and 3.1 standard errors.
+3. **The ratio does not fall further.** P(19)/P(16) is at or above P(16)/P(13) on both axes, +1.8 standard errors each. That is not a significant rise, but it is not the further fall §11.51 left open, and the local exponent does not steepen either. A control lowers every pinned n = 22 value by 0.04 (differential) or 0.03 (linear), about one period's further fall, and the ratio check fires on it.
+4. **The two samples of E[μ] at n = 19 agree**: the end of P(16) and the start of P(19) differ by 1.1 and 0.8 standard errors.
+
+E[μ] at n = 22 over uniform deltas, 2.774 / 1.452, sits slightly above the key-sampled 2.757 / 1.430 of §11.60, as §11.54 found uniform deltas do.
+
+### 11.97.3 Where the measured ratios would leave E[μ]
+
+If every later period kept one measured ratio r, E[μ] would level at E[μ at 22] + P(19)·r/(1 − r). These are scenarios, not bounds, and the gate prints them without scoring them:
+
+| ratio held | differential | linear |
+|---|---|---|
+| the new one, P(19)/P(16) | 3.46 (2.02× the bar 1.710) | 2.38 (2.75× the bar 0.865) |
+| the previous one, P(16)/P(13) | 3.19 (1.86×) | 1.96 (2.27×) |
+
+### 11.97.4 What it changes
+
+Item (1) of #257 asked whether the ratio holds or keeps falling. Over the first period past n = 20, in n = 256's class, it holds: the fall did not steepen. This is evidence for the v2 conjecture behind HSKE-NL-A2 and `twk`, not a proof of it: one more measured period, and nothing here excludes a later period falling faster. No rating moves; both rows stay production-track (conjectured).
