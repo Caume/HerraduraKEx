@@ -18,6 +18,11 @@ section list, the classical and NL/PQC protocol trees, the CI job list, the Lice
 moves two task-specific sections out: the optional-dependency table to a new
 `SecurityProofsCode/CLAUDE.md`, and the MINOR/PATCH/MAJOR rules to the `todo-status` skill.
 
+**TODO #435 closed: `v2_lin_cert.py` added to the optional-dependency table.**  #433's gate
+imports highspy for its §4 re-solve and for `--regenerate`, but the `highspy` row did not name
+it.  The row now does, and says what happens without the package: §4 is skipped with a NOTE
+(n/a) and the verdicts still run from the pinned tables; `--regenerate` cannot run.
+
 ## [20.0.11] - 2026-12-05
 
 **TODO #257's v2 linear half split into TODO #433 and TODO #434; #434 closed with a negative

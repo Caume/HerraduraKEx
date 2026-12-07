@@ -28419,3 +28419,23 @@ Status: **DONE v20.0.11** — the linear window certificate, made exact with sig
 gives v2 floors of 0.07-0.45 at n = 256, far below the 0.865 bar.
 
 ---
+
+### #435: `v2_lin_cert.py` missing from the optional-dependency table
+
+TODO #433 (v20.0.11) added `SecurityProofsCode/v2_lin_cert.py`, which imports `highspy`
+inside a `try`/`except ImportError`: §4 (re-solving one pinned n = 20 key's LP) is skipped
+with a NOTE and reported n/a, and `--regenerate` needs the package.  The optional-dependency
+table (root `CLAUDE.md` until v20.0.12, now `SecurityProofsCode/CLAUDE.md`) lists every other
+highspy consumer -- `nl_fscx_v2_bounds.py`, `local_potential_certificate.py`,
+`local_certificate_n256.py`, `live_region_certificate.py` -- but not this one, so a reader
+of the table could not tell that a run without highspy checks less here, or that the pinned
+tables cannot be rebuilt without it.
+
+**Fix.**  Add `v2_lin_cert.py` to the `highspy` row: what uses the solver (§4 and
+`--regenerate`) and what happens without it (§4 n/a with a NOTE, the verdicts unchanged since
+they read the pinned file and the C DP; `--regenerate` cannot run).  Its exit-status choice
+already follows the table's rule (zero with a NOTE where the gate survives), so no code
+change.
+
+Status: **DONE v20.0.12** — the `highspy` row in `SecurityProofsCode/CLAUDE.md` now names `v2_lin_cert.py` and what it does without the package.
+
