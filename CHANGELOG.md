@@ -21,10 +21,11 @@ is now §11.43-§11.98.  No rating moves.
 **TODO #437 opened (split from #257): the annealed model made rigorous by Markov's
 inequality over delta.**  Filed from the same literature review (Sparx/LAX, KMT, the
 "Do NOT misuse the Markov cipher assumption" paper, carry-chain work in ePrint 2026/775 and
-2026/2013).  First-step prototype at n = 7 and 8 (recorded in the TODO, no gate yet):
-over all keys the bound exceeds 1, because cheap cycles cluster in high-tz(delta) keys;
-per tz class the tz = 0 bound is below 1 but loosens 5-27x from n = 7 to 8 while the
-truth stays near 1%, so the route looks adverse unless the clustering is removed.
+2026/2013).  First-step prototype at n = 7, 8 and 10 (recorded in the TODO, no gate
+yet): over all keys the bound exceeds 1, because cheap cycles cluster in keys with
+trailing zeros in delta; for the tz(delta) = 0 half of the keys it is small at n = 7 and
+10 (0.005 / 0.018 at lambda = 0.6 E[mu]) and loose only at the power-of-two n = 8, while
+every tz >= 1 class stays above 1.  Still open.
 
 **TODO #257's reach paragraph corrected:** it still called all four rows it covers
 "production-track (conjectured)"; the two v3 rows dropped "(conjectured)" in v20.0.10.

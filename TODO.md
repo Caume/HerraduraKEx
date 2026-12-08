@@ -825,31 +825,38 @@ paired with an argument for long cycles.  First step: at n <= 17, compare the bo
 L = 4..8 with the exact per-key mu and the lengths of the optimal cycles.
 
 **First step (v20.0.13, prototype in the scratchpad, not gated).**  Dense per-delta
-matrices at n = 7 and 8 (n = 9 was also run, but 9 is divisible by 3, so M is singular
-and every mu is 0 -- a wasted run; the next usable width is n = 10).  P is the xdp+
-transfer matrix on nonzero differences (P[a,b] = DDT[Ma][b] / 2^n), A the linear one
-(A[u,u'] = |corr(u, M u')| of x -> x + delta); traces of (P^t)^l for l <= L = 8 give
-the bound  P[mu_L <= lambda] <= sum_l min_t 2^(t lambda l) E_delta[tr((P^t)^l)] / l.
-The matrices match certified_cycle_mean.c exactly (16/16 keys at n = 7).
+matrices at n = 7, 8 and 10 (n = 9 was also run, but 9 is divisible by 3, so M is
+singular and every mu is 0).  P is the xdp+ transfer matrix on nonzero differences
+(P[a,b] = DDT[Ma][b] / 2^n), A the linear one (A[u,u'] = |corr(u, M u')| of
+x -> x + delta); traces of (P^t)^l for l <= L = 8 give the bound
+P[mu_L <= lambda] <= sum_l min_t 2^(t lambda l) E_delta[tr((P^t)^l)] / l.  The matrices
+match certified_cycle_mean.c exactly (16/16 keys at n = 7).  n = 10 (556 delta classes)
+took 6.4 h on 7 cores.
 
 - **Over all keys the bound is useless** (above 1 at every lambda): cheap cycles cluster
   in the affine-delta keys and the keys with many trailing zeros in delta, and Markov's
   inequality pays for the cluster's size, not its probability.  Dropping the affine
   deltas alone takes the differential bound at lambda = 0.5 from 4.93 to 0.087 at n = 7.
-- **Per class of tz(delta)** (lambda = 0.6 x the class-free E[mu]):
+- **Per class of tz(delta)** (lambda = 0.6 x the non-affine E[mu]; diff / lin):
 
-  | class | n = 7 diff / lin | n = 8 diff / lin | truth at n = 8 diff / lin |
-  |---|---|---|---|
-  | tz = 0 (about half the keys) | 0.0059 / 0.0171 | 0.159 / 0.090 | 0.018 / 0.009 |
-  | tz = 1 | 0.094 / 0.121 | 2.65 / 1.8 | 0.164 / 0.344 |
-  | tz >= 2 | 0.15 - 25 | 5.4 - 26 | 0.35 - 0.88 |
+  | class | n = 7 | n = 8 | n = 10 | truth at n = 10 |
+  |---|---|---|---|---|
+  | tz = 0 (about half the keys) | 0.0059 / 0.0171 | 0.159 / 0.090 | 0.0047 / 0.0182 | 0 / 0 |
+  | tz = 1 | 0.094 / 0.121 | 2.65 / 1.8 | 3.31 / 2.39 | 0.084 / 0.167 |
+  | tz >= 2 | 0.15 - 25 | 5.4 - 26 | 2.0 - 28 | 0.07 - 0.84 |
 
-- **Trend: adverse.**  Even the tz = 0 bound loosens 5-27x from n = 7 to 8 while the
-  truth stays near 1%, so the overcount (Markov's inequality over a clustered count)
-  grows with n, the opposite of what an n = 256 bound needs.  Unless a second-moment or
-  cluster-aware argument removes the clustering, this route will not reach n = 256.
-  Next, if pursued: one run at n = 10 (several hours) to confirm the trend, then a
-  cluster-corrected count (count each cheap cycle once per delta, not per closed walk).
+- **Reading.**  For tz = 0 the bound is small at n = 7 and 10 and loose only at n = 8,
+  the power-of-two width (where the true share is also nonzero, 1-2%), so it does NOT
+  loosen steadily with n -- the n = 7 -> 8 reading in the first draft of this note was
+  the n = 8 outlier.  For every tz >= 1 class the bound is above 1 at n = 8 and 10, and
+  those classes hold about half the keys.  So as it stands the route bounds at most the
+  tz = 0 half, and only for cycles of length <= 8.
+- **Next, if pursued:** (1) a cluster-aware count for the tz >= 1 classes (count each
+  cheap cycle once per delta, or condition on the low tz(delta) bits of delta, which
+  the cheap cycles live on); (2) the absolute bar (lambda = 1.71 / 0.865) instead of a
+  fraction of E[mu]; (3) the long-cycle argument the Known limit asks for.  n = 11 (1110
+  classes, about 8x the cost per class) is out of reach of the dense prototype; a
+  transfer-matrix (column-sweep) count, as first planned, is needed to go wider.
 
 Status: **OPEN**
 
