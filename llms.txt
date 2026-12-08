@@ -21,7 +21,7 @@
   v9.3.0, Java v9.4.0.  Read
   §3 before touching width-taking code: a binary operation REQUIRES equal widths and a
   mismatch is E_MIXED_WIDTH, never a coercion
-- docs/examples/{python,c,go}/hello_herradura.* — minimal integration samples
+- docs/examples/{python,c,go}/hello_herradura.* — minimal integration samples (end on HSKE-NL-A3 with --aead; exit non-zero on failure); docs/examples/mcp/hello_herradura_mcp.py drives the MCP server
 
 ## Protocol identifiers (used as --algo values across all four CLIs; also the naming
 ## convention for functions in every language binding)

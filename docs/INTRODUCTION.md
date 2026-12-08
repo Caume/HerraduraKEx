@@ -574,6 +574,10 @@ Data) scheme named HSKE-NL-A1-CTR:
 Decryption verifies the tag *before* producing any plaintext — a single tampered byte
 causes the tag check to fail and nothing is returned.
 
+For a single 32-byte block, `enc --algo hske-nla3 --aead` is the recommended
+authenticated mode (HSKE-NL-A3 with `--aead`: a counter keystream from NL-FSCX v3 plus an
+HMAC-HFSCX-256 tag; see `docs/TUTORIAL.md`).
+
 ---
 
 ## Part 5 — Non-linearity and why it matters
@@ -614,6 +618,11 @@ For the Herradura NL variants, non-linearity is introduced by **NL-FSCX**:
 - **NL-FSCX v2** (used in HSKE-NL-A2, HPKE-NL): an invertible non-linear map
   applied at the start and end of the orbit, composing with the linear FSCX core
   to yield an overall non-linear permutation.
+- **NL-FSCX v3** (used in HSKE-NL-A3, `twk --v3`, `fpe --v3`, `hpke-nl3`): v2's
+  round with a χ layer added (the non-linear step Keccak uses), applied to
+  disjoint rows of 5 and 7 bits.  Every row is active in every round, which is
+  what let its trail bound be proven at the deployed width (TODO #257); it is the
+  variant to prefer.
 
 **Algebraic degree** measures non-linearity: a linear function has degree 1; a
 random-looking function over GF(2)^n has degree close to n.  NL-FSCX v1 and v2
@@ -1187,6 +1196,7 @@ See the TUTORIAL §HCRED section for wire-format details and integration example
 | HPKE | Classical | DLP in GF(2^n)* | Broken by Shor | SP2 §7 | §HPKE |
 | HSKE-NL-A1 | NL/PQC | Non-linear symmetric | Grover only (128-bit PQ) | SP4 §11.1–§11.2 | §HSKE-NL |
 | HSKE-NL-A2 | NL/PQC | Non-linear symmetric | Grover only (128-bit PQ) | SP4 §11.3 | §HSKE-NL |
+| HSKE-NL-A3 | NL/PQC | Non-linear symmetric (χ-hardened round); the variant to prefer | Grover only (128-bit PQ) | SP8 §11.34 | §NL-FSCX v3 |
 | HKEX-RNL | NL/PQC | Ring-LWR (lattice) | Conjectured quantum-hard; ~206 Core-SVP bits at n=1024 (v2.7.19+) | SP4 §11.4–§11.6 | §HKEX-RNL |
 | HPKS-NL | NL/PQC | NL-FSCX + DLP | Partially quantum-hard | SP4 §11.7 | §HPKS-NL |
 | HPKE-NL | NL/PQC | NL-FSCX + DLP | Partially quantum-hard | SP4 §11.8 | §HPKE-NL |
@@ -1197,6 +1207,10 @@ See the TUTORIAL §HCRED section for wire-format details and integration example
 
 ### 11.2 Decision tree: which protocol should I use?
 
+The tree picks by what you need, not by deployment status.  Several of the
+protocols it names are rated demo-only or not for production; `SECURITY.md`'s
+Protocol Status table is authoritative, and wins wherever the two disagree.
+
 ```
 Need to exchange a key?
 ├── Quantum safety required → HKEX-RNL
@@ -1206,7 +1220,8 @@ Need to derive a uniform symmetric key from a DH or Ring-LWR exchange?
 └── Post-hash with HFSCX-256 (--kdf hfscx-256 in CLI, or call hfscx_256 directly)
 
 Need to encrypt data symmetrically?
-├── Post-quantum + non-linear → HSKE-NL-A1 (stream) or HSKE-NL-A2 (permutation)
+├── Post-quantum + non-linear → HSKE-NL-A3 with --aead (recommended: `hske-nla3 --aead`)
+│   or HSKE-NL-A1 (stream) / HSKE-NL-A2 (permutation)
 └── Classical → HSKE
 
 Need a digital signature?

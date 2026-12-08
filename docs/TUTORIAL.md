@@ -246,9 +246,9 @@ $CLI kex --algo hkex-gf --our bob.pem   --their alice_pub.pem --out bob_sk.pem
 int main(void) {
     FILE *urnd = fopen("/dev/urandom", "rb");
 
-    BitArray alice_priv, alice_pub;
-    BitArray bob_priv,   bob_pub;
-    BitArray alice_shared, bob_shared;
+    BitArray alice_priv = BA_INIT, alice_pub = BA_INIT;
+    BitArray bob_priv = BA_INIT, bob_pub = BA_INIT;
+    BitArray alice_shared = BA_INIT, bob_shared = BA_INIT;
 
     ba_rand(&alice_priv, urnd);
     ba_rand(&bob_priv,   urnd);
@@ -335,7 +335,7 @@ divergence and §23 the relaxation.  `encfile`/`decfile` are still 256-bit: the
 #### C
 
 ```c
-BitArray plaintext, key, ciphertext, recovered;
+BitArray plaintext = BA_INIT, key = BA_INIT, ciphertext = BA_INIT, recovered = BA_INIT;
 
 ba_rand(&plaintext, urnd);
 /* key = alice_shared from HKEX-GF above */
@@ -390,7 +390,7 @@ $CLI verify --algo hpks --pubkey sign_pub.pem --in msg.bin --sig sig.pem
 #### C
 
 ```c
-BitArray msg, R, s;
+BitArray msg = BA_INIT, R = BA_INIT, s = BA_INIT;
 ba_rand(&msg, urnd);
 
 hpks_sign(&msg, &alice_priv, &R, &s, urnd);    /* sign   */
@@ -484,7 +484,7 @@ $CLI dec --algo hpke --key enc_key.pem  --in ct.pem  --out recovered.bin
 #### C
 
 ```c
-BitArray plaintext, R_ephem, ciphertext, recovered;
+BitArray plaintext = BA_INIT, R_ephem = BA_INIT, ciphertext = BA_INIT, recovered = BA_INIT;
 ba_rand(&plaintext, urnd);
 
 hpke_encrypt(&plaintext,  &alice_pub,  &R_ephem, &ciphertext, urnd);
@@ -527,7 +527,7 @@ The NL/PQC variants replace the linear FSCX revolve with NL-FSCX (a non-linear, 
 invert construction) and add HKEX-RNL, a lattice-based (Ring-LWR) key exchange. HPKS-NL and
 HPKE-NL still use the same GF(2^256)* key type as HPKS/HPKE — only the symmetric
 sub-protocol is hardened; they are not fully post-quantum. See
-[Security notes](#nlpqc-protocols-hske-nl-a1a2-hkex-rnl-hpks-nl-hpke-nl) for details.
+[Security notes](#nlpqc-protocols-hske-nl-a1a2a3-hkex-rnl-hpks-nl-hpke-nl) for details.
 
 ### HPKS-NL Schnorr signature
 
@@ -539,18 +539,18 @@ moved it onto the hash so the signer's message never becomes NL-FSCX v1's B (TOD
 #### C
 
 ```c
-BitArray msg_nl, k_nl, R_nl, e_nl, s_nl;
+BitArray msg_nl = BA_INIT, k_nl = BA_INIT, R_nl = BA_INIT, e_nl = BA_INIT, s_nl = BA_INIT;
 ba_rand(&msg_nl, urnd);
 ba_rand(&k_nl,   urnd);                              /* per-signature nonce */
 
 gf_pow_ba(&R_nl, &GF_GEN, &k_nl);                   /* R = g^k             */
 hpks_nl_challenge(&e_nl, &R_nl, &msg_nl);          /* NL challenge e      */
-BitArray ae_nl, s_nl2;
+BitArray ae_nl = BA_INIT, s_nl2 = BA_INIT;
 ba_mul_mod_ord(&ae_nl, &alice_priv, &e_nl);
 ba_sub_mod_ord(&s_nl2, &k_nl, &ae_nl);              /* s = k - a·e mod ord */
 
 /* Verify: g^s · C^e == R (same check as HPKS; challenge recomputed with NL) */
-BitArray e_v, gs, Ce, lhs;
+BitArray e_v = BA_INIT, gs = BA_INIT, Ce = BA_INIT, lhs = BA_INIT;
 hpks_nl_challenge(&e_v, &R_nl, &msg_nl);
 gf_pow_ba(&gs, &GF_GEN, &s_nl2);
 gf_pow_ba(&Ce, &alice_pub, &e_v);
@@ -605,7 +605,7 @@ instead of the linear FSCX revolve, hardening the ciphertext against key recover
 #### C
 
 ```c
-BitArray r_nl, R_nl2, enc_nl, ct_nl, dec_nl, pt_nl;
+BitArray r_nl = BA_INIT, R_nl2 = BA_INIT, enc_nl = BA_INIT, ct_nl = BA_INIT, dec_nl = BA_INIT, pt_nl = BA_INIT;
 ba_rand(&r_nl, urnd);
 
 gf_pow_ba(&R_nl2,  &GF_GEN,      &r_nl);    /* ephemeral R = g^r          */
@@ -665,9 +665,9 @@ $CLI dec --algo hske-nla1 --key alice_sk.pem --in ct.pem  --out recovered.bin
 #### C
 
 ```c
-BitArray key;       /* 256-bit key (e.g. from HKEX-GF or HKEX-RNL) */
-BitArray plaintext;
-BitArray N_a1, base_a1, seed_a1, ks, ciphertext, recovered;
+BitArray key = BA_INIT;       /* 256-bit key (e.g. from HKEX-GF or HKEX-RNL) */
+BitArray plaintext = BA_INIT;
+BitArray N_a1 = BA_INIT, base_a1 = BA_INIT, seed_a1 = BA_INIT, ks = BA_INIT, ciphertext = BA_INIT, recovered = BA_INIT;
 
 ba_rand(&key, urnd);
 ba_rand(&plaintext, urnd);
@@ -733,7 +733,7 @@ $CLI dec --algo hske-nla2 --key alice_sk.pem --in ct.pem  --out recovered.bin
 #### C
 
 ```c
-BitArray key2, plaintext2, ciphertext2, recovered2;
+BitArray key2 = BA_INIT, plaintext2 = BA_INIT, ciphertext2 = BA_INIT, recovered2 = BA_INIT;
 
 ba_rand(&key2,       urnd);
 ba_rand(&plaintext2, urnd);
@@ -780,7 +780,7 @@ See SecurityProofs-8.md §11.34.
 #### C
 
 ```c
-BitArray key3, plaintext3, ciphertext3, recovered3;
+BitArray key3 = BA_INIT, plaintext3 = BA_INIT, ciphertext3 = BA_INIT, recovered3 = BA_INIT;
 
 ba_rand(&key3,       urnd);
 ba_rand(&plaintext3, urnd);
@@ -943,7 +943,7 @@ empty-plaintext matrix and tamper-rejection cases).
 #include "herradura.h"
 #include <string.h>
 
-BitArray aead_key, aead_nonce;
+BitArray aead_key = BA_INIT, aead_nonce = BA_INIT;
 ba_rand(&aead_key,   urnd);
 ba_rand(&aead_nonce, urnd);   /* must never be reused with the same key */
 
@@ -1064,13 +1064,13 @@ rnl_keygen(sB, CB, m_blind, urnd);
 
 /* Key agreement with Peikert reconciliation. */
 uint8_t  hintA[RNL_N / 8];
-BitArray kA, kB;
+BitArray kA = BA_INIT, kB = BA_INIT;
 rnl_agree(&kA, sA, CB, hintA, NULL);  /* Alice sends hintA to Bob */
 rnl_agree(&kB, sB, CA, NULL, hintA);  /* Bob uses Alice's hint   */
 /* kA == kB (raw key bits) */
 
 /* KDF: ROL(K, n/8) breaks step-1 degeneracy; NL-FSCX-v1 finalizes. */
-BitArray seed, sk;
+BitArray seed = BA_INIT, sk = BA_INIT;
 ba_rol_k(&seed, &kA, KEYBITS / 8);
 nl_fscx_revolve_v1_ba(&sk, &seed, &kA, I_VALUE);
 ```
@@ -1130,13 +1130,13 @@ use N=32, t=2, rounds=4.  The 128-bit set is N=2304, t=144 (`genpkey --algo hpks
 ```c
 #include "herradura.h"
 
-BitArray seed, e;
+BitArray seed = BA_INIT, e = BA_INIT;
 uint8_t  syndr[SDF_SYNBYTES];
 
 stern_f_keygen(&seed, &e, syndr, urnd);  /* keygen: (seed, e) private; syndr public */
 
 SternSig sig;
-BitArray msg;
+BitArray msg = BA_INIT;
 ba_rand(&msg, urnd);
 
 /* The round count is per-signature, not per-build (TODO #236): allocate for
@@ -1182,18 +1182,18 @@ recover `e'` from the syndrome.
 #include "herradura.h"
 
 /* Keygen: same as HPKS-Stern-F — seed is private, syndrome is public. */
-BitArray seed2, e2;
+BitArray seed2 = BA_INIT, e2 = BA_INIT;
 uint8_t  syndr2[SDF_SYNBYTES];
 stern_f_keygen(&seed2, &e2, syndr2, urnd);
 
 /* Encapsulate: generate fresh error e', compute ct = H·e'^T, derive K. */
-BitArray K_enc, e_prime;
+BitArray K_enc = BA_INIT, e_prime = BA_INIT;
 uint8_t  ct[SDF_SYNBYTES];
 hpke_stern_f_encap(&K_enc, ct, &e_prime, &seed2, urnd);
 /* Send ct to the recipient; keep e_prime secret (demo only). */
 
 /* Decapsulate (demo — known e'): re-derive K from seed and e'. */
-BitArray K_dec;
+BitArray K_dec = BA_INIT;
 hpke_stern_f_decap_known(&K_dec, &e_prime, &seed2);
 /* ba_equal(&K_enc, &K_dec) == 1 */
 /* Production: recover e_prime from ct using a QC-MDPC decoder first. */
@@ -1284,13 +1284,15 @@ $CLI sign   --algo hpks-wots --key otk.pem --in msg.bin --out sig2.pem
 
 /* Keygen: master_seed is the long-term secret; leaf_idx=0 for a one-time key. */
 uint8_t master_seed[KEYBYTES];
-ba_rand_bytes(master_seed, KEYBYTES, urnd);
+if (fread(master_seed, 1, KEYBYTES, urnd) != KEYBYTES) abort();   /* urnd = fopen("/dev/urandom", "rb") */
 
 BitArray sk[WOTS_L], pk[WOTS_L];
+ba_init_array(sk, WOTS_L); ba_init_array(pk, WOTS_L);   /* width-tagged, see BITARRAY.md */
 hpks_wots_keygen(sk, pk, master_seed, /*leaf_idx=*/0);
 
 const uint8_t msg[] = "hello world";
 BitArray sig[WOTS_L];
+ba_init_array(sig, WOTS_L);
 hpks_wots_sign(sig, msg, sizeof msg - 1, master_seed, /*leaf_idx=*/0);
 
 int ok = hpks_wots_verify(msg, sizeof msg - 1, sig, pk);   /* 1 = valid */
@@ -1515,78 +1517,72 @@ the `HERRADURA HCRED PROOF` PEM wire format. The CLI subcommands `cred-issue`,
 > package functions behind them.
 
 ```go
-import (
-    h "herradurakex/herradura"
-    "crypto/rand"
-)
+import h "herradurakex/herradura"
 
 n := 256
 
+// ── Public module polynomial and matrix seed ──────────────────────────────
+mPoly := h.RnlPolyAdd(h.RnlMPoly(n), h.RnlRandPoly(n, h.RnlQ), h.RnlQ)
+seedH := h.NewRandBitArray(n)
+
 // ── User key generation ───────────────────────────────────────────────────
-mPoly  := h.RnlSampleM(n)
-sPoly, cPoly := h.HcredUserKeygen(mPoly, n)
-seedH  := h.NewRandBitArray(n)
-syndr  := h.HcredSyndrome(seedH, sPoly, n)   // []byte, len = n/16
+sPoly, cPoly, e := h.HcredUserKeygen(mPoly, n)   // e = φ(s), never published
+syndr := h.HcredSyndrome(seedH, e, n)            // public syndrome (*big.Int)
 
 // ── Issue credential (issuer = any hpks-stern key) ────────────────────────
 issSeed, issE, issSyndr := h.SternFKeygen(n)
-cred := h.HcredIssue(mPoly, cPoly, seedH, syndr,
-                      issE, issSeed, n)
+cred := h.HcredIssue(mPoly, cPoly, seedH, syndr, n, issE, issSeed, h.SdfRounds)
 
 // ── Prove ─────────────────────────────────────────────────────────────────
 nonce := []byte("session-nonce-42")
 rounds := 4  // demo soundness; use 219 for production
-proof, err := h.HcredProve(sPoly, mPoly, cPoly, seedH, syndr, rounds, nonce, n)
+proof, err := h.HcredProve(sPoly, mPoly, cPoly, seedH, syndr, n, rounds, nonce)
 // err == nil on success
 
 // ── Verify proof ──────────────────────────────────────────────────────────
-ok := h.HcredVerify(mPoly, cPoly, seedH, syndr, proof, rounds, nonce, n)
+ok := h.HcredVerify(mPoly, cPoly, seedH, syndr, proof, n, rounds, nonce)
 // ok == true
 
 // ── Verify proof + issuer credential ─────────────────────────────────────
-ok2 := h.HcredCredVerify(mPoly, cPoly, seedH, syndr,
-                           cred, issSeed, issSyndr, n)
+ok2 := h.HcredCredVerify(mPoly, cPoly, seedH, syndr, n, cred, issSeed, issSyndr)
 // ok2 == true
-_ = ok; _ = ok2; _ = issSeed; _ = issSyndr; _ = cred; _ = err; _ = proof
+_ = ok; _ = ok2; _ = err
 ```
 
 ### Python
 
 ```python
-from primitives import (hcred_phi, hcred_user_keygen, hcred_syndrome,
-                         hcred_prove, hcred_verify, hcred_issue,
-                         hcred_cred_verify, _HCRED_DEFAULT_N)
-import os
+n = h._HCRED_DEFAULT_N    # 32 (demo); C, Go and Python interoperate at 32-256
 
-n = _HCRED_DEFAULT_N    # 32 (demo); C, Go and Python interoperate at 32-256
+# ── Public module polynomial and matrix seed ──────────────────────────────
+m_poly = h._rnl_poly_add(h._rnl_m_poly(n), h._rnl_rand_poly(n, h.RNLQ), h.RNLQ)
+seed_H = h.BitArray.random(n)
 
 # ── User key generation ───────────────────────────────────────────────────
-m_poly, s_poly, c_poly, seed_H, syndr = hcred_user_keygen(n)
-# m_poly  — public module polynomial (Ring-LWR modulus)
+s_poly, c_poly, e = h.hcred_user_keygen(m_poly, n)
 # s_poly  — private secret
 # c_poly  — public LWR commitment  (≈ round(m·s))
-# seed_H  — public matrix seed (BitArray)
-# syndr   — public syndrome (int, n/16 bytes wide)
+# e       — the hidden error vector e = φ(s); never published
+syndr = h.hcred_syndrome(seed_H, e, n)   # public syndrome
 
 # ── Issue credential (issuer = any stern_f keypair) ───────────────────────
-from primitives import stern_f_keygen, hpks_stern_f_sign, hpks_stern_f_verify
-iss_seed, iss_e, iss_syndr = stern_f_keygen(n)
-cred = hcred_issue(iss_e, iss_seed, m_poly, c_poly, seed_H, syndr,
-                    rounds=4, n=n)    # SternSig over the public statement
+iss_seed, iss_e, iss_syndr = h.stern_f_keygen(n)
+cred = h.hcred_issue(m_poly, c_poly, seed_H, syndr, n,
+                     iss_e, iss_seed, iss_syndr, issuer_n=n, rounds=h.SDFR)
+# SternSig over the public statement (m, C, seed_H, y)
 
 # ── Prove ─────────────────────────────────────────────────────────────────
-nonce = b"session-nonce-42"
-rounds = 4             # demo; use _HCRED_CLI_ROUNDS (219) for production
-proof = hcred_prove(s_poly, m_poly, c_poly, seed_H, syndr,
-                     rounds, nonce, n)
+nonce  = b"session-nonce-42"
+rounds = h._HCRED_DEMO_ROUNDS   # demo; the CLIs use 219 for production
+proof = h.hcred_prove(s_poly, m_poly, c_poly, seed_H, syndr, n, rounds, nonce)
 
 # ── Verify proof ──────────────────────────────────────────────────────────
-ok = hcred_verify(m_poly, c_poly, seed_H, syndr, proof, rounds, nonce, n)
+ok = h.hcred_verify(m_poly, c_poly, seed_H, syndr, proof, n, rounds, nonce)
 assert ok
 
 # ── Verify proof + issuer credential ─────────────────────────────────────
-ok2 = hcred_cred_verify(m_poly, c_poly, seed_H, syndr,
-                          cred, iss_seed, iss_syndr, n=n)
+ok2 = h.hcred_cred_verify(m_poly, c_poly, seed_H, syndr, n,
+                          cred, iss_seed, iss_syndr, issuer_n=n)
 assert ok2
 ```
 
@@ -1746,7 +1742,7 @@ import importlib, importlib.util, pathlib, os
 # Seed from OS entropy.
 entropy = os.urandom(32)
 
-d = h.drbg_seed(entropy, personalization=None)
+d = h.drbg_seed(entropy)   # optional personalization: bytes
 
 # Generate output.
 out = h.drbg_generate(d, 64)
@@ -1844,10 +1840,10 @@ m_blind = h._rnl_m_poly(n)
 s, C_pub = h.hkex_rnl_keygen(m_blind, n, h.RNLQ, h.RNLP, h.RNLB)
 
 # Sign
-w, c, z = h._rnl_sigma_sign(s, m_blind, C_pub, n, msg)
+w, c, z = h.rnl_sigma_sign(s, m_blind, C_pub, n, msg)
 
 # Verify
-ok = h._rnl_sigma_verify(m_blind, C_pub, n, msg, w, c, z)
+ok = h.rnl_sigma_verify(m_blind, C_pub, n, msg, w, c, z)
 ```
 
 ### ZKP-NL (NL-FSCX ZKBoo)
@@ -1862,12 +1858,12 @@ R=4 rounds (soundness error (1/3)^4 ≈ 1.2%). Use R=219 for 128-bit soundness.
 #include "herradura.h"
 
 /* Keygen */
-uint32_t A, B, y;
+uint64_t A, B, y;
 zkp_nl_keygen(ZKP_NL_DEFAULT_N, urnd, &A, &B, &y);  /* A secret; B, y public */
 
 /* Prove */
 int rounds = ZKP_NL_DEMO_ROUNDS;    /* 4; use ZKP_NL_PROD_ROUNDS=219 for production */
-ZkpNlRound *proof = zkp_nl_prove(A, B, y, ZKP_NL_DEFAULT_N, rounds, msg, msglen);
+ZkpNlRound *proof = zkp_nl_prove(A, B, y, ZKP_NL_DEFAULT_N, rounds, msg, msglen, urnd);
 
 /* Verify */
 int ok = zkp_nl_verify(B, y, ZKP_NL_DEFAULT_N, rounds, msg, msglen, proof);
@@ -1893,13 +1889,13 @@ ok := h.ZkpNlVerify(B, y, h.ZkpNlDefaultN, h.ZkpNlDemoRounds, msg, proof)
 
 ```python
 # Keygen
-A, B, y = h._zkp_nl_keygen(n)     # A secret; B, y public
+A, B, y = h.zkp_nl_keygen(n)      # A secret; B, y public
 
 # Prove (rounds=4 demo; 219 for 128-bit soundness)
-proof = h._zkp_nl_prove(A, B, y, n, rounds=4, msg=msg)
+proof = h.zkp_nl_prove(A, B, y, n, 4, msg)
 
 # Verify
-ok = h._zkp_nl_verify(B, y, n, rounds=4, msg=msg, proof=proof)
+ok = h.zkp_nl_verify(B, y, n, 4, msg, proof)
 ```
 
 ### CLI usage
@@ -2110,16 +2106,17 @@ FILE *urnd = fopen("/dev/urandom", "rb");
 
 /* Key pairs: each signer holds a private scalar and its GF public key. */
 BitArray secrets[3], pubkeys[3];
+ba_init_array(secrets, 3); ba_init_array(pubkeys, 3);
 for (int j = 0; j < 3; j++) {
     ba_rand(&secrets[j], urnd);
     gf_pow_ba(&pubkeys[j], &GF_GEN_BA, &secrets[j]);
 }
 
-BitArray msg;
+BitArray msg = BA_INIT;
 ba_rand(&msg, urnd);
 
 /* Sign: all secrets and pubkeys known to the coordinator in a demo. */
-BitArray C_agg, R, s;
+BitArray C_agg = BA_INIT, R = BA_INIT, s = BA_INIT;
 hpkst_sign(secrets, pubkeys, 3, &msg, NULL /* auto-generate nonces */, &C_agg, &R, &s, urnd);
 
 /* Verify: identical to single-party HPKS-NL verify. */
@@ -2258,7 +2255,7 @@ runs every (blinder, evaluator) pair of the four CLIs at every width.
 #include "herradura.h"
 
 FILE *urnd = fopen("/dev/urandom", "rb");
-BitArray oprf_k, oprf_r, oprf_alpha, oprf_beta, oprf_F, oprf_check;
+BitArray oprf_k = BA_INIT, oprf_r = BA_INIT, oprf_alpha = BA_INIT, oprf_beta = BA_INIT, oprf_F = BA_INIT, oprf_check = BA_INIT;
 
 /* Key generation (server side) */
 oprf_keygen(&oprf_k, urnd);
@@ -2350,7 +2347,7 @@ server-side record; store it in your database alongside the OPRF key.
 #include "herradura.h"
 
 FILE *urnd = fopen("/dev/urandom", "rb");
-BitArray oprf_key;
+BitArray oprf_key = BA_INIT;
 oprf_keygen(&oprf_key, urnd);         /* server OPRF key — keep secret */
 
 /* Registration (server side) */
@@ -2435,16 +2432,16 @@ APIs above are the integration point.  See
 ```python
 # --- Registration (server side) ---
 oprf_key = h.oprf_keygen()
-record = h.hpake_register("alice", "s3cr3t", oprf_key)
+record = h.hpake_register("alice", b"s3cr3t", oprf_key)
 # record = {"salt": <int>, "B": <int>, "y": <int>}
 # Store record in your user database; oprf_key stays on the server.
 
 # --- Login (both sides) ---
-session_key = h.hpake_login_demo(record, "s3cr3t", oprf_key)
+session_key = h.hpake_login_demo(record, b"s3cr3t", oprf_key)
 # Returns 32-byte session key on success, None on failure.
 assert session_key is not None
 
-wrong_pw = h.hpake_login_demo(record, "wrong", oprf_key)
+wrong_pw = h.hpake_login_demo(record, b"wrong", oprf_key)
 assert wrong_pw is None
 ```
 
@@ -2465,7 +2462,7 @@ project's zero-external-dependency convention.
 ```bash
 python3 Mcp/herradura_mcp_server.py          # run the server directly (stdio)
 python3 Mcp/test_server.py                   # protocol + trust-model regression checks
-python3 docs/examples/mcp/hello_herradura_mcp.py   # end-to-end HKEX-GF exchange + HPKS sign/verify
+python3 docs/examples/mcp/hello_herradura_mcp.py   # end-to-end HKEX-GF exchange, hske-nla3 --aead, HPKS sign/verify
 ```
 
 **Read `Mcp/README.md`'s trust-model section before wiring this into a real agent.**
@@ -2503,7 +2500,9 @@ tool or script needs the exact wire-format string or algo tag, read the JSON, no
 |----------|-----------|-----------|
 | HSKE-NL-A1 | `nl_fscx_revolve_v1` | counter-mode (one-way); rekey after 2^64 blocks (TODO #346) |
 | HSKE-NL-A2 | `nl_fscx_revolve_v2` / `_inv` | revolve-mode (invertible) |
-| HSKE-NL-AEAD | HSKE-NL-A1 + HFSCX-256 MAC | authenticated encryption (recommended) |
+| HSKE-NL-A3 | `nl_fscx_revolve_v3` / `_inv` | revolve-mode over the χ-hardened round; the variant to prefer (SECURITY.md) |
+| HSKE-NL-A3-AEAD | v3 counter keystream + HMAC-HFSCX-256 | authenticated encryption, `hske-nla3 --aead` (recommended) |
+| HSKE-NL-AEAD | HSKE-NL-A1 + HFSCX-256 MAC | authenticated encryption, `hske-nla1 --aead` |
 | HKEX-RNL | Ring-LWR polynomial arithmetic | key exchange |
 | HPKS-NL | HFSCX-256-DS as Schnorr challenge (NL-FSCX v1 until v11.x) | signature |
 | HPKE-NL | `nl_fscx_revolve_v2` / `_inv` | El Gamal encryption |
@@ -2559,7 +2558,8 @@ followed by a length block. The domain IV is the 32-byte ASCII string
 ```c
 /* HKEX-GF */
 void hkex_gf_pubkey(const BitArray *priv, BitArray *pub);
-void hkex_gf_agree (const BitArray *my_priv, const BitArray *their_pub, BitArray *shared);
+int  hkex_gf_agree (const BitArray *my_priv, const BitArray *their_pub, BitArray *shared);
+     /* 1 on success; 0, *shared unset, if their_pub is the identity or zero (TODO #131) */
 
 /* HSKE */
 void hske_encrypt(const BitArray *pt,  const BitArray *key, BitArray *ct);
@@ -2571,8 +2571,9 @@ void hpks_nl_sign(const BitArray *msg, const BitArray *priv, BitArray *R, BitArr
 int  hpks_verify(const BitArray *msg, const BitArray *pub,  const BitArray *R, const BitArray *s);
 
 /* HPKE */
-void hpke_encrypt(const BitArray *pt, const BitArray *pub, BitArray *R, BitArray *ct, FILE *urnd);
-void hpke_decrypt(const BitArray *ct, const BitArray *R,   const BitArray *priv, BitArray *pt);
+int  hpke_encrypt(const BitArray *pt, const BitArray *pub, BitArray *R, BitArray *ct, FILE *urnd);
+int  hpke_decrypt(const BitArray *ct, const BitArray *R,   const BitArray *priv, BitArray *pt);
+     /* both: 1 on success; 0, nothing written, if pub / R is the identity or zero */
 
 /* PQC.  SternSig is heap-backed and carries its own round count since v3.1.0
  * (TODO #236): stern_sig_alloc before signing, stern_sig_free when done, and
@@ -2636,7 +2637,7 @@ N ∈ {32, 64, 128, 256}; assembly and Arduino targets are fixed at N=32 (T=2, r
 Use these protocols for compatibility testing, educational purposes, or in threat
 models that exclude quantum adversaries.
 
-### NL/PQC protocols (HSKE-NL-A1/A2, HKEX-RNL, HPKS-NL, HPKE-NL)
+### NL/PQC protocols (HSKE-NL-A1/A2/A3, HKEX-RNL, HPKS-NL, HPKE-NL)
 
 - **HKEX-GF / HKEX-RNL raw shared secret:** The raw output of `hkex_gf_agree`
   (a GF(2^n) element) and `rnl_agree` (a Ring-LWR reconciliation value) both

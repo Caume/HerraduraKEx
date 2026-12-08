@@ -159,8 +159,8 @@ for a in "${SYM1[@]}" "${ASYM1[@]}" hpke-stern-kem; do
     CASES+=("enc $a, 33 bytes|enc: --algo $a $B32 33 bytes (|enc --algo $a $kf --in $TMP/m33 --out {O}")
 done
 CASES+=(
-"enc hske, 64 bytes|enc: --algo hske $B32 64 bytes (use --algo hske-duplex or encfile|enc --algo hske --key $SK --in $TMP/m64 --out {O}"
-"enc hpke, 64 bytes|enc: --algo hpke $B32 64 bytes (for longer input, encrypt a key|enc --algo hpke --pubkey $TMP/hpke.pub.pem --in $TMP/m64 --out {O}"
+"enc hske, 64 bytes|enc: --algo hske $B32 64 bytes (use encfile --algo hske-nla1 for longer input|enc --algo hske --key $SK --in $TMP/m64 --out {O}"
+"enc hpke, 64 bytes|enc: --algo hpke $B32 64 bytes (for longer input, encrypt a session key with it and the message with encfile --algo hske-nla1|enc --algo hpke --pubkey $TMP/hpke.pub.pem --in $TMP/m64 --out {O}"
 "enc hske-nla1 at 64 bits, 9 bytes|enc: --algo hske-nla1 encrypts one 8-byte block; --in is 9 bytes|enc --algo hske-nla1 --key $SK64 --in $TMP/m9 --out {O}"
 "enc hske-nla1 --aead, 33 bytes|enc: --algo hske-nla1 $B32 33 bytes|enc --algo hske-nla1 --aead --key $SK --in $TMP/m33 --out {O}"
 "enc hske-nla1 --ad X, no --aead|enc: --ad requires --aead|enc --algo hske-nla1 --key $SK --in $TMP/m32 --ad X --out {O}"

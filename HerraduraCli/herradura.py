@@ -2969,10 +2969,10 @@ def _one_block_ok(algo, in_len, nbytes):
     (TODO #378).  The CLIs used to keep the first `nbytes` and drop the rest,
     exit 0, and let `dec` hand back a prefix of the message."""
     if in_len > nbytes:
-        hint = ("use --algo hske-duplex or encfile for longer input"
+        hint = ("use encfile --algo hske-nla1 for longer input"
                 if algo.startswith('hske') else
-                "for longer input, encrypt a key with it and the message "
-                "with --algo hske-duplex")
+                "for longer input, encrypt a session key with it and the "
+                "message with encfile --algo hske-nla1")
         sys.exit(f"enc: --algo {algo} encrypts one {nbytes}-byte block; "
                  f"--in is {in_len} bytes ({hint})")
 

@@ -7,7 +7,13 @@ Run from the repo root:
 Shows an agent driving Mcp/herradura_mcp_server.py over the MCP stdio
 transport (JSON-RPC 2.0, one message per line) to complete, end-to-end:
   1. An HKEX-GF key exchange between two parties ("Alice" and "Bob").
-  2. An HPKS sign/verify round-trip.
+  2. HSKE-NL-A3-AEAD (`hske-nla3 --aead`, the recommended symmetric cipher)
+     under the derived session key.
+  3. An HPKS sign/verify round-trip.
+
+HKEX-GF and HPKS are classical and rated demo-only (SECURITY.md); they keep the
+example short.  A deployment would use hkex-rnl for the key.  Exits non-zero if
+any step fails: a tool error raises, and every result is checked.
 
 No `mcp` SDK is used here (nor by the server) -- see Mcp/herradura_mcp_server.py's
 docstring for why (this project's zero-external-dependency convention). The
@@ -95,16 +101,40 @@ with tempfile.TemporaryDirectory() as tmp:
 
     show("Alice: kex (derive shared secret using Bob's public key)",
          client.call_tool("herradura_kex", {"algo": "hkex-gf", "our": p("alice.pem"),
-                                             "their": p("bob_pub.pem"), "out": p("alice_sk.pem")}))
+                                             "their": p("bob_pub.pem"), "out": p("alice_sk.pem"),
+                                             "kdf": "hfscx-256"}))
     show("Bob: kex (derive shared secret using Alice's public key)",
          client.call_tool("herradura_kex", {"algo": "hkex-gf", "our": p("bob.pem"),
-                                             "their": p("alice_pub.pem"), "out": p("bob_sk.pem")}))
+                                             "their": p("alice_pub.pem"), "out": p("bob_sk.pem"),
+                                             "kdf": "hfscx-256"}))
 
     with open(p("alice_sk.pem")) as f:
         alice_sk = f.read()
     with open(p("bob_sk.pem")) as f:
         bob_sk = f.read()
     print(f"Alice's and Bob's derived session keys match: {alice_sk == bob_sk}\n")
+    if alice_sk != bob_sk:
+        sys.exit("derived session keys differ")
+
+    # ── HSKE-NL-A3-AEAD under the session key ───────────────────────────────
+    print("=== HSKE-NL-A3-AEAD, driven entirely through MCP tool calls ===\n")
+
+    # hske-nla3 encrypts ONE 32-byte block (shorter input is zero-padded, and
+    # dec returns the padded block), so this message is exactly 32 bytes.
+    with open(p("plain.txt"), "wb") as f:
+        f.write(b"meet at the usual place at nine.")
+    show("Alice: enc (hske-nla3, aead)",
+         client.call_tool("herradura_enc", {"algo": "hske-nla3", "key": p("alice_sk.pem"),
+                                             "aead": True, "ad": "header-v1",
+                                             "in": p("plain.txt"), "out": p("ct.pem")}))
+    show("Bob: dec (hske-nla3)",
+         client.call_tool("herradura_dec", {"algo": "hske-nla3", "key": p("bob_sk.pem"),
+                                             "ad": "header-v1",
+                                             "in": p("ct.pem"), "out": p("plain_out.txt")}))
+    with open(p("plain.txt"), "rb") as f1, open(p("plain_out.txt"), "rb") as f2:
+        if f1.read() != f2.read():
+            sys.exit("AEAD round-trip produced different bytes")
+    print("AEAD round-trip recovers the plaintext: True\n")
 
     # ── HPKS sign/verify ─────────────────────────────────────────────────────
     print("=== HPKS sign/verify, driven entirely through MCP tool calls ===\n")
