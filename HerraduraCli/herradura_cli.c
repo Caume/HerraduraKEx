@@ -3558,9 +3558,9 @@ static void one_block_ok(const char *algo, size_t in_len, size_t nbytes)
                  "enc: --algo %s encrypts one %zu-byte block; --in is %zu bytes (%s)",
                  algo, nbytes, in_len,
                  strncmp(algo, "hske", 4) == 0
-                     ? "use --algo hske-duplex or encfile for longer input"
-                     : "for longer input, encrypt a key with it and the message "
-                       "with --algo hske-duplex");
+                     ? "use encfile --algo hske-nla1 for longer input"
+                     : "for longer input, encrypt a session key with it and the "
+                       "message with encfile --algo hske-nla1");
         die(msg);
     }
 }

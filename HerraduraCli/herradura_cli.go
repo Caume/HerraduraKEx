@@ -3416,9 +3416,9 @@ func aeadFlagsOK(cmd, algo string, adSet, aeadSet bool) {
 // encrypts (TODO #378); it used to be cut to its first block with exit 0.
 func oneBlockOK(algo string, inLen, nbytes int) {
 	if inLen > nbytes {
-		hint := "for longer input, encrypt a key with it and the message with --algo hske-duplex"
+		hint := "for longer input, encrypt a session key with it and the message with encfile --algo hske-nla1"
 		if strings.HasPrefix(algo, "hske") {
-			hint = "use --algo hske-duplex or encfile for longer input"
+			hint = "use encfile --algo hske-nla1 for longer input"
 		}
 		fmt.Fprintf(os.Stderr, "enc: --algo %s encrypts one %d-byte block; --in is %d bytes (%s)\n",
 			algo, nbytes, inLen, hint)

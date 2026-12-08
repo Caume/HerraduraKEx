@@ -3059,8 +3059,8 @@ public final class HerraduraCli {
     private static void oneBlockOK(String algo, int inLen, int nbytes) {
         if (inLen > nbytes) {
             String hint = algo.startsWith("hske")
-                ? "use --algo hske-duplex or encfile for longer input"
-                : "for longer input, encrypt a key with it and the message with --algo hske-duplex";
+                ? "use encfile --algo hske-nla1 for longer input"
+                : "for longer input, encrypt a session key with it and the message with encfile --algo hske-nla1";
             throw new CliError("enc: --algo " + algo + " encrypts one " + nbytes
                 + "-byte block; --in is " + inLen + " bytes (" + hint + ")");
         }

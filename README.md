@@ -1,4 +1,4 @@
-# Herradura Cryptographic Suite (v20.0.13)
+# Herradura Cryptographic Suite (v20.0.14)
 
 [![CI](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml/badge.svg)](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml)
 
@@ -85,7 +85,7 @@ The suite builds protocols on top of HKEX-GF, FSCX_REVOLVE, and the v1.5.0 NL-FS
 **Post-quantum / NL-hardened (v1.5.0)** — same four roles, but swap the classical building blocks for the non-linear FSCX variants (NL-FSCX) and a Ring-LWR key exchange, whose hardness is conjectured to survive a quantum attacker (see [`docs/CRYPTOGRAPHY_BASICS.md`](docs/CRYPTOGRAPHY_BASICS.md) §5.1, "Why quantum-resistant matters"):
 
 5. **HSKE-NL-A1** — counter-mode with NL-FSCX v1: $\mathit{ks} = \text{NL-FSCX-revolve-v1}(K, K \oplus \mathit{ctr}, i)$; $E = P \oplus \mathit{ks}$
-6. **HSKE-NL-A2** — revolve-mode with NL-FSCX v2: $E = \text{NL-FSCX-revolve-v2}(P, K, r)$; $D = \text{NL-FSCX-revolve-v2-inv}(E, K, r)$
+6. **HSKE-NL-A2** — revolve-mode with NL-FSCX v2: $E = \text{NL-FSCX-revolve-v2}(P, K, r)$; $D = \text{NL-FSCX-revolve-v2-inv}(E, K, r)$; **HSKE-NL-A3** (`hske-nla3`) is the same mode over NL-FSCX v3, the χ-hardened round, and is the variant to prefer — with `--aead` for integrity (`SECURITY.md`)
 7. **HKEX-RNL** — Ring-LWR key exchange (conjectured quantum-resistant; ring dimension $n=1024$ since v2.7.19 — older $n=256$ keys are insecure, see `MIGRATING.md`): shared $m_\text{blind}$ in $\mathcal R_q = (\mathbb{Z}/q\mathbb{Z})[x]/(x^n+1)$; parties derive $C = \lfloor m_\text{blind} \cdot s \rceil_p$; agreement $K = \lfloor s \cdot \text{lift}(C_2) \rceil_{p'}$
 8. **HPKS-NL** — NL-hardened Schnorr: $e = \text{NL-FSCX-revolve-v1}(R, P, i)$
 9. **HPKE-NL** — NL-hardened El Gamal: $E = \text{NL-FSCX-revolve-v2}(P, \text{enc-key}, i)$; $D = \text{NL-FSCX-revolve-v2-inv}(E, \text{dec-key}, i)$
@@ -436,7 +436,7 @@ docs/
   CRYPTOGRAPHY_BASICS.md                            — cryptography fundamentals primer (no prior background required)
   INTRODUCTION.md                                   — plain-language cryptographic concepts primer
   TUTORIAL.md                                       — integration tutorial (C/Go/Python API recipes)
-  examples/                                         — minimal runnable examples (C, Go, Python)
+  examples/                                         — minimal runnable examples (C, Go, Python, MCP)
 ```
 
 ---

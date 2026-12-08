@@ -2,6 +2,31 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.14] - 2026-12-08
+
+**Guides and examples audited against the shipped API (TODO #438).**  Every
+TUTORIAL.md code block was run or compiled against the suite; the failures and the
+fixes are listed in TODO #438.  In short:
+
+- The `docs/examples` hello programs (C, Go, Python, MCP) now exit non-zero when a
+  check fails -- before, CI ran them but could not see a failure -- and each ends on
+  HSKE-NL-A3-AEAD, the recommended symmetric cipher, with a tamper-rejection check.
+  They say which primitives SECURITY.md rates demo-only.
+- TUTORIAL.md: 27 C `BitArray` declarations (and 3 arrays) gained a width, so its C
+  blocks no longer abort with E_WIDTH; three wrapper prototypes now show their `int`
+  return; the HCRED (Python and Go), ZKP-NL, ZKP-RNL, DRBG, PAKE and WOTS blocks match
+  the current API.
+- README.md, INTRODUCTION.md and TUTORIAL.md's protocol summary now list HSKE-NL-A3
+  and recommend `hske-nla3 --aead`.
+
+**The over-long-input hint no longer recommends a research-only mode (TODO #439).**
+When a single-block `enc --algo` gets more than one block, all four CLIs suggested
+`--algo hske-duplex`, which SECURITY.md rates "Research — do not deploy".  They now
+say "use encfile --algo hske-nla1 for longer input" (the `hske*` algorithms) or "for
+longer input, encrypt a session key with it and the message with encfile --algo
+hske-nla1" (the asymmetric ones).  Only the refusal text changes; what is refused does
+not.  `CliTest/test_single_block_enc.sh` matches both texts in all four CLIs.
+
 ## [20.0.13] - 2026-12-07
 
 **TODO #436 (split from #257), closed adverse: exact r-round trail search cannot prove v2's

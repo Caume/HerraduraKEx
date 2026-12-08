@@ -9,15 +9,34 @@
  *  The herradura package lives at herradurakex/herradura (see go.mod in the
  *  repo root).  Copy or vendor the herradura/ directory into your own module
  *  and adjust the import path to match your module name.
+ *
+ *  What to deploy (SECURITY.md is authoritative): HKEX-GF, classical HSKE and
+ *  HPKS-Stern-F appear below for orientation and are rated demo-only / not for
+ *  production.  The production-track path is HKEX-RNL for the key, then
+ *  HSKE-NL-A3-AEAD (`hske-nla3 --aead` in the CLIs) for the data -- the last
+ *  two sections.  Exits non-zero if any check fails.
  */
 
 package main
 
 import (
+	"bytes"
 	"fmt"
+	"os"
 
 	. "herradurakex/herradura"
 )
+
+var failed int
+
+func check(ok bool, good, bad string) {
+	if ok {
+		fmt.Println("✓ " + good)
+	} else {
+		fmt.Println("✗ " + bad)
+		failed++
+	}
+}
 
 func main() {
 	const n = 256
@@ -39,11 +58,7 @@ func main() {
 
 	fmt.Printf("Alice shared: %x\n", aliceShared)
 	fmt.Printf("Bob   shared: %x\n", bobShared)
-	if aliceShared.Equal(bobShared) {
-		fmt.Println("✓ shared secrets agree")
-	} else {
-		fmt.Println("✗ shared secrets differ!")
-	}
+	check(aliceShared.Equal(bobShared), "shared secrets agree", "shared secrets differ!")
 
 	// ── HSKE: symmetric encryption with the derived shared key ───────────────
 	fmt.Println("\n=== HSKE symmetric encryption ===")
@@ -55,11 +70,7 @@ func main() {
 	fmt.Printf("Plaintext : %x\n", plaintext)
 	fmt.Printf("Ciphertext: %x\n", ciphertext)
 	fmt.Printf("Recovered : %x\n", recovered)
-	if plaintext.Equal(recovered) {
-		fmt.Println("✓ decryption correct")
-	} else {
-		fmt.Println("✗ decryption failed!")
-	}
+	check(plaintext.Equal(recovered), "decryption correct", "decryption failed!")
 
 	// ── HKEX-RNL: Ring-LWR key exchange (PQC-hardened) ───────────────────────
 	// The RNL ring dimension is RnlN (1024), NOT the 256-bit key width used
@@ -85,12 +96,7 @@ func main() {
 
 	fmt.Printf("sk (Alice): %x\n", skA)
 	fmt.Printf("sk (Bob)  : %x\n", skB)
-	if kA.Equal(kB) {
-		fmt.Println("✓ Ring-LWR keys agree")
-	} else {
-		fmt.Println("✗ Ring-LWR key disagreement!")
-	}
-	_ = skA; _ = skB
+	check(kA.Equal(kB), "Ring-LWR keys agree", "Ring-LWR key disagreement!")
 
 	// ── HPKS-Stern-F: code-based signature (PQC) ─────────────────────────────
 	fmt.Printf("\n=== HPKS-Stern-F (N=%d, t=%d, rounds=%d) ===\n",
@@ -100,9 +106,25 @@ func main() {
 	msg := NewRandBitArray(n)
 	sig := HpksSternFSign(msg, e, seed, SdfRounds)
 
-	if HpksSternFVerify(msg, sig, seed, syn) {
-		fmt.Println("✓ Stern-F signature verified")
-	} else {
-		fmt.Println("✗ Stern-F signature invalid!")
+	check(HpksSternFVerify(msg, sig, seed, syn), "Stern-F signature verified", "Stern-F signature invalid!")
+
+	// ── HSKE-NL-A3-AEAD: the recommended symmetric cipher (TODO #430) ────────
+	// Encrypt-then-MAC over a counter keystream from NL-FSCX v3, keyed here
+	// with the HKEX-RNL session key.  The nonce must be fresh for every
+	// message under one key.
+	fmt.Println("\n=== HSKE-NL-A3-AEAD (authenticated encryption) ===")
+
+	pt := []byte("hello, Herradura")
+	ad := []byte("header-v1")
+	nonce := NewRandBitArray(n)
+	ct, tag := HskeNla3AeadEncrypt(skA, nonce, ad, pt)
+	got, ok := HskeNla3AeadDecrypt(skB, nonce, ad, ct, tag)
+	check(ok && bytes.Equal(got, pt), "AEAD round-trip correct", "AEAD round-trip failed!")
+	badCt := append([]byte{ct[0] ^ 1}, ct[1:]...)
+	_, ok = HskeNla3AeadDecrypt(skB, nonce, ad, badCt, tag)
+	check(!ok, "tampered ciphertext rejected", "tampered ciphertext accepted!")
+
+	if failed > 0 {
+		os.Exit(1)
 	}
 }

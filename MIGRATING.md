@@ -2120,7 +2120,7 @@ single-block `--algo`, or passes `--ad` or `--aead` to an `--algo` that does not
   `dec` returned that prefix. It is now refused:
 
   ```
-  enc: --algo hske encrypts one 32-byte block; --in is 64 bytes (use --algo hske-duplex or encfile for longer input)
+  enc: --algo hske encrypts one 32-byte block; --in is 64 bytes (use encfile --algo hske-nla1 for longer input)
   ```
 
   Shorter input is still accepted and comes back from `dec` zero-padded to the block, as

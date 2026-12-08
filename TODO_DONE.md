@@ -28481,3 +28481,60 @@ discount the median r*/n falls below 0.1, so the check fires.  No rating moves.
 Status: **DONE v20.0.13**
 
 ---
+
+### #438: guides and examples audited against the shipped API (v20.0.14)
+
+A check that everything works and that the guides match the latest algorithm
+changes.  Every TUTORIAL.md code block was executed or compiled against the shipped
+suite (24 Python, 25 C; the 24 Go blocks were checked for identifiers that no longer
+exist, and the rewritten one compiled and run).  Found and fixed:
+
+- **The hello examples could not fail.**  `docs/examples/{c,go,python}` printed a
+  cross on a failed check and exited 0, so CI ran them without being able to catch a
+  broken one; the MCP example never checked the derived keys matched.  Each now exits
+  non-zero on any failed check (each shown to fire with a forced failure).
+- **The examples skipped the recommended cipher** and presented demo-only primitives
+  without saying so.  Each now ends on HSKE-NL-A3-AEAD (with a tamper-rejection
+  check), says what SECURITY.md rates the other primitives, and the MCP example runs
+  `hske-nla3 --aead` through the server with `--kdf hfscx-256`.
+- **TUTORIAL.md's C blocks aborted with E_WIDTH**: 27 `BitArray` declarations and 3
+  arrays had no width (BITARRAY.md); they now use `BA_INIT` / `ba_init_array`.  The
+  wrapper prototype list had `hkex_gf_agree`, `hpke_encrypt` and `hpke_decrypt` as
+  `void` (they return 1 / 0 since TODO #131); the ZKP-NL block used `uint32_t` keys
+  and omitted `zkp_nl_prove`'s `urnd`; the WOTS block called `ba_rand_bytes`, which
+  does not exist.
+- **Five TUTORIAL.md Python blocks and one Go block were stale**: HCRED (both
+  languages: every call's signature had changed, and `RnlSampleM` no longer exists),
+  `rnl_sigma_*` / `zkp_nl_*` under their old underscore names, `drbg_seed(...,
+  personalization=None)`, and PAKE passwords passed as `str`.
+- **HSKE-NL-A3 was missing** from README.md's protocol list, INTRODUCTION.md (protocol
+  table, decision tree, NL-FSCX section, AEAD section) and TUTORIAL.md's protocol
+  summary, which still called the A1-based AEAD the recommended one.  INTRODUCTION's
+  decision tree now says SECURITY.md's status table is authoritative.
+
+Status: **DONE v20.0.14**
+
+---
+
+### #439: the over-long-input hint recommends a research-only mode
+
+Found by TODO #438.  When `enc --algo hske-nla2` / `hske-nla3` gets more than one
+32-byte block, all four CLIs refuse it with "use --algo hske-duplex or encfile for
+longer input" (`HerraduraCli/herradura.py` ~2972,
+`herradura_cli.c` ~3561, `herradura_cli.go` ~3421, `HerraduraCli.java` ~3062).
+SECURITY.md rates HSKE-Duplex "Research — do not deploy", so the CLI points users at
+a mode the project tells them not to use.  Decide what the hint should say (for
+example `encfile`, whose AEAD is HSKE-NL-A1-based, or nothing), change it in all four
+ports, and update any test that matches the text.
+
+Fixed in v20.0.14: the `hske*` hint is now "use encfile --algo hske-nla1 for longer
+input", and the asymmetric single-block hint "for longer input, encrypt a session key
+with it and the message with encfile --algo hske-nla1", identically in all four
+CLIs.  `CliTest/test_single_block_enc.sh` matches both full texts (it failed 4 cases,
+one per CLI, until its hpke row was updated, so a port that drifts is caught), and
+MIGRATING.md §40's quoted refusal is updated.  `encfile --algo hske-nla1` was run on
+a 5000-byte file and round-trips.
+
+Status: **DONE v20.0.14**
+
+---
