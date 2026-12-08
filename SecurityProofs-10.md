@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.97** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key · A Coupled v3 Floor for Every Key · Pair Rows for the v3 Floor · The Row Below the Top · The v2 Sweep Bound · The v2 Linear Certificate · The Period Series to n = 22
+> - **Part 10 — §11.43–§11.98** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key · A Coupled v3 Floor for Every Key · Pair Rows for the v3 Floor · The Row Below the Top · The v2 Sweep Bound · The v2 Linear Certificate · The Period Series to n = 22 · Exact Trail Search at n = 256
 
 ---
 
@@ -2928,3 +2928,35 @@ If every later period kept one measured ratio r, E[μ] would level at E[μ at 22
 ### 11.97.4 What it changes
 
 Item (1) of #257 asked whether the ratio holds or keeps falling. Over the first period past n = 20, in n = 256's class, it holds: the fall did not steepen. This is evidence for the v2 conjecture behind HSKE-NL-A2 and `twk`, not a proof of it: one more measured period, and nothing here excludes a later period falling faster. No rating moves; both rows stay production-track (conjectured).
+
+---
+
+## 11.98 Exact trail search at n = 256 cannot prove v2's bar — TODO #436, split from #257 (v20.0.13)
+
+Reproduce with `python3 SecurityProofsCode/v2_trail_search_reach.py`; it exits non-zero if a finding below stops reproducing. It reads the pinned exact W(1..2n) of `v2_transient_series.json` and solves nothing.
+
+### 11.98.1 The route
+
+For one key let W(r) be the least weight of any r-round trail. W is superadditive, so by Fekete's lemma μ = sup W(r)/r (`v2_discount_share.py` §1 gates both facts). So W(r)/r is a **proven** floor on that key's μ for every r. An exact r-round search at the deployed width — a SAT/SMT model of addition by a constant, as in Azimi et al. (ePrint 2020/1025), with its weight error subtracted — would give proven per-key floors at n = 256, leaving only the average over keys statistical. The literature review that split #436 and #437 from #257 ranked it first.
+
+It stands or falls on r*, the fewest rounds at which W(r)/r clears the bar on μ (1.71 differential, 0.865 linear), because W(r) = μ·r + c(r) with a start-up discount c < 0 (§11.57).
+
+### 11.98.2 The rounds it needs
+
+Over the 1243 pinned stratified keys, n = 10..20, among keys whose μ is at least 1.3× the bar (so that "never reaches" does not set the median):
+
+| n | differential: median r*/n | linear: median r*/n |
+|---|---|---|
+| 14 | 0.57 | 0.57 |
+| 16 | 0.56 | 0.56 |
+| 17 | 0.47 | 0.53 |
+| 19 | 0.47 | 0.53 |
+| 20 | 0.45 | 0.45 |
+
+The median drifts down slowly, so scaling it to n = 256 (115–128 rounds) is not the argument. The argument is the discount. W(r)/r ≥ bar means r ≥ |c(r)| / (μ − bar), and |c| grows with n: E[c(2n)]/n is −0.45 differential and −0.24 linear at n = 20, and still deepening, and c(r) is already about that deep a few rounds in (§11.57.3(b)). Holding the discount at its n = 20 share and setting μ to the highest level any measured period ratio extrapolates to (3.46 and 2.38, §11.97.3) — both choices favour the search — the typical key at n = 256 still needs about **66 rounds differential and 40 linear**. Exact trail searches over ARX words of 64–128 bits reach roughly 20 rounds.
+
+Every key whose own μ is below the bar never reaches it, as Fekete's bound W(r)/r ≤ μ requires. The control removes the discount (W(r) := μ·r): the median r*/n then falls below 0.1 at every width, so the 0.4 check fires — the finding is the discount, not the bar.
+
+### 11.98.3 What it changes
+
+An exact search proves floors only for r far below n/2 at n = 256, where W(r)/r is still mostly discount. TODO #436 is closed with this adverse finding. No rating moves: HSKE-NL-A2 and `twk` stay "Production-track (conjectured)". TODO #437 — the annealed model of §11.37 made rigorous by Markov's inequality over δ — is the open sibling.

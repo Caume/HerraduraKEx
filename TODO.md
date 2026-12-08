@@ -793,9 +793,70 @@ first input since its Matyas-Meyer-Oseas compression (#351, v11.0.0), so a trail
 there, but it is bounded directly at n = 256 (§11.75.4: at least 336 over 192 rounds), not
 by extrapolating a width series.  The rows inheriting the hash (HPKS-WOTS, HPKS-XMSS,
 ZKP-RNL and, since v12.0.0, the HPKS-NL challenge and the Stern hash) inherit that bound.
-This item can therefore DEMOTE those four rows but cannot promote anything: their
-ratings are already production-track (conjectured), and no measurement short of a bound
-at n = 256 would remove the conjecture.
+This item can therefore DEMOTE those four rows but cannot promote anything: the two v2
+rows (HSKE-NL-A2, `twk`) are production-track (conjectured), and no measurement short of a
+bound at n = 256 would remove the conjecture; the two v3 rows dropped "(conjectured)" in
+v20.0.10 on the proven every-key floor, and a flaw found in that proof would restore it.
+
+**Split from the literature review after v20.0.12:** TODO #436 (proven per-key floors
+from exact r-round trail search at n = 256; closed adverse in v20.0.13, SecurityProofs-10.md
+§11.98) and TODO #437 (the annealed model made rigorous by Markov's inequality over delta).
+
+Status: **OPEN**
+
+---
+
+### #437: v2, the annealed model made rigorous by Markov's inequality over delta (split from #257)
+
+Split from TODO #257.  SecurityProofs-9.md §11.37's annealed model treats the round
+graph's edges as independent; §11.38 computes its moments exactly.  Instead, compute
+EXACTLY the expected number, over delta, of closed trails of length <= L whose mean
+weight is <= lambda: stack L rounds and sweep bit columns with a transfer matrix
+(M couples neighbouring columns; delta's bit is shared down each column, which is
+where the Markov-cipher assumption fails for v2 and here is handled), weighted by
+delta's exact preimage counts (SecurityProofs-10.md, the δ preimage section).
+Markov's inequality then bounds the share of keys with a cheap cycle of length <= L, at
+n = 256, at a cost linear in n and exponential in L.
+
+**Known limit:** it says nothing about cycles longer than L, and the measured optimal
+cycles are 10-22 long at n = 7..11; open trails do not escape this, because counting
+them brings back a 2^n factor for the starting node.  So it is a partial result unless
+paired with an argument for long cycles.  First step: at n <= 17, compare the bound for
+L = 4..8 with the exact per-key mu and the lengths of the optimal cycles.
+
+**First step (v20.0.13, prototype in the scratchpad, not gated).**  Dense per-delta
+matrices at n = 7, 8 and 10 (n = 9 was also run, but 9 is divisible by 3, so M is
+singular and every mu is 0).  P is the xdp+ transfer matrix on nonzero differences
+(P[a,b] = DDT[Ma][b] / 2^n), A the linear one (A[u,u'] = |corr(u, M u')| of
+x -> x + delta); traces of (P^t)^l for l <= L = 8 give the bound
+P[mu_L <= lambda] <= sum_l min_t 2^(t lambda l) E_delta[tr((P^t)^l)] / l.  The matrices
+match certified_cycle_mean.c exactly (16/16 keys at n = 7).  n = 10 (556 delta classes)
+took 6.4 h on 7 cores.
+
+- **Over all keys the bound is useless** (above 1 at every lambda): cheap cycles cluster
+  in the affine-delta keys and the keys with many trailing zeros in delta, and Markov's
+  inequality pays for the cluster's size, not its probability.  Dropping the affine
+  deltas alone takes the differential bound at lambda = 0.5 from 4.93 to 0.087 at n = 7.
+- **Per class of tz(delta)** (lambda = 0.6 x the non-affine E[mu]; diff / lin):
+
+  | class | n = 7 | n = 8 | n = 10 | truth at n = 10 |
+  |---|---|---|---|---|
+  | tz = 0 (about half the keys) | 0.0059 / 0.0171 | 0.159 / 0.090 | 0.0047 / 0.0182 | 0 / 0 |
+  | tz = 1 | 0.094 / 0.121 | 2.65 / 1.8 | 3.31 / 2.39 | 0.084 / 0.167 |
+  | tz >= 2 | 0.15 - 25 | 5.4 - 26 | 2.0 - 28 | 0.07 - 0.84 |
+
+- **Reading.**  For tz = 0 the bound is small at n = 7 and 10 and loose only at n = 8,
+  the power-of-two width (where the true share is also nonzero, 1-2%), so it does NOT
+  loosen steadily with n -- the n = 7 -> 8 reading in the first draft of this note was
+  the n = 8 outlier.  For every tz >= 1 class the bound is above 1 at n = 8 and 10, and
+  those classes hold about half the keys.  So as it stands the route bounds at most the
+  tz = 0 half, and only for cycles of length <= 8.
+- **Next, if pursued:** (1) a cluster-aware count for the tz >= 1 classes (count each
+  cheap cycle once per delta, or condition on the low tz(delta) bits of delta, which
+  the cheap cycles live on); (2) the absolute bar (lambda = 1.71 / 0.865) instead of a
+  fraction of E[mu]; (3) the long-cycle argument the Known limit asks for.  n = 11 (1110
+  classes, about 8x the cost per class) is out of reach of the dense prototype; a
+  transfer-matrix (column-sweep) count, as first planned, is needed to go wider.
 
 Status: **OPEN**
 

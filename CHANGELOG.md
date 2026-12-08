@@ -2,6 +2,34 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.13] - 2026-12-07
+
+**TODO #436 (split from #257), closed adverse: exact r-round trail search cannot prove v2's
+bar at n = 256.**  For one key, W(r)/r is a proven floor on mu for every r (W is
+superadditive; Fekete), so an exact r-round search at the deployed width -- a SAT/SMT model
+of addition by a constant (Azimi et al., ePrint 2020/1025) -- would give proven per-key
+floors with no width extrapolation.  The new findings gate `v2_trail_search_reach.py` reads
+the rounds r* it needs off the pinned exact W(1..2n) of `v2_transient_series.json` (1243
+stratified keys, n = 10..20; no solves).  Among keys with mu >= 1.3x the bar the median r*/n
+is 0.45-0.57; and since W(r)/r >= bar needs r >= |c(r)| / (mu - bar), with the start-up
+discount c at -0.45 n (differential) and -0.24 n (linear) and deepening, the typical key at
+n = 256 needs about 66 and 40 rounds even with mu at its highest extrapolated level --
+against ~20 rounds for exact ARX trail search.  Control: without the discount the median
+r*/n falls below 0.1, so the check fires.  SecurityProofs-10.md §11.98; Part 10's range
+is now §11.43-§11.98.  No rating moves.
+
+**TODO #437 opened (split from #257): the annealed model made rigorous by Markov's
+inequality over delta.**  Filed from the same literature review (Sparx/LAX, KMT, the
+"Do NOT misuse the Markov cipher assumption" paper, carry-chain work in ePrint 2026/775 and
+2026/2013).  First-step prototype at n = 7, 8 and 10 (recorded in the TODO, no gate
+yet): over all keys the bound exceeds 1, because cheap cycles cluster in keys with
+trailing zeros in delta; for the tz(delta) = 0 half of the keys it is small at n = 7 and
+10 (0.005 / 0.018 at lambda = 0.6 E[mu]) and loose only at the power-of-two n = 8, while
+every tz >= 1 class stays above 1.  Still open.
+
+**TODO #257's reach paragraph corrected:** it still called all four rows it covers
+"production-track (conjectured)"; the two v3 rows dropped "(conjectured)" in v20.0.10.
+
 ## [20.0.12] - 2026-12-07
 
 **TODO #257, twenty-fifth pass: the period series to n = 22.**  P(19) = E[mu_22] - E[mu_19],

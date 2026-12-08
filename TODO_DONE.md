@@ -28439,3 +28439,45 @@ change.
 
 Status: **DONE v20.0.12** — the `highspy` row in `SecurityProofsCode/CLAUDE.md` now names `v2_lin_cert.py` and what it does without the package.
 
+---
+
+### #436: v2, proven per-key floors at n = 256 from exact r-round trail search (split from #257)
+
+Split from TODO #257.  For one key, let W(r) be the least weight of any r-round trail.
+W is superadditive, so by Fekete's lemma mu = sup W(r) / r, and W(r) / r is a PROVEN
+floor on that key's mu for every r (v2_discount_share.py §1 already gates the lemma).
+An exact r-round search at n = 256 (a SAT/SMT model of addition by a constant, e.g.
+Azimi et al., ePrint 2020/1025, with its weight error subtracted for soundness) would
+give proven per-key floors at the deployed width, leaving only the key average
+statistical.  Its risk is the start-up discount c(r) = W(r) - mu * r: the rounds needed
+grow like |c| / (mu - bar).
+
+**First test (no new solves, from v2_transient_series.json's 1243 keys, n = 10..20):**
+the least r with W(r) / r >= the n = 256 bar (1.71 differential, 0.865 linear).
+
+| n | differential: median r / n, 90th pct | linear: median r / n, 90th pct | E[c(2n)] / n (diff / lin) |
+|---|---|---|---|
+| 14 | 0.61, 1.43 | 0.71, 1.14 | -0.32 / -0.17 |
+| 17 | 0.53, 0.82 | 0.53, 0.94 | -0.40 / -0.20 |
+| 20 | 0.50, 1.00 | 0.50, 1.00 | -0.44 / -0.23 |
+
+The needed r settles near n / 2 for the median key and near n for the 90th percentile;
+11-14% of keys at n = 20 do not reach the bar within 2n rounds at all (their own mu is
+below it).  At n = 256 that is about 128 rounds for the median key, and the discount
+(-0.44 n and deepening, §11.57) is about -110 bits.  Exact trail search over a
+256-bit word reaches roughly 10-20 rounds in the ARX literature, so this route cannot
+reach the bar at the deployed width.  Unweighted by stratum; the stratified figures
+would move the medians by little, not by the factor of ~6 the search would need.
+
+**Closed adverse (v20.0.13).**  `SecurityProofsCode/v2_trail_search_reach.py` gates it
+from the pinned file, with stratum weights; SecurityProofs-10.md §11.98.  The stratified
+all-key median mixes in the keys that never reach the bar, and their share falls with n, so
+the gate scores the keys with mu >= 1.3x the bar (median r*/n 0.45-0.57 over n = 14..20)
+and the discount argument: r >= |c(r)| / (mu - bar), with |c| at its n = 20 share and mu at
+the highest extrapolated level (3.46 / 2.38, §11.97), is still about 66 rounds differential
+and 40 linear at n = 256, against ~20 for exact ARX trail search.  Control: without the
+discount the median r*/n falls below 0.1, so the check fires.  No rating moves.
+
+Status: **DONE v20.0.13**
+
+---
