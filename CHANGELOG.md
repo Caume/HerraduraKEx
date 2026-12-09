@@ -2,6 +2,20 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.16] - 2026-12-09
+
+**TODO #437: the Moebius (primitive-cycle) correction of the Chernoff trace bound.**
+Scratchpad prototype at n = 7, 8 and 10, recorded in the TODO; no gate yet.
+Q_l(t) = (1/l) sum_{d | l} mu(l/d) tr((P^(o t l/d))^d) counts each primitive cycle once
+and needs only integer-exponent traces at integer t, so a column sweep can compute it.
+At n = 7 it matches a brute-force primitive-walk sum to 1.4e-13, and the uncorrected
+trace disagrees with that sum on 180 of 240 cells.  It about halves the bound at n = 8
+(tz = 1: 2.65 / 1.8 -> 1.11 / 1.01) but gains only about 10% at n = 10 (3.31 / 2.39 ->
+3.01 / 2.16): the remaining 3-4x over the exact cycle count is the Chernoff weighting,
+not repetition.  Using one t per class, as a column sweep must, costs a further
+2.6-2.8x on the differential axis at n = 10.  No scalable form of the bound goes below
+1 for any tz >= 1 class yet.  Still open.  No rating moves.
+
 ## [20.0.15] - 2026-12-08
 
 **TODO #437: a cluster-aware count for the tz(delta) >= 1 classes.**  Scratchpad

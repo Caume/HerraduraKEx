@@ -898,6 +898,41 @@ lambda = 0.6 x the non-affine E[mu], L = 8.
   minimum-cycles-per-key argument (or a separate treatment) for the tz >= 3 class;
   then items (2)-(4) of the first step's list.
 
+**Moebius correction of the Chernoff bound (v20.0.16, scratchpad prototype, not
+gated).**  A cycle repeated k times sits in the trace at exponent t k, so with
+Z_d(s) = tr((P^(o s))^d) (entrywise power s), the primitive part is
+Q_l(t) = (1/l) sum_{d | l} mu(l/d) Z_d(t l/d): the Chernoff sum over primitive cycles of
+length l, each once.  With integer t it needs only integer-exponent traces, so a column
+sweep can compute it.  Checks: at n = 7, Q_l(t) matches a brute-force sum over
+primitive closed walks (l <= 4, 240 cells) to 1.4e-13, and the uncorrected Z_l(t) / l
+disagrees on 180 of them (the control fires); every key with a cheap cycle scores >= 1
+and >= its exact primitive count.  n = 10, diff / lin:
+
+  | class (share of keys) | truth | trace bound | Moebius | integer t | one t per class | exact |
+  |---|---|---|---|---|---|---|
+  | tz = 0 (49%) | 0 / 0 | 0.0047 / 0.018 | 0.0035 / 0.018 | 0.0035 / 0.018 | 0.0035 / 0.018 | 0 / 0 |
+  | tz = 1 (26%) | 0.084 / 0.167 | 3.31 / 2.39 | 3.01 / 2.16 | 3.05 / 2.16 | 8.34 / 2.33 | 0.73 / 0.74 |
+  | tz = 2 (7%) | 0.074 / 0.074 | 2.92 / 1.98 | 2.51 / 1.79 | 2.52 / 1.79 | 6.42 / 2.08 | 0.65 / 0.54 |
+  | tz >= 3 (18%) | 0.511 / 0.415 | 16.9 / 14.0 | 15.5 / 12.8 | 18.9 / 12.9 | 30.9 / 15.9 | 4.97 / 3.65 |
+
+- **The correction is small at n = 10** (about 10%).  At n = 8 it about halves the
+  bound (tz = 1: 2.65 / 1.8 -> 1.11 / 1.01), which does not carry to n = 10.  The
+  Chernoff form stays 3-4x above the exact count: the excess is the exponential weight
+  on very cheap cycles, not repetition.
+- **Integer t is nearly free; one t per class is not.**  A column sweep computes
+  E_delta at a fixed t, so t cannot follow the key; at n = 10 that costs 2.6-2.8x on the
+  differential axis (10-15% on the linear one).  Keys whose deltas share their low bits
+  share their cheap cycles, so splitting each class by delta's next low bits, with a t
+  per part, should recover most of it.
+- **Reading.**  As it stands, no scalable form of the bound goes below 1 for any
+  tz >= 1 class.  Beating the Chernoff excess needs a sharper tail than Chernoff, e.g.
+  weight-bucketed counts per low-bit pattern, not yet checked to be column-sweep
+  computable.
+- **Next, if pursued:** (1) the low-bit split of each class with a t per part;
+  (2) a sharper-than-Chernoff tail that a column sweep can compute; then the earlier
+  lists' remaining items (tz >= 3 multiplicity, the absolute bars, the column sweep past
+  n = 10, long cycles).
+
 Status: **OPEN**
 
 ---
