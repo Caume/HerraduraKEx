@@ -23,7 +23,21 @@ tz = 1: 8.34 -> 4.60; per key 3.05).  The control is a split into the same numbe
 parts by the high bits, or at random.  It does as well (random median 4.28), so the
 gain comes from the number of parts, not from shared low bits.  Even per key, the bound
 stays >= 1 for every tz >= 1 class.  The only remaining route is a sharper tail than
-Chernoff; the TODO records a weight-bucket candidate.  Still open.  No rating moves.
+Chernoff.
+
+**TODO #437, step (2): two sharper-than-Chernoff tails.**  A weight-bucket count
+(edge weights rounded down to a 1/q grid, primitive cheap walks counted per key) is
+valid on every key and reaches the exact cycle count by q = 8-16 (n = 10 tz = 1: 0.74 /
+0.98 at q = 8).  It is not a column-sweep quantity, though, so it only marks how tight a
+bound can get.  The scalable one is a polynomial of the integer-t moments: replace
+Chernoff's single (p / theta)^t by the best f = sum_t d_t (p / theta)^t, with f >= 1 above
+theta and >= 0 below.  Coefficients may be negative, the best f is a linear program,
+and validity is made exact.  With one polynomial per tz class it takes the
+differential axis at n = 10 from 8.34 / 6.42 to 1.75 / 1.63 (tz = 1 / 2), better than a
+Chernoff t chosen per key.  It gives the first column-sweep bound below 1 for a tz >= 1
+class (n = 8 tz = 1 differential, 0.69).  The linear axis gains 5-20%.  Every hot key
+scores >= 1 and none < 0; both controls fire.  Still open: more moments next.  No rating
+moves.
 
 ## [20.0.15] - 2026-12-08
 

@@ -970,6 +970,63 @@ The linear axis moves less (tz = 1: 2.33 -> 2.21, per key 2.16); n = 8 behaves a
 - **Next, if pursued:** (2) as just described; then tz >= 3 multiplicity, the absolute
   bars, the column sweep past n = 10, long cycles.
 
+**Step (2), sharper-than-Chernoff tails (v20.0.16, scratchpad prototype, not gated).**
+Two tails were tested at n = 7, 8 and 10 on every non-affine key.
+
+- **Weight buckets: tight, but not a column-sweep quantity.**  Round each edge weight
+  down to a 1/q grid and count, per key, the primitive closed walks of length <= L whose
+  rounded cost is <= q lambda l (rounding down over-counts, so the count is >= the exact
+  count >= the indicator).  Counted by a C depth-first search pruned by exact
+  k-step return costs.  Checks: run unrounded, it reproduces the exact count on all
+  554 keys at n = 10; rounded down it is never below it; every key with a cheap cycle
+  scores >= 1.  Control: rounding UP scores < 1 on hot keys (diff / lin: n = 8 1 / 14,
+  n = 10 0 / 11).  n = 10, diff / lin:
+
+  | class | per-key Chernoff | q = 2 | q = 4 | q = 8 | exact |
+  |---|---|---|---|---|---|
+  | tz = 1 | 3.05 / 2.16 | 0.91 / 2.74 | 0.83 / 1.59 | 0.74 / 0.98 | 0.73 / 0.74 |
+  | tz = 2 | 2.52 / 1.79 | 0.91 / 2.18 | 0.75 / 1.13 | 0.68 / 0.71 | 0.65 / 0.54 |
+  | tz >= 3 | 18.9 / 12.9 | 5.98 / 12.1 | 5.30 / 6.38 | 4.97 / 4.28 | 4.97 / 3.65 |
+
+  It reaches the exact count by q = 8 (differential) to q = 16 (linear).  But the bucket
+  of an edge, floor(q (-log2 p)), is not a product over bit columns, so like the exact
+  count it is not a column-sweep quantity (this entry's earlier caveat applies).  It
+  marks how tight a bound can get, not one that scales.
+- **A polynomial of moments: column-sweep computable, and it is what moves.**  Replace
+  Chernoff's (p / theta)^t (theta = 2^(-lambda l)) by any f(u) = sum_t d_t u^t, u = p /
+  theta, with f >= 1 on [1, 1/theta] and f >= 0 on [0, 1]; coefficients may be negative.
+  Then E_delta sum over primitive cycles of f(u) = sum_t d_t theta^(-t) E_delta[Q_l(t)]
+  bounds the class share, and needs only the integer-t Moebius moments a column sweep
+  computes.  The best f per (class, l) is a linear program; validity is made exact
+  (derivative-root minima, then f += c u and a rescale), not left to the solver's
+  tolerance.  One polynomial per class, the only form a column sweep gives, with
+  t in {1, 2, 3, 4, 6}:
+
+  | class | one t per class (Chernoff) | **polynomial, one per class** | ratio |
+  |---|---|---|---|
+  | n = 8 tz = 1 | 1.45 / 1.09 | **0.69** / 0.97 | 0.47 / 0.89 |
+  | n = 8 tz = 2 | 3.59 / 1.95 | 2.12 / 1.72 | 0.59 / 0.88 |
+  | n = 10 tz = 0 | 0.0035 / 0.018 | 0.0026 / 0.014 | 0.74 / 0.81 |
+  | n = 10 tz = 1 | 8.34 / 2.33 | 1.75 / 2.21 | 0.21 / 0.95 |
+  | n = 10 tz = 2 | 6.42 / 2.08 | 1.63 / 1.93 | 0.25 / 0.92 |
+  | n = 10 tz >= 3 | 30.9 / 15.9 | 15.4 / 12.3 | 0.50 / 0.78 |
+
+  Checks, per key with its class's polynomial: every hot key scores >= 1 (minimum 1.38)
+  and no key scores < 0, at n = 7, 8 and 10.  Controls: dropping f >= 0 on [0, 1] (f >=
+  -1 there) scores hot keys < 1 at every width (n = 10: 22 / 11) and 58-507 keys < 0;
+  requiring f >= 1 only on [1, sqrt(1/theta)] fires on one hot key (n = 10 linear).
+- **Reading.**  On the differential axis the polynomial beats even a Chernoff t chosen
+  per key (n = 10 tz = 1: 1.75 vs 3.05), because mixing moments undoes the one-t-per-class
+  loss.  It is the first column-sweep form below 1 for a tz >= 1 class (n = 8 tz = 1
+  differential, 0.69).  At n = 10 it is still above 1 for every tz >= 1 class, and the
+  linear axis gains only 5-20%.  The gap to the exact count (0.73 at tz = 1) is what
+  more moments could close: only t in {1, 2, 3, 4, 6} were available.
+- **Next, if pursued:** (a) more integer moments (t = 5, 7, 8, ...; each is one more
+  trace per key now, one more tensor power in a sweep) and measure how fast the
+  polynomial bound approaches the exact count; (b) a polynomial per low-bit part only
+  if (a) stalls (the low-bit split itself was refuted above); then tz >= 3
+  multiplicity, the absolute bars, the column sweep past n = 10, long cycles.
+
 Status: **OPEN**
 
 ---
