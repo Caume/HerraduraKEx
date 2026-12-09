@@ -14,7 +14,16 @@ trace disagrees with that sum on 180 of 240 cells.  It about halves the bound at
 3.01 / 2.16): the remaining 3-4x over the exact cycle count is the Chernoff weighting,
 not repetition.  Using one t per class, as a column sweep must, costs a further
 2.6-2.8x on the differential axis at n = 10.  No scalable form of the bound goes below
-1 for any tz >= 1 class yet.  Still open.  No rating moves.
+1 for any tz >= 1 class yet.
+
+**TODO #437, step (1): splitting each class by delta's low bits, closed adverse.**
+Splitting a tz class into 2^b parts by the b bits above delta's lowest set bit, with a
+t per part, recovers 50-70% of the one-t-per-class loss at b = 4 (n = 10 differential,
+tz = 1: 8.34 -> 4.60; per key 3.05).  The control is a split into the same number of
+parts by the high bits, or at random.  It does as well (random median 4.28), so the
+gain comes from the number of parts, not from shared low bits.  Even per key, the bound
+stays >= 1 for every tz >= 1 class.  The only remaining route is a sharper tail than
+Chernoff; the TODO records a weight-bucket candidate.  Still open.  No rating moves.
 
 ## [20.0.15] - 2026-12-08
 

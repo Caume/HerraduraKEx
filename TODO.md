@@ -933,6 +933,43 @@ and >= its exact primitive count.  n = 10, diff / lin:
   lists' remaining items (tz >= 3 multiplicity, the absolute bars, the column sweep past
   n = 10, long cycles).
 
+**The low-bit split, step (1) above (v20.0.16, scratchpad prototype, not gated):
+closed adverse.**  Each tz class is split by the b bits of delta just above its lowest
+set bit, with an integer t per part and per cycle length (valid: the class probability
+is the weighted sum of the parts', each bounded by Markov at its own t).  b = 0 is the
+"one t per class" column above; the per-key integer-t value is its limit.  n = 10,
+differential axis, Moebius-corrected bound (parts in brackets):
+
+  | class | b = 0 | b = 2 | b = 4 | b = 5 | per key |
+  |---|---|---|---|---|---|
+  | tz = 1 | 8.34 (1) | 7.04 (4) | 4.60 (16) | 4.51 (31) | 3.05 |
+  | tz = 2 | 6.42 (1) | 6.37 (4) | 3.98 (16) | 2.84 (32) | 2.52 |
+  | tz >= 3 | 30.9 (1) | 28.3 (4) | 24.8 (16) | 24.1 (28) | 18.9 |
+
+The linear axis moves less (tz = 1: 2.33 -> 2.21, per key 2.16); n = 8 behaves alike.
+- **The split recovers 50-70% of the gap at b = 4, but the low bits are not why.**
+  Control: splitting the same class into the same number of parts by delta's HIGH bits,
+  or at random (20 seeds), does as well.  At n = 10 differential, b = 4, tz = 1: low
+  4.60, high 4.71, random median 4.28 (best 3.90).  Over all 36 cells (n = 8, 10; both
+  axes; tz = 1, 2, >= 3; b = 2, 3, 4) the low bits beat the random median in 11, mostly
+  on the differential axis at tz = 2 (n = 10, b = 4: 3.98 vs 4.73) and tz >= 3 at
+  n = 10 (b = 3: 25.4 vs 28.1); they never win on the linear axis at n = 10.  So the gain comes from the part count,
+  letting t follow smaller groups of keys, not from deltas with the same low bits sharing
+  cheap cycles.  The premise of step (1) is refuted at these widths.
+- **It could not have closed the item anyway.**  Its limit, an integer t per key, is
+  still >= 1 for every tz >= 1 class (3.05 / 2.52 / 18.9 differential, 2.16 / 1.79 /
+  12.9 linear at n = 10).  What is left is the Chernoff excess, so step (2), a
+  sharper-than-Chernoff tail that a column sweep can compute, is the only remaining route
+  to a bound below 1.  A candidate: round each edge weight DOWN to a 1/q grid (this
+  over-counts cheap walks, so stays an upper bound), count closed walks per weight bucket
+  with a polynomial-valued transfer matrix, Moebius-correct per length, and apply Markov
+  to the count of buckets <= lambda l.  Its exact limit (q -> infinity) is the "exact"
+  column above (0.73 / 0.65 at tz = 1 / 2, n = 10 differential, and 4.97 at tz >= 3,
+  which is above 1, so tz >= 3 needs more than a better tail).  Cost and column-sweep
+  computability are not yet checked.
+- **Next, if pursued:** (2) as just described; then tz >= 3 multiplicity, the absolute
+  bars, the column sweep past n = 10, long cycles.
+
 Status: **OPEN**
 
 ---
