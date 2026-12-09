@@ -858,6 +858,46 @@ took 6.4 h on 7 cores.
   classes, about 8x the cost per class) is out of reach of the dense prototype; a
   transfer-matrix (column-sweep) count, as first planned, is needed to go wider.
 
+**Cluster-aware count (v20.0.15, scratchpad prototype, not gated).**  Same keys, same
+lambda = 0.6 x the non-affine E[mu], L = 8.
+
+- **The tz >= 1 excess is multiplicity, not false alarms.**  Splitting the trace bound
+  by whether the key truly has a cycle of mean <= lambda: in every tz >= 1 class,
+  95-100% of the sum comes from those keys (5-55 each); the others add at most 0.44 to
+  any class.
+- **The exact count.**  Enumerating, per key, the closed walks of length <= L with
+  mean <= lambda (an indicator, not the Chernoff weight 2^(t(lambda l - w))) and keeping
+  only primitive walks (no shorter cycle repeated) counts each cheap cycle once; the
+  bound becomes E_delta[# distinct cheap primitive cycles].  At L = 8 every such walk
+  was a simple cycle (measured, not proved).  Checks: every key with a cheap cycle
+  scores >= 1 under each count used; the primitive count equals the Moebius inversion
+  of the walk counts on every key.  Diff / lin:
+
+  | class (share of keys) | truth n = 10 | trace bound n = 8 | **exact n = 8** | trace bound n = 10 | **exact n = 10** |
+  |---|---|---|---|---|---|
+  | tz = 0 (49%) | 0 / 0 | 0.159 / 0.090 | 0.036 / 0.009 | 0.0047 / 0.018 | 0 / 0 |
+  | tz = 1 (26%) | 0.084 / 0.167 | 2.65 / 1.8 | **0.49 / 0.34** | 3.31 / 2.39 | **0.73 / 0.74** |
+  | tz = 2 (7%) | 0.074 / 0.074 | 5.4 / 3.0 | 1.24 / **0.53** | 2.92 / 1.98 | **0.65 / 0.54** |
+  | tz >= 3 (18%) | 0.511 / 0.415 | 14.5 / 10.4 | 2.93 / 1.46 | 16.9 / 14.0 | 4.97 / 3.65 |
+
+- **Where the excess went.**  The Chernoff weighting was a 3-5x inflation; counting
+  repetitions of a cycle added only 5-60% more.  tz = 1 and tz = 2 drop below 1 at both
+  n = 8 and 10 (except tz = 2 differential at n = 8).  tz >= 3 stays above 1: those keys
+  have 3-7 distinct cheap cycles each, and the excess grows from n = 8 to 10.  Keys
+  whose deltas share their low bits share the same cheap cycles.  Over all non-affine
+  keys the bound is still about 1.1 (differential, n = 10) against a true 0.12.
+- **Rejected:** summing only l in (L/2, L] (each cycle then appears once, as its
+  repetition) is NOT a bound: a cycle of length p counted at length kp contributes p/kp,
+  which can total under 1.  The control fires on 15 keys at n = 8 (linear; minimum 0.5).
+- **Caveat for n = 256.**  The exact count is not a column-sweep quantity: a walk's
+  weight -log2 xdp+ is not a sum over bit columns.  The Chernoff form is, at integer t
+  (tensor powers of the per-bit carry matrices).  So the table shows how tight a bound
+  could be, not one that scales yet.
+- **Next, if pursued:** (1) put the primitive (Moebius) correction into the
+  integer-t Chernoff trace bound, which recovers only the repetition share; (2) a
+  minimum-cycles-per-key argument (or a separate treatment) for the tz >= 3 class;
+  then items (2)-(4) of the first step's list.
+
 Status: **OPEN**
 
 ---

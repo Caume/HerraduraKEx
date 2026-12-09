@@ -2,6 +2,21 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.15] - 2026-12-08
+
+**TODO #437: a cluster-aware count for the tz(delta) >= 1 classes.**  Scratchpad
+prototype at n = 7, 8 and 10, recorded in the TODO; no gate yet.  The Markov bound's
+excess in the classes where delta has trailing zeros is multiplicity: 95-100% of it
+comes from keys that really have a cheap cycle, each counted 5-55 times.  Counting each
+cheap cycle once (exact indicator, primitive closed walks; checked against the Moebius
+inversion of the walk counts) brings tz = 1 to 0.49 / 0.34 at n = 8 and 0.73 / 0.74 at
+n = 10 (from 2.65 / 1.8 and 3.31 / 2.39), and tz = 2 to 0.65 / 0.54 at n = 10.  The
+tz >= 3 class (18% of keys) stays above 1: its keys have 3-7 distinct cheap cycles
+each.  The exact count is not a column-sweep quantity, so it shows how tight a bound
+could be, not yet one that scales to n = 256.  A shortcut that sums only lengths in
+(L/2, L] was rejected: it is not a bound (its control fires on 15 keys at n = 8).
+Still open.  No rating moves.
+
 ## [20.0.14] - 2026-12-08
 
 **Guides and examples audited against the shipped API (TODO #438).**  Every
