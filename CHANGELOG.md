@@ -2,6 +2,55 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.16] - 2026-12-09
+
+**TODO #437: the Moebius (primitive-cycle) correction of the Chernoff trace bound.**
+Scratchpad prototype at n = 7, 8 and 10, recorded in the TODO; no gate yet.
+Q_l(t) = (1/l) sum_{d | l} mu(l/d) tr((P^(o t l/d))^d) counts each primitive cycle once
+and needs only integer-exponent traces at integer t, so a column sweep can compute it.
+At n = 7 it matches a brute-force primitive-walk sum to 1.4e-13, and the uncorrected
+trace disagrees with that sum on 180 of 240 cells.  It about halves the bound at n = 8
+(tz = 1: 2.65 / 1.8 -> 1.11 / 1.01) but gains only about 10% at n = 10 (3.31 / 2.39 ->
+3.01 / 2.16): the remaining 3-4x over the exact cycle count is the Chernoff weighting,
+not repetition.  Using one t per class, as a column sweep must, costs a further
+2.6-2.8x on the differential axis at n = 10.  No scalable form of the bound goes below
+1 for any tz >= 1 class yet.
+
+**TODO #437, step (1): splitting each class by delta's low bits, closed adverse.**
+Splitting a tz class into 2^b parts by the b bits above delta's lowest set bit, with a
+t per part, recovers 50-70% of the one-t-per-class loss at b = 4 (n = 10 differential,
+tz = 1: 8.34 -> 4.60; per key 3.05).  The control is a split into the same number of
+parts by the high bits, or at random.  It does as well (random median 4.28), so the
+gain comes from the number of parts, not from shared low bits.  Even per key, the bound
+stays >= 1 for every tz >= 1 class.  The only remaining route is a sharper tail than
+Chernoff.
+
+**TODO #437, step (2): two sharper-than-Chernoff tails.**  A weight-bucket count
+(edge weights rounded down to a 1/q grid, primitive cheap walks counted per key) is
+valid on every key and reaches the exact cycle count by q = 8-16 (n = 10 tz = 1: 0.74 /
+0.98 at q = 8).  It is not a column-sweep quantity, though, so it only marks how tight a
+bound can get.  The scalable one is a polynomial of the integer-t moments: replace
+Chernoff's single (p / theta)^t by the best f = sum_t d_t (p / theta)^t, with f >= 1 above
+theta and >= 0 below.  Coefficients may be negative, the best f is a linear program,
+and validity is made exact.  With one polynomial per tz class it takes the
+differential axis at n = 10 from 8.34 / 6.42 to 1.75 / 1.63 (tz = 1 / 2), better than a
+Chernoff t chosen per key.  It gives the first column-sweep bound below 1 for a tz >= 1
+class (n = 8 tz = 1 differential, 0.69).  The linear axis gains 5-20%.  Every hot key
+scores >= 1 and none < 0; both controls fire.  Still open: more moments next.  No rating
+moves.
+
+**TODO #437, step (2a): more moments.**  With the Moebius moments extended to t <= 16
+(they agree with the old ones to 4e-14 at t = 2, 3), one LP over all of them is
+ill-conditioned.  So each (class, l) cell takes the best of 15 well-conditioned subsets
+of t, each repaired to exact validity.  The linear axis now gains about 2x over the old
+set (n = 10 tz = 2: 1.89 -> 0.97, the first bound below 1 for a tz >= 1 class at n = 10;
+n = 8 tz = 1 / 2: 0.38 / 0.81).  The differential axis gains a further 20-25% (n = 10
+tz = 1: 1.79 -> 1.35).  Every hot key scores >= 1 and none < 0.  The control (f >= -1
+below the threshold, no repair) fires in every cell.  The other tz >= 1 cells at n = 10
+are still above 1, and tz >= 3 stays far off (10.1 / 6.98).  Whether a column sweep
+can afford moments up to t = 16 is unchecked, and it decides whether this route
+scales.  No rating moves.
+
 ## [20.0.15] - 2026-12-08
 
 **TODO #437: a cluster-aware count for the tz(delta) >= 1 classes.**  Scratchpad

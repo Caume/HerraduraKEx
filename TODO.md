@@ -898,6 +898,176 @@ lambda = 0.6 x the non-affine E[mu], L = 8.
   minimum-cycles-per-key argument (or a separate treatment) for the tz >= 3 class;
   then items (2)-(4) of the first step's list.
 
+**Moebius correction of the Chernoff bound (v20.0.16, scratchpad prototype, not
+gated).**  A cycle repeated k times sits in the trace at exponent t k, so with
+Z_d(s) = tr((P^(o s))^d) (entrywise power s), the primitive part is
+Q_l(t) = (1/l) sum_{d | l} mu(l/d) Z_d(t l/d): the Chernoff sum over primitive cycles of
+length l, each once.  With integer t it needs only integer-exponent traces, so a column
+sweep can compute it.  Checks: at n = 7, Q_l(t) matches a brute-force sum over
+primitive closed walks (l <= 4, 240 cells) to 1.4e-13, and the uncorrected Z_l(t) / l
+disagrees on 180 of them (the control fires); every key with a cheap cycle scores >= 1
+and >= its exact primitive count.  n = 10, diff / lin:
+
+  | class (share of keys) | truth | trace bound | Moebius | integer t | one t per class | exact |
+  |---|---|---|---|---|---|---|
+  | tz = 0 (49%) | 0 / 0 | 0.0047 / 0.018 | 0.0035 / 0.018 | 0.0035 / 0.018 | 0.0035 / 0.018 | 0 / 0 |
+  | tz = 1 (26%) | 0.084 / 0.167 | 3.31 / 2.39 | 3.01 / 2.16 | 3.05 / 2.16 | 8.34 / 2.33 | 0.73 / 0.74 |
+  | tz = 2 (7%) | 0.074 / 0.074 | 2.92 / 1.98 | 2.51 / 1.79 | 2.52 / 1.79 | 6.42 / 2.08 | 0.65 / 0.54 |
+  | tz >= 3 (18%) | 0.511 / 0.415 | 16.9 / 14.0 | 15.5 / 12.8 | 18.9 / 12.9 | 30.9 / 15.9 | 4.97 / 3.65 |
+
+- **The correction is small at n = 10** (about 10%).  At n = 8 it about halves the
+  bound (tz = 1: 2.65 / 1.8 -> 1.11 / 1.01), which does not carry to n = 10.  The
+  Chernoff form stays 3-4x above the exact count: the excess is the exponential weight
+  on very cheap cycles, not repetition.
+- **Integer t is nearly free; one t per class is not.**  A column sweep computes
+  E_delta at a fixed t, so t cannot follow the key; at n = 10 that costs 2.6-2.8x on the
+  differential axis (10-15% on the linear one).  Keys whose deltas share their low bits
+  share their cheap cycles, so splitting each class by delta's next low bits, with a t
+  per part, should recover most of it.
+- **Reading.**  As it stands, no scalable form of the bound goes below 1 for any
+  tz >= 1 class.  Beating the Chernoff excess needs a sharper tail than Chernoff, e.g.
+  weight-bucketed counts per low-bit pattern, not yet checked to be column-sweep
+  computable.
+- **Next, if pursued:** (1) the low-bit split of each class with a t per part;
+  (2) a sharper-than-Chernoff tail that a column sweep can compute; then the earlier
+  lists' remaining items (tz >= 3 multiplicity, the absolute bars, the column sweep past
+  n = 10, long cycles).
+
+**The low-bit split, step (1) above (v20.0.16, scratchpad prototype, not gated):
+closed adverse.**  Each tz class is split by the b bits of delta just above its lowest
+set bit, with an integer t per part and per cycle length (valid: the class probability
+is the weighted sum of the parts', each bounded by Markov at its own t).  b = 0 is the
+"one t per class" column above; the per-key integer-t value is its limit.  n = 10,
+differential axis, Moebius-corrected bound (parts in brackets):
+
+  | class | b = 0 | b = 2 | b = 4 | b = 5 | per key |
+  |---|---|---|---|---|---|
+  | tz = 1 | 8.34 (1) | 7.04 (4) | 4.60 (16) | 4.51 (31) | 3.05 |
+  | tz = 2 | 6.42 (1) | 6.37 (4) | 3.98 (16) | 2.84 (32) | 2.52 |
+  | tz >= 3 | 30.9 (1) | 28.3 (4) | 24.8 (16) | 24.1 (28) | 18.9 |
+
+The linear axis moves less (tz = 1: 2.33 -> 2.21, per key 2.16); n = 8 behaves alike.
+- **The split recovers 50-70% of the gap at b = 4, but the low bits are not why.**
+  Control: splitting the same class into the same number of parts by delta's HIGH bits,
+  or at random (20 seeds), does as well.  At n = 10 differential, b = 4, tz = 1: low
+  4.60, high 4.71, random median 4.28 (best 3.90).  Over all 36 cells (n = 8, 10; both
+  axes; tz = 1, 2, >= 3; b = 2, 3, 4) the low bits beat the random median in 11, mostly
+  on the differential axis at tz = 2 (n = 10, b = 4: 3.98 vs 4.73) and tz >= 3 at
+  n = 10 (b = 3: 25.4 vs 28.1); they never win on the linear axis at n = 10.  So the gain comes from the part count,
+  letting t follow smaller groups of keys, not from deltas with the same low bits sharing
+  cheap cycles.  The premise of step (1) is refuted at these widths.
+- **It could not have closed the item anyway.**  Its limit, an integer t per key, is
+  still >= 1 for every tz >= 1 class (3.05 / 2.52 / 18.9 differential, 2.16 / 1.79 /
+  12.9 linear at n = 10).  What is left is the Chernoff excess, so step (2), a
+  sharper-than-Chernoff tail that a column sweep can compute, is the only remaining route
+  to a bound below 1.  A candidate: round each edge weight DOWN to a 1/q grid (this
+  over-counts cheap walks, so stays an upper bound), count closed walks per weight bucket
+  with a polynomial-valued transfer matrix, Moebius-correct per length, and apply Markov
+  to the count of buckets <= lambda l.  Its exact limit (q -> infinity) is the "exact"
+  column above (0.73 / 0.65 at tz = 1 / 2, n = 10 differential, and 4.97 at tz >= 3,
+  which is above 1, so tz >= 3 needs more than a better tail).  Cost and column-sweep
+  computability are not yet checked.
+- **Next, if pursued:** (2) as just described; then tz >= 3 multiplicity, the absolute
+  bars, the column sweep past n = 10, long cycles.
+
+**Step (2), sharper-than-Chernoff tails (v20.0.16, scratchpad prototype, not gated).**
+Two tails were tested at n = 7, 8 and 10 on every non-affine key.
+
+- **Weight buckets: tight, but not a column-sweep quantity.**  Round each edge weight
+  down to a 1/q grid and count, per key, the primitive closed walks of length <= L whose
+  rounded cost is <= q lambda l (rounding down over-counts, so the count is >= the exact
+  count >= the indicator).  Counted by a C depth-first search pruned by exact
+  k-step return costs.  Checks: run unrounded, it reproduces the exact count on all
+  554 keys at n = 10; rounded down it is never below it; every key with a cheap cycle
+  scores >= 1.  Control: rounding UP scores < 1 on hot keys (diff / lin: n = 8 1 / 14,
+  n = 10 0 / 11).  n = 10, diff / lin:
+
+  | class | per-key Chernoff | q = 2 | q = 4 | q = 8 | exact |
+  |---|---|---|---|---|---|
+  | tz = 1 | 3.05 / 2.16 | 0.91 / 2.74 | 0.83 / 1.59 | 0.74 / 0.98 | 0.73 / 0.74 |
+  | tz = 2 | 2.52 / 1.79 | 0.91 / 2.18 | 0.75 / 1.13 | 0.68 / 0.71 | 0.65 / 0.54 |
+  | tz >= 3 | 18.9 / 12.9 | 5.98 / 12.1 | 5.30 / 6.38 | 4.97 / 4.28 | 4.97 / 3.65 |
+
+  It reaches the exact count by q = 8 (differential) to q = 16 (linear).  But the bucket
+  of an edge, floor(q (-log2 p)), is not a product over bit columns, so like the exact
+  count it is not a column-sweep quantity (this entry's earlier caveat applies).  It
+  marks how tight a bound can get, not one that scales.
+- **A polynomial of moments: column-sweep computable, and it is what moves.**  Replace
+  Chernoff's (p / theta)^t (theta = 2^(-lambda l)) by any f(u) = sum_t d_t u^t, u = p /
+  theta, with f >= 1 on [1, 1/theta] and f >= 0 on [0, 1]; coefficients may be negative.
+  Then E_delta sum over primitive cycles of f(u) = sum_t d_t theta^(-t) E_delta[Q_l(t)]
+  bounds the class share, and needs only the integer-t Moebius moments a column sweep
+  computes.  The best f per (class, l) is a linear program; validity is made exact
+  (derivative-root minima, then f += c u and a rescale), not left to the solver's
+  tolerance.  One polynomial per class, the only form a column sweep gives, with
+  t in {1, 2, 3, 4, 6}:
+
+  | class | one t per class (Chernoff) | **polynomial, one per class** | ratio |
+  |---|---|---|---|
+  | n = 8 tz = 1 | 1.45 / 1.09 | **0.69** / 0.97 | 0.47 / 0.89 |
+  | n = 8 tz = 2 | 3.59 / 1.95 | 2.12 / 1.72 | 0.59 / 0.88 |
+  | n = 10 tz = 0 | 0.0035 / 0.018 | 0.0026 / 0.014 | 0.74 / 0.81 |
+  | n = 10 tz = 1 | 8.34 / 2.33 | 1.75 / 2.21 | 0.21 / 0.95 |
+  | n = 10 tz = 2 | 6.42 / 2.08 | 1.63 / 1.93 | 0.25 / 0.92 |
+  | n = 10 tz >= 3 | 30.9 / 15.9 | 15.4 / 12.3 | 0.50 / 0.78 |
+
+  Checks, per key with its class's polynomial: every hot key scores >= 1 (minimum 1.38)
+  and no key scores < 0, at n = 7, 8 and 10.  Controls: dropping f >= 0 on [0, 1] (f >=
+  -1 there) scores hot keys < 1 at every width (n = 10: 22 / 11) and 58-507 keys < 0;
+  requiring f >= 1 only on [1, sqrt(1/theta)] fires on one hot key (n = 10 linear).
+- **Reading.**  On the differential axis the polynomial beats even a Chernoff t chosen
+  per key (n = 10 tz = 1: 1.75 vs 3.05), because mixing moments undoes the one-t-per-class
+  loss.  It is the first column-sweep form below 1 for a tz >= 1 class (n = 8 tz = 1
+  differential, 0.69).  At n = 10 it is still above 1 for every tz >= 1 class, and the
+  linear axis gains only 5-20%.  The gap to the exact count (0.73 at tz = 1) is what
+  more moments could close: only t in {1, 2, 3, 4, 6} were available.
+- **Next, if pursued:** (superseded by step (2a) below.)
+
+**Step (2a), 2026-12-09: more integer moments.**  The Moebius moments E[Q_l(t)] were
+extended to t in {1, ..., 10, 12, 14, 16} at n = 7, 8 and 10.  The new k = 1 traces come
+from matrix powers rather than eigenvalues; at t = 2, 3 they agree with the old values to
+4e-14 on every cell.
+- **One LP over all thirteen moments is ill-conditioned.**  On a sampled grid HiGHS calls
+  it unbounded; with a coefficient box the coefficients pin at the box and some cells come
+  out WORSE than Chernoff, which is itself feasible.  So for each (class, l) cell the bound
+  is the minimum over 15 better-conditioned subsets of t ({1, ..., k} for k = 3-10, the
+  old {1, 2, 3, 4, 6}, {1, 2, 4, 8, 16}, ...), each LP repaired to exact validity.  A
+  minimum of valid bounds is valid.  The LP is posed in v = p (f >= 1 on [theta, 1],
+  f >= 0 on [0, theta]), which conditions better than u = p / theta.
+- **Result, one polynomial per tz class and l** (differential / linear):
+
+  | class | Chernoff, one t | old set {1,2,3,4,6} | **best subset, t <= 16** | true share |
+  |---|---|---|---|---|
+  | n = 8 tz = 1 | 1.41 / 0.95 | 0.67 / 0.88 | **0.56 / 0.38** | 0.16 / 0.34 |
+  | n = 8 tz = 2 | 3.46 / 1.61 | 2.00 / 1.53 | 1.49 / **0.81** | 0.35 / 0.35 |
+  | n = 8 tz >= 3 | 9.98 / 6.52 | 4.90 / 5.62 | 3.76 / 2.07 | 0.59 / 0.59 |
+  | n = 10 tz = 1 | 8.28 / 2.25 | 1.79 / 2.15 | 1.35 / 1.19 | 0.08 / 0.17 |
+  | n = 10 tz = 2 | 6.38 / 2.04 | 1.75 / 1.89 | 1.34 / **0.97** | 0.07 / 0.07 |
+  | n = 10 tz >= 3 | 30.8 / 15.7 | 15.8 / 12.2 | 10.1 / 6.98 | 0.51 / 0.42 |
+
+  (Chernoff here takes the best t over the larger set, so it moves slightly from the
+  table above.)
+- **Checks**, per key with its class's polynomials: every hot key scores >= 1 (minimum
+  1.01, n = 8 linear tz = 1) and no key scores < 0, at n = 7, 8 and 10.  **Control:**
+  relaxing f >= 0 to f >= -1 below theta, without the repair, FIRES in every cell at
+  n = 8 and 10: every class bound goes negative, below its true share, and 11-277 keys
+  per cell score < 0.
+- **Reading.**  More moments mostly help the linear axis, where the old set gained only
+  5-20%: it now gains about 2x (n = 10 tz = 2: 1.89 -> 0.97, the first bound below 1 for a
+  tz >= 1 class at n = 10).  The differential axis gains a further 20-25% (n = 10 tz = 1:
+  1.79 -> 1.35).  Every other tz >= 1 cell at n = 10 is still above 1, and the gap to the
+  exact count stays about 2x (tz = 1: 1.35 / 1.19 against 0.73 / 0.74).  tz >= 3 is far
+  off on both axes (10.1 / 6.98).
+- **Caveat on scaling.**  An integer-t moment is a column-sweep quantity only in
+  principle: the sweep carries t copies of the walk, so its state grows exponentially in
+  t (and in l).  Whether t up to 16 at l up to 8 is affordable past n = 10 has not been
+  checked, and it decides whether this route scales at all.
+- **Next, if pursued:** (a) cost the column sweep for the moments the winning subsets
+  actually use (which t, which l), before adding more; (b) a polynomial per low-bit part
+  if (a) is cheap enough to multiply; then tz >= 3 multiplicity, the absolute bars, the
+  column sweep past n = 10, long cycles.  Scripts: scratchpad mob3.py, poly2.py,
+  poly3.py (not kept in the repo, like the earlier passes).
+
 Status: **OPEN**
 
 ---
