@@ -2,6 +2,21 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.18] - 2026-12-10
+
+**TODO #437, step (3b): the node-bit cost of the column sweep is structural.**
+Scratchpad prototype, recorded in the TODO; no gate.  A sweep averaged over delta, with
+delta's bits summed per column, reproduces the dense mean of Z_d(s) at n = 6 in all 11
+valid cases.  Its linear odd-s control fires in all 5 cases.  The live states per wrap
+guess equal the explicit worst case: 2^20.8 differential and 2^21 linear at d = 4, so the
+step (3a) model was not pessimistic.  The contraction is a d x n torus, so any column
+order cuts 2 x 2d node bits; adding node bits one node at a time saves only 2^d (l = 8:
+2^56 -> 2^52 per column).  Side finding: tr((A^(o 2))^d) = tr(P^d) exactly (the
+Walsh-Hadamard relation between squared correlations and the DDT), so the cheapest linear
+moment adds nothing to the differential one.  The exact-expectation route of #437 cannot
+reach the cycle lengths that matter (10-22) at n = 256.  No rating changes; #437 stays
+OPEN.
+
 ## [20.0.17] - 2026-12-09
 
 **TODO #437, step (3a): what the column sweep costs.**  Scratchpad prototype, recorded in
