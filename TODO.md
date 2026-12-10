@@ -1110,7 +1110,49 @@ from matrix powers rather than eigenvalues; at t = 2, 3 they agree with the old 
 - **Next, if pursued:** shrink the node-bit factor (cyclic symmetry of the walk is only a
   factor l; a sweep that does not guess the wrap columns needs a different treatment of
   M's rotation); otherwise #437 stays a small-width study.  Scripts: scratchpad sweep.py,
-  poly4.py, mult2.py, mult3.py.
+  poly4.py, mult2.py, mult3.py.  (Tried in step (3b) below.)
+
+**Step (3b), 2026-12-10 (v20.0.18): can the node-bit cost be cut?  No, beyond a factor 2^l.**
+- **The delta-averaged sweep, checked.**  delta's bits are uniform and independent within
+  a class, apart from the low-bit class and weight conditions, so each column sums its
+  delta bit with weight 1/2.  The sweep contracts one edge copy at a time and keeps only
+  live (nonzero) states.  At n = 6, with the full loop over wrap guesses, it reproduces
+  mean_delta Z_d(s) from the dense matrices in all 11 valid cases (d <= 3, s <= 3).
+  **Control:** linear at odd s disagrees in all 5 cases, so it FIRES.
+- **Side finding: a linear moment at t = 2 equals a differential one at t = 1.**  For
+  each delta tested (n = 6 averaged and n = 7 per delta, d = 1..3), tr((A^(o 2))^d) =
+  tr(P^d) exactly.  This is the Walsh-Hadamard relation between squared correlations and
+  the DDT, with M symmetric.  So the linear axis's cheapest affordable moment carries no
+  information that the differential t = 1 moment lacks.
+- **Live states: no sparsity to exploit.**  Per wrap guess, the peak number of live states
+  inside a column, over a 12-column sweep:
+
+  | d | 1 | 2 | 3 | 4 |
+  |---|---|---|---|---|
+  | differential t = 1, random wrap guess | 2^6.0 | 2^11.0 | 2^15.9 | 2^20.8 |
+  | linear t = 2, random wrap guess | 2^6 | 2^11 | 2^16 | 2^21 |
+
+  That is the explicit worst case (2^(3d) node bits in flight, d*s carries per edge copy,
+  1 delta bit), to within 0.2 bits for the differential axis and exactly for the linear
+  one.  So the step (3a) model was not pessimistic.  Only the all-zero wrap guess is
+  sparse (2^(2d+1)): its b_0 = a_0 constraint forces the walk into the zero sector.
+- **Why it cannot go much lower.**  The sum is a contraction over a d x n torus: the walk's
+  cycle times the column ring that M's rotation closes.  A column order must cut the ring
+  twice: once at the wrap (2d node bits; carries do not cross, because carry-in at column
+  0 is 0) and once at the moving front (2d node bits plus the d*s carries).  Adding the
+  new column's node bits one node at a time instead of all at once saves the 2^d
+  branching, giving about 2^(4d) * carries^d per column.  Ordering by nodes instead costs
+  2^n.  With that saving, differential t = 1 is about 2^33 per column at l = 5, 2^40 at
+  l = 6 and 2^52 at l = 8 (from 2^35 / 2^42 / 2^56).  Under a 2^36 cap the reach is still
+  cycles up to length 5; at most one more length per 2^6-2^7 of budget.
+- **Reading.**  Step (3a)'s conclusion stands, now as a structural limit and not an
+  artefact of the model: no exact column sweep computes the L = 8 Markov bound at n = 256,
+  and the reachable cycle lengths (<= 5-6) are far below the measured optimal cycles
+  (10-22).  So the route of #437 (an exact expectation over delta at n = 256) cannot
+  supply #257's width argument for the cycles that matter.  Nothing is demoted.  What is
+  left of #437 is small-width bookkeeping (tz >= 3 multiplicity, the absolute bars); a
+  different route to #257 would have to avoid exact walk enumeration altogether.
+  Scripts: scratchpad sweepavg.py.
 
 Status: **OPEN**
 
