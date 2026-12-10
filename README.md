@@ -1,4 +1,4 @@
-# Herradura Cryptographic Suite (v20.0.16)
+# Herradura Cryptographic Suite (v20.0.17)
 
 [![CI](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml/badge.svg)](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml)
 

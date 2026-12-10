@@ -2,6 +2,20 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.17] - 2026-12-09
+
+**TODO #437, step (3a): what the column sweep costs.**  Scratchpad prototype, recorded in
+the TODO; no gate.  A real column sweep for Z_d(s) = tr((X^(o s))^d) at fixed delta
+matches the dense traces at n = 7 in every valid case.  On the linear axis it computes
+C^s, which is |C|^s only for even s; the odd-s control fires.  So the linear axis can use
+only even moments, which barely moves the bound.  The key weights are not a column
+quantity, but even-branch count + 1 majorises them at a cost of at most 10%.  The binding
+cost is the node bits, about 2^(5l) work per column: even the lowest moment costs 2^56
+(differential) / 2^52.7 (linear) per column at l = 8, and under a 2^36 cap only cycles up
+to length 5 are affordable.  The L = 8 bound therefore cannot be computed at n = 256 by
+this sweep, and the measured optimal cycles are 10-22 long.  No rating changes; #437 stays
+OPEN.
+
 ## [20.0.16] - 2026-12-09
 
 **TODO #437: the Moebius (primitive-cycle) correction of the Chernoff trace bound.**

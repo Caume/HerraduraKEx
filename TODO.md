@@ -1066,7 +1066,51 @@ from matrix powers rather than eigenvalues; at t = 2, 3 they agree with the old 
   actually use (which t, which l), before adding more; (b) a polynomial per low-bit part
   if (a) is cheap enough to multiply; then tz >= 3 multiplicity, the absolute bars, the
   column sweep past n = 10, long cycles.  Scripts: scratchpad mob3.py, poly2.py,
-  poly3.py (not kept in the repo, like the earlier passes).
+  poly3.py (not kept in the repo, like the earlier passes).  (Item (a) is done below.)
+
+**Step (3a), 2026-12-09 (v20.0.17): what the column sweep costs.  Closed adverse for L = 8.**
+- **A real sweep, checked.**  For a fixed delta it computes Z_d(s) = tr((X^(o s))^d)
+  column by column.  The state holds, for each of the d nodes, the bits at columns j-1
+  and j, and for each of the d*s edge copies its carry pair (differential: the carries of
+  x + delta and (x ^ a) + delta, with c ^ c' forced to a_j ^ b_j at column j) or its carry
+  (linear, signed).  Columns n-1 and 0 of every node are guessed in an outer loop, because
+  M wraps around.  At n = 7, for 3 deltas, d <= 3, s <= 4 and d*s <= 6, it matches the
+  dense trace (+1 for node 0's self-loop) to 1e-9 in every differential case and every
+  linear case with even s.  On the linear axis it computes C^s, and that equals
+  |C|^s = A^(o s) only for even s.  **Control:** odd s on the linear axis must disagree,
+  and it FIRES for the two nontrivial deltas (4.375 vs 1, 18.18 vs 3, ...); the third
+  delta is trivial (every trace is 1).  The linear live-state count is exactly
+  2^(2d) * 2^(ds) per column, which is the state model below.
+- **Consequences for the bound.**  (i) The linear axis can only use even t, since |corr|
+  is not a column product.  Rerun with even t only, the bound barely moves (n = 10
+  tz = 2: 0.97 -> 1.11; n = 8 tz = 1: 0.385 -> 0.388).  (ii) The key weights mult[delta]
+  are not a column quantity.  The even-B branch is a function of (tz, the 2 bits above
+  the lowest set bit) at n = 8..16, but the odd-B branch (0 or 1 key) is not.  A per-delta
+  score is >= 0 because f >= 0 on [0, 1], so mult' = even + 1 still gives a bound.  It
+  costs at most 10% (n = 8 tz = 1: 0.563 -> 0.619; n = 10 tz >= 3: 10.1 -> 10.7).
+- **The cost.**  With copies of one edge symmetrised (multisets over 4 carry states
+  differential, 2 linear), the work per column is about 2^(5d) * carries^d: 2^(2d) wrap
+  guesses, 2^(2d) node-bit states and 2^d new node bits.  Q_l(t) needs Z_d(t l/d) for every
+  d | l, and d = l dominates.  The cheapest moment for each cycle length, as log2 work per
+  column (differential t = 1 / linear t = 2):
+
+  | l | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+  |---|---|---|---|---|---|---|---|---|
+  | log2 work | 7.0 / 6.6 | 14 / 13.2 | 21 / 19.8 | 28 / 26.3 | 35 / 32.9 | 42 / 39.5 | 49 / 46.1 | 56 / 52.7 |
+
+  Under a cap of 2^36 per column, the moments for l = 6, 7, 8 are not affordable even at
+  t = 1, so the L = 8 bound cannot be computed at n = 256.  Caps of 2^30 and 2^24 lose
+  l >= 5 and l >= 4.  The winning subsets of step (2a) sit at 2^17 to 2^49 per column for
+  l = 3..8, so t up to 16 was never the binding cost; the node bits (2^(5l)) are.
+- **Reading.**  As designed, the column sweep reaches cycles up to length 5 at 2^35 per
+  column (times n = 256 columns and the class/weight automaton).  The measured optimal
+  cycles are 10-22 long at n = 7..11.  So this route reaches only short cycles, where
+  this entry's known limit already said it was partial, and it cannot even cover the
+  L = 8 prototype.  It does not demote anything; #257's ratings stand.
+- **Next, if pursued:** shrink the node-bit factor (cyclic symmetry of the walk is only a
+  factor l; a sweep that does not guess the wrap columns needs a different treatment of
+  M's rotation); otherwise #437 stays a small-width study.  Scripts: scratchpad sweep.py,
+  poly4.py, mult2.py, mult3.py.
 
 Status: **OPEN**
 
