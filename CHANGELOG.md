@@ -39,6 +39,18 @@ class (n = 8 tz = 1 differential, 0.69).  The linear axis gains 5-20%.  Every ho
 scores >= 1 and none < 0; both controls fire.  Still open: more moments next.  No rating
 moves.
 
+**TODO #437, step (2a): more moments.**  With the Moebius moments extended to t <= 16
+(they agree with the old ones to 4e-14 at t = 2, 3), one LP over all of them is
+ill-conditioned.  So each (class, l) cell takes the best of 15 well-conditioned subsets
+of t, each repaired to exact validity.  The linear axis now gains about 2x over the old
+set (n = 10 tz = 2: 1.89 -> 0.97, the first bound below 1 for a tz >= 1 class at n = 10;
+n = 8 tz = 1 / 2: 0.38 / 0.81).  The differential axis gains a further 20-25% (n = 10
+tz = 1: 1.79 -> 1.35).  Every hot key scores >= 1 and none < 0.  The control (f >= -1
+below the threshold, no repair) fires in every cell.  The other tz >= 1 cells at n = 10
+are still above 1, and tz >= 3 stays far off (10.1 / 6.98).  Whether a column sweep
+can afford moments up to t = 16 is unchecked, and it decides whether this route
+scales.  No rating moves.
+
 ## [20.0.15] - 2026-12-08
 
 **TODO #437: a cluster-aware count for the tz(delta) >= 1 classes.**  Scratchpad

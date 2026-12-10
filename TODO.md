@@ -1021,11 +1021,52 @@ Two tails were tested at n = 7, 8 and 10 on every non-affine key.
   differential, 0.69).  At n = 10 it is still above 1 for every tz >= 1 class, and the
   linear axis gains only 5-20%.  The gap to the exact count (0.73 at tz = 1) is what
   more moments could close: only t in {1, 2, 3, 4, 6} were available.
-- **Next, if pursued:** (a) more integer moments (t = 5, 7, 8, ...; each is one more
-  trace per key now, one more tensor power in a sweep) and measure how fast the
-  polynomial bound approaches the exact count; (b) a polynomial per low-bit part only
-  if (a) stalls (the low-bit split itself was refuted above); then tz >= 3
-  multiplicity, the absolute bars, the column sweep past n = 10, long cycles.
+- **Next, if pursued:** (superseded by step (2a) below.)
+
+**Step (2a), 2026-12-09: more integer moments.**  The Moebius moments E[Q_l(t)] were
+extended to t in {1, ..., 10, 12, 14, 16} at n = 7, 8 and 10.  The new k = 1 traces come
+from matrix powers rather than eigenvalues; at t = 2, 3 they agree with the old values to
+4e-14 on every cell.
+- **One LP over all thirteen moments is ill-conditioned.**  On a sampled grid HiGHS calls
+  it unbounded; with a coefficient box the coefficients pin at the box and some cells come
+  out WORSE than Chernoff, which is itself feasible.  So for each (class, l) cell the bound
+  is the minimum over 15 better-conditioned subsets of t ({1, ..., k} for k = 3-10, the
+  old {1, 2, 3, 4, 6}, {1, 2, 4, 8, 16}, ...), each LP repaired to exact validity.  A
+  minimum of valid bounds is valid.  The LP is posed in v = p (f >= 1 on [theta, 1],
+  f >= 0 on [0, theta]), which conditions better than u = p / theta.
+- **Result, one polynomial per tz class and l** (differential / linear):
+
+  | class | Chernoff, one t | old set {1,2,3,4,6} | **best subset, t <= 16** | true share |
+  |---|---|---|---|---|
+  | n = 8 tz = 1 | 1.41 / 0.95 | 0.67 / 0.88 | **0.56 / 0.38** | 0.16 / 0.34 |
+  | n = 8 tz = 2 | 3.46 / 1.61 | 2.00 / 1.53 | 1.49 / **0.81** | 0.35 / 0.35 |
+  | n = 8 tz >= 3 | 9.98 / 6.52 | 4.90 / 5.62 | 3.76 / 2.07 | 0.59 / 0.59 |
+  | n = 10 tz = 1 | 8.28 / 2.25 | 1.79 / 2.15 | 1.35 / 1.19 | 0.08 / 0.17 |
+  | n = 10 tz = 2 | 6.38 / 2.04 | 1.75 / 1.89 | 1.34 / **0.97** | 0.07 / 0.07 |
+  | n = 10 tz >= 3 | 30.8 / 15.7 | 15.8 / 12.2 | 10.1 / 6.98 | 0.51 / 0.42 |
+
+  (Chernoff here takes the best t over the larger set, so it moves slightly from the
+  table above.)
+- **Checks**, per key with its class's polynomials: every hot key scores >= 1 (minimum
+  1.01, n = 8 linear tz = 1) and no key scores < 0, at n = 7, 8 and 10.  **Control:**
+  relaxing f >= 0 to f >= -1 below theta, without the repair, FIRES in every cell at
+  n = 8 and 10: every class bound goes negative, below its true share, and 11-277 keys
+  per cell score < 0.
+- **Reading.**  More moments mostly help the linear axis, where the old set gained only
+  5-20%: it now gains about 2x (n = 10 tz = 2: 1.89 -> 0.97, the first bound below 1 for a
+  tz >= 1 class at n = 10).  The differential axis gains a further 20-25% (n = 10 tz = 1:
+  1.79 -> 1.35).  Every other tz >= 1 cell at n = 10 is still above 1, and the gap to the
+  exact count stays about 2x (tz = 1: 1.35 / 1.19 against 0.73 / 0.74).  tz >= 3 is far
+  off on both axes (10.1 / 6.98).
+- **Caveat on scaling.**  An integer-t moment is a column-sweep quantity only in
+  principle: the sweep carries t copies of the walk, so its state grows exponentially in
+  t (and in l).  Whether t up to 16 at l up to 8 is affordable past n = 10 has not been
+  checked, and it decides whether this route scales at all.
+- **Next, if pursued:** (a) cost the column sweep for the moments the winning subsets
+  actually use (which t, which l), before adding more; (b) a polynomial per low-bit part
+  if (a) is cheap enough to multiply; then tz >= 3 multiplicity, the absolute bars, the
+  column sweep past n = 10, long cycles.  Scripts: scratchpad mob3.py, poly2.py,
+  poly3.py (not kept in the repo, like the earlier passes).
 
 Status: **OPEN**
 
