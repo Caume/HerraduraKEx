@@ -2,6 +2,16 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.19] - 2026-12-10
+
+**TODO #437 closed, adverse.**  The plan was to make the annealed model of §11.37 rigorous
+with Markov's inequality over delta, computed exactly at n = 256 by a column sweep.  The
+sweep's work is about 2^(4l) to 2^(5l) per column in the cycle length l, a structural cost
+(v20.0.17, v20.0.18).  So it reaches cycles up to length 5-6, while the measured optimal
+cycles are 10-22 long, and the route cannot supply #257's width argument.  Moved to
+TODO_DONE.md with a closing summary; #257's split note and SecurityProofs-10.md §11.98.3
+now say so.  No rating changes.
+
 ## [20.0.18] - 2026-12-10
 
 **TODO #437, step (3b): the node-bit cost of the column sweep is structural.**

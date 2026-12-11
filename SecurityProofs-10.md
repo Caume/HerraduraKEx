@@ -2959,4 +2959,4 @@ Every key whose own μ is below the bar never reaches it, as Fekete's bound W(r)
 
 ### 11.98.3 What it changes
 
-An exact search proves floors only for r far below n/2 at n = 256, where W(r)/r is still mostly discount. TODO #436 is closed with this adverse finding. No rating moves: HSKE-NL-A2 and `twk` stay "Production-track (conjectured)". TODO #437 — the annealed model of §11.37 made rigorous by Markov's inequality over δ — is the open sibling.
+An exact search proves floors only for r far below n/2 at n = 256, where W(r)/r is still mostly discount. TODO #436 is closed with this adverse finding. No rating moves: HSKE-NL-A2 and `twk` stay "Production-track (conjectured)". TODO #437, the annealed model of §11.37 made rigorous by Markov's inequality over δ, was its sibling. It was closed adverse in v20.0.19: an exact expectation over δ can be computed at n = 256 only for cycles up to length 5–6, and the measured optimal cycles are 10–22 long (TODO_DONE.md #437).
