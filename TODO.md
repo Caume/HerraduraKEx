@@ -824,6 +824,55 @@ neither v3's route nor the spectral route reaches n = 256.**
   a bound that prices top-staying v2 cycles across the full carry chain, for which no
   candidate is known.  Scripts: scratchpad m257/spec.py, specctl.py.
 
+**Twenty-seventh pass (v20.0.21, scratchpad prototype, not gated): where real v2 cycles pay, and
+the options for a new bound.**
+- **Real optimal cycles do not keep their extreme bit at the top.**  Along the exact optimal
+  cycles (8 keys each at n = 13 and 16; the extreme bit is the highest mask bit on the linear
+  axis, the lowest difference bit on the differential), most steps belong to walks of 9 or
+  more positions across the word, with short visits to the top end between them.  The share
+  of steps at the top end (within one bit of it) falls from 0.51 to 0.36 (differential) and
+  from 0.60 to 0.45 (linear) from n = 13 to 16, and those steps carry about their share of the
+  weight (0.52 -> 0.35, 0.65 -> 0.56).  So the near-free top-staying cycles that cap #434
+  (§11.95.5) are an artefact of that bound's free lower bits, not a cheap structure of the
+  cipher.
+- **Cycles that never leave the top end are expensive.**  The exact least cycle mean on the
+  subgraph of nodes at the top end (lowest bit <= 1 differential, highest bit >= n - 2 linear),
+  5 keys each at n = 8, 10 and 11: 1.09-1.49x mu differential and 1.03-1.45x mu linear at
+  n = 10-11 (n = 8: 1.00-1.76x / 1.24-1.88x; one n = 8 key ties mu on the differential axis).
+- **Options, ranked.**  (1) Price the stays separately and combine with #434 for the rest:
+  sound, and the stays really are expensive, but pricing them is the original problem on
+  2^255 nodes, still dense in the lower bits, where the window certificate falls as 1/n; not
+  recommended.  (2) A RETURN LEMMA, the one structural fact no earlier pass used: an edge back
+  to the top from highest bit h needs M's output to cancel above h, and
+  (M g)_j = g_(j-1) + g_j + g_(j+1) = 0 for h < j < n - 1 forces the landing mask's bits on
+  [h, n - 1] into one of three period-3 patterns (110110...), density 2/3.  #434's window sees
+  5-7 of those bits.  If the step out of such a mask costs in proportion to its length, every
+  excursion down and back is charged for its depth, which is the other half of #434's
+  failure (cycles that return early were never charged for the width).  It does nothing for
+  stays, so on its own it cannot reach the bar.  (3) Spectral, column-sweep and k-round-walk
+  routes: already closed (twenty-sixth pass; #437).
+- **Option (2), measured.**  The lemma holds on every landing mask at n = 10, 13 and 16 (192,
+  1536 and 12 288 masks; 3 patterns per depth, fewer at the two deepest).  CONTROL: checking
+  the pattern one bit below h breaks it on 1535 of 1536 masks at n = 13, so the check fires.
+  The cheapest step OUT of a landing mask, min over v of -log2 |C_delta(u, v)| with every
+  lower bit taken adversarially (exactly what a bound at n = 256 would get), against depth
+  n - 1 - h: at n = 16 (4 keys) it rises from 0.17-0.72 at depth 2 to 1.02-2.55 at depth 15,
+  not monotonely, at about 0.2-0.35 bits per run boundary of delta in [h, n - 1] (b = 5-9 at
+  depth 15).  Without the pattern (any mask at the top end) the minimum is the depth-2 value,
+  0.17-0.47, and does not grow.  At n = 13 three of four keys level off at 0.4-1.2 bits from
+  depth 4-6, where delta has few boundaries in the region.  So the lemma charges an excursion
+  about 0.28 bits per boundary, about 0.14 bits per bit of depth at boundary density 1/2.
+  Spread over the excursion's own rounds (at least its depth, since the highest bit moves one
+  position per round), that is about 0.14 bits per round on top of #434's sweep charge.  With
+  #434 at 0.18-0.52 even after its top-only steps are removed, the sum stays under the 0.866
+  bar, and stays are still unpriced.  Option (2) is real but too weak to close the gap alone.
+- **Reading.**  Every route that is computable at n = 256 prices a step from a bounded piece of
+  the mask, while real cycles are priced by the whole mask's density.  The return lemma is the
+  first exact fact that fixes a WIDTH-proportional piece of a mask, but one step out of it
+  costs only about 0.14 bits per bit of depth.  Not built into a bound at n = 256 (the
+  per-round estimate already falls short).  No rating moves.  Scripts: scratchpad
+  m257/cyc.py, stay.py, stay2.py, ret.py, ret2.py, retctl.py.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above (v3's

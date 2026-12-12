@@ -2,6 +2,22 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.21] - 2026-12-11
+
+**TODO #257, twenty-seventh pass: where real v2 cycles pay, and the options for a new
+bound.**  Scratchpad prototype, recorded in the TODO; no gate.  Along exact optimal cycles at
+n = 13 and 16 the extreme bit spends a falling share of steps at the top end (0.51 -> 0.36
+differential, 0.60 -> 0.45 linear), and cycles confined to the top end cost 1.03-1.49x mu at
+n = 10-11, so the cheap top-staying cycles that capped #434 are an artefact of its bound.
+Options ranked: pricing stays separately is the original problem on half the nodes; a new
+return lemma (a return to the top from depth h forces the landing mask into a period-3
+pattern on [h, n - 1]) charges excursions for their depth but not stays; spectral and
+trace routes stay closed.  The return lemma, measured: it holds on every landing mask at
+n = 10, 13 and 16 (a control checking one bit too far fires), and the cheapest step out of a
+landing mask grows with depth at about 0.28 bits per run boundary of delta (0.17-0.72 at
+depth 2 to 1.02-2.55 at depth 15, n = 16), about 0.14 bits per round of an excursion, too
+little to lift #434's 0.18-0.52 to the 0.866 bar.  No rating changes; #257 stays OPEN.
+
 ## [20.0.20] - 2026-12-11
 
 **TODO #257, twenty-sixth pass: scoping a new bound for v2.**  Scratchpad prototype,
