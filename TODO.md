@@ -873,6 +873,39 @@ the options for a new bound.**
   per-round estimate already falls short).  No rating moves.  Scripts: scratchpad
   m257/cyc.py, stay.py, stay2.py, ret.py, ret2.py, retctl.py.
 
+**Twenty-eighth pass (v20.0.22, scratchpad prototype, not gated): the ceiling of every
+highest-bit bound on v2's linear axis.**  #434's sweep lemma and the twenty-seventh pass's
+return lemma both reason only about where the highest mask bit sits.  This pass measures the
+best ANY such bound can reach, so that the family is decided at once instead of lemma by lemma.
+- **The construction.**  For an edge g -> u, msb(g) = msb(M u), so the highest bits of u, M u,
+  ..., M^k u record the last k highest bits of the trail and are a function of the node.  Class
+  every mask by key_k(u) = (msb u, msb Mu, ..., msb M^k u) and charge every real edge the EXACT
+  least weight -log2 |C_delta(g, M u)| in its (key(g), key(u)) class (every correlation from a
+  Walsh transform, so lower bits are adversarial exactly, not through a hull).  The least cycle
+  mean of the class graph is a sound lower bound on mu, and no bound that sees only these
+  highest bits, single-edge charged, can exceed it.  The return lemma is a k = 1 fact (a landing
+  mask is u with msb(u) >= n - 2 and msb(M u) = h), so its charge is inside the k = 1 ceiling.
+- **Checks.**  Sound: asserted at most mu on every key.  VALIDATION: with every node its own
+  class the pipeline returns exactly mu (n = 8, 3 keys).  CONTROL: charging each class its
+  MEDIAN weight instead of its minimum (unsound) puts the bound above mu on 3 of 4 keys at
+  n = 10, every k, so the check fires.
+- **The ceiling, as a share of mu (11-567 classes per width and k):**
+
+  | n | keys | k = 0 | k = 1 | k = 3 |
+  |---|---|---|---|---|
+  | 10 | 4 (one weak key, mu = 0.167, gives 0) | 0.07-0.19 | 0.14-0.30 | 0.17-0.37 |
+  | 13 | 5 | 0.02-0.11 | 0.03-0.16 | 0.03-0.30 |
+  | 16 | 3 | 0.11-0.22 | 0.11-0.38 | 0.13-0.44 |
+
+  Raising k past 1 adds little (at most 0.14 of mu over k = 1 to 3, often 0), and the shares do
+  not rise with n.  At n = 256 the bar is 0.866 against E[mu] near 1.45 (n = 22), a share near
+  0.6, and no key at n <= 16 gets past 0.44.
+- **Reading.**  The highest-bit family is CLOSED: no lemma about where highest bits sit, of any
+  history depth up to 3, can carry #434 to the bar, and the return lemma is inside it.  Any
+  bound that can must price lower mask bits, the window certificates' territory (§11.44 /
+  §11.96), whose share falls as 1/n.  Small samples (12 keys, n <= 16); a ceiling, not a value
+  at n = 256.  No rating moves.  Scripts: scratchpad m257/ceil.py, ceilval.py.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above (v3's

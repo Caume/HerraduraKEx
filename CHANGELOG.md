@@ -2,6 +2,17 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.22] - 2026-12-12
+
+**TODO #257, twenty-eighth pass: the ceiling of every highest-bit bound on v2's linear
+axis.**  Scratchpad prototype, recorded in the TODO; no gate.  Classing each mask by the
+highest bits of its last k images under M and charging every edge the exact least weight in its
+class bounds what any lemma about highest-bit positions can give (#434's sweep lemma and the
+return lemma included).  Validated (identity classes give mu exactly), sound on every key, and
+an unsound median control fires.  The ceiling is 0.02-0.44 of mu at n = 10-16, k = 0-3, with no
+rise in n, against a needed share near 0.6 at n = 256: the family is closed.  No rating
+changes; #257 stays OPEN.
+
 ## [20.0.21] - 2026-12-11
 
 **TODO #257, twenty-seventh pass: where real v2 cycles pay, and the options for a new
