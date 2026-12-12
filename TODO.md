@@ -780,6 +780,50 @@ each, a control lowering every mu_22 by about one period's fall fires).  E[mu_22
 still a measurement, so no rating moves.  What is left: the same question one period on (P(22)
 needs n = 25, ~17-26 h per key), or a bound.
 
+**Twenty-sixth pass (v20.0.20, scratchpad prototype, not gated): scoping a new bound for v2 --
+neither v3's route nor the spectral route reaches n = 256.**
+- **v3's floor does not transfer.**  §11.90-§11.94 rest on two v3 facts.  (a) Carries are
+  confined to rows, so a cycle inside one row or window costs at least 1 bit per round
+  under every carry law (§11.85).  (b) Each move can be charged to the topmost active row.
+  v2's addition carries across the whole word, so (a) has no analogue.  The analogue of
+  (b) is the highest-mask-bit lemma, which #434 already made into a bound (§11.95: 0.04-0.31
+  at n = 256).  v3's coupling with the row below corresponds to #434's w-bit window under
+  the highest bit, and widening that from 5 to 7 bits gained a few hundredths.  What binds
+  #434, cycles whose highest bit stays at the top, corresponds to v3's top-row stays, and
+  for v2 no confined-cycle floor exists to price them.
+- **The spectral route, measured.**  For any key and any t > 0,
+  mu >= -(1/t) log2 rho(X^(o t)): a cycle of mean mu forces rho(X^(o t)) >= 2^(-t mu).
+  With exact rho (6 real keys per width, both axes), the ratio bound / mu is:
+
+  | | t = 4 | t = 8 | t = 16 |
+  |---|---|---|---|
+  | n = 8 differential / linear | 0.985-1.000 / 0.859-0.990 | 0.999-1.000 / 0.981-1.000 | 1.000 / 0.994-1.000 |
+  | n = 10 | 0.968-1.000 / 0.876-0.991 | 0.989-1.000 / 0.980-1.000 | 0.997-1.000 / 0.994-1.000 |
+  | n = 11 | 0.971-0.996 / 0.904-0.968 | 0.993-1.000 / 0.982-1.000 | 0.999-1.000 / 0.995-1.000 |
+
+  The t it needs does not grow from n = 8 to 11.  t = 1 differential and t = 2 linear give
+  0, since P is stochastic and A^(o 2) is doubly stochastic by Parseval.  Every bound is at
+  most mu (asserted).  **Control:** replacing rho by the mean row sum, an unsound estimator,
+  puts 2-3 bounds above mu on 2 of 6 keys per axis at n = 8, so the check FIRES.
+- **Why it still cannot reach n = 256.**  rho at n = 256 can only be bounded from above,
+  and both cheap ways fail.  (i) A norm of X^(o t) ignores M, because X's rows are the
+  addition's DDT/LAT rows permuted.  Its max row sum is exactly 1 at every t (the top-bit
+  difference or mask passes with probability or correlation 1), which gives 0.  k-round
+  norms ||(X^(o t))^k||^(1/k) bring back k-step walks, and #437 showed what those cost.
+  (ii) Collatz-Wielandt with a product-form vector v = 2^(-t phi) gives
+  -(1/t) log2 max_gamma sum_gamma' 2^(-t(w + phi(gamma') - phi(gamma))).  That is a soft
+  minimum of the certificate's edge slack, so it is at most the hard certificate
+  min (w + phi(gamma) - phi(gamma')) with the same phi, because the sum is at least its
+  largest term.  So with any computable v the spectral route is dominated by the window
+  certificate, already solved at n = 256 (§11.44: 0.54-0.90 differential; §11.96:
+  0.07-0.45 linear).
+- **Reading.**  No new route to a v2 bound at n = 256: v3's tools need v3's row confinement,
+  and the spectral bound, sharp with exact rho, reduces to the certificate once rho must be
+  bounded.  HSKE-NL-A2 and `twk` stay "Production-track (conjectured)"; no rating moves.
+  What is left for #257 is unchanged: P(22) at n = 25 (one more period, a measurement), or
+  a bound that prices top-staying v2 cycles across the full carry chain, for which no
+  candidate is known.  Scripts: scratchpad m257/spec.py, specctl.py.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above (v3's

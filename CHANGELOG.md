@@ -2,6 +2,19 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.20] - 2026-12-11
+
+**TODO #257, twenty-sixth pass: scoping a new bound for v2.**  Scratchpad prototype,
+recorded in the TODO; no gate.  v3's every-key floor (§11.90-§11.94) needs v3's carries to
+stay inside rows, which v2's full-width addition lacks.  Its other ingredient, charging
+moves to the top row, is what #434 already ran for v2 (0.04-0.31 at n = 256).  A spectral
+bound, mu >= -(1/t) log2 rho(X^(o t)) per key, is sharp with exact rho: 0.98-1.00 of mu
+at t = 8 for n = 8-11 on both axes, with the needed t not growing.  A control using the
+mean row sum fires.  At n = 256, though, rho can only be bounded.  Norms of X^(o t) ignore
+M and give 0, and Collatz-Wielandt with any product-form vector is a soft minimum of the
+window certificate's slack, so it is dominated by §11.44 / §11.96.  No new route; no
+rating changes; #257 stays OPEN.
+
 ## [20.0.19] - 2026-12-10
 
 **TODO #437 closed, adverse.**  The plan was to make the annealed model of §11.37 rigorous
