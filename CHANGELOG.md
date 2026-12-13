@@ -2,6 +2,17 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.23] - 2026-12-12
+
+**TODO #257, twenty-ninth pass: the ceiling of every lowest-bit bound on v2's differential
+axis.**  Scratchpad prototype, recorded in the TODO; no gate.  The mirror of v20.0.22: each
+difference is classed by the lowest bits of its last k images under M, and every edge is
+charged the exact least xdp+ weight in its class.  Validated (identity classes give mu),
+sound on every key, and an unsound median control fires.  Every even delta gets 0 (bit 0 then
+makes no carry difference; #253's weak class), and odd delta reaches 0.65-0.67 / 0.45-0.60 /
+0.38-0.46 of mu at k = 3 for n = 10 / 13 / 16, falling, against about 0.62 needed at
+n = 256.  The family is closed on this axis too.  No rating changes; #257 stays OPEN.
+
 ## [20.0.22] - 2026-12-12
 
 **TODO #257, twenty-eighth pass: the ceiling of every highest-bit bound on v2's linear

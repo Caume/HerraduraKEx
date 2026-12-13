@@ -906,6 +906,40 @@ best ANY such bound can reach, so that the family is decided at once instead of 
   §11.96), whose share falls as 1/n.  Small samples (21 keys, n <= 16); a ceiling, not a value
   at n = 256.  No rating moves.  Scripts: scratchpad m257/ceil.py, ceilval.py.
 
+**Twenty-ninth pass (v20.0.23, scratchpad prototype, not gated): the ceiling of every
+lowest-bit bound on v2's differential axis.**  The mirror of the twenty-eighth pass.  Addition
+with a constant keeps a difference's lowest active bit, so for an edge a -> b (weight
+-log2 xdp+(M a -> b; delta)), lsb(b) = lsb(M a).  Every difference is classed by
+key_k(a) = (lsb a, lsb Ma, ..., lsb M^k a) and every real edge is charged the exact least
+weight in its class (full xdp rows, lower bits adversarial exactly).  The class graph's least
+cycle mean bounds mu, and no bound that sees only these lowest bits, single-edge charged, can
+exceed it.
+- **Checks.**  Sound: asserted at most mu on every key.  VALIDATION: identity classes give mu
+  exactly (n = 8, 3 keys).  CONTROL: charging class MEDIANS (unsound) puts the bound above mu on
+  all 4 keys at n = 10, so the check fires.
+- **Even delta gets nothing.**  Every key with delta_0 = 0 gives 0 at every k (1 of 4 at
+  n = 10, 4 of 8 at n = 13, 3 of 8 at n = 16): the bit-0 addition then makes no carry
+  difference, so a cycle can keep its lowest bit at 0 for free as far as these classes see.
+  This is #253's tz(delta) weak class seen from the bound side; the deployed delta is rotated,
+  so bit 0 is a uniform bit and half the keys are in it.
+- **Odd delta, as a share of mu (11-567 classes per width and k):**
+
+  | n | odd keys | k = 0 | k = 1 | k = 3 | k = 3, median |
+  |---|---|---|---|---|---|
+  | 10 | 3 | 0.30-0.34 | 0.46-0.61 | 0.65-0.67 | 0.66 |
+  | 13 | 4 | 0.29-0.34 | 0.33-0.39 | 0.45-0.60 | 0.56 |
+  | 16 | 5 | 0.16-0.25 | 0.29-0.42 | 0.38-0.46 | 0.44 |
+
+  The k = 3 median falls about 0.04 per bit from n = 10 to 16.  At n = 256 the bar is 1.714
+  against E[mu] near 2.77 (n = 22), a share near 0.62; odd keys reach it only at n = 10, and
+  the n = 16 run took 68 min for 8 keys.
+- **Reading.**  The lowest-bit family is CLOSED on the differential axis as the highest-bit
+  family is on the linear one (twenty-eighth pass): it gives 0 on half the keys outright and a
+  falling share on the rest.  Both axes now need a bound that prices the interior bits, and the
+  only computable one, the window certificate (§11.44: 0.54-0.90 differential at n = 256), does
+  better than this whole family already.  Small samples (20 keys, n <= 16).  No rating moves.
+  Script: scratchpad m257/ceild.py.
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above (v3's
