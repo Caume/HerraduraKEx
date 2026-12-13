@@ -940,6 +940,30 @@ exceed it.
   better than this whole family already.  Small samples (20 keys, n <= 16).  No rating moves.
   Script: scratchpad m257/ceild.py.
 
+**Thirtieth pass (v20.0.24, scratchpad prototype, not gated): the random-labelling control
+for the extreme-bit ceilings.**  §11.46's control (the ninth pass): a feature counts only if it
+beats a RANDOM labelling with the same number of classes, since any labelling gives a sound
+class bound and more classes alone raise it.  The twenty-eighth and twenty-ninth passes did not
+run it.  Same keys, same class counts per k (11-414), labels uniform at random and seeded, node
+0 in a class of its own.
+- **Linear axis (highest-bit classes vs random), k = 3, share of mu:**  n = 10 (3 keys, the weak
+  delta = 128 excluded): 0.17 / 0.25 / 0.37 against 0.57 / 0.41 / 0.41, random higher on all 3.
+  n = 13 (5 keys): 0.30 / 0.03 / 0.24 / 0.16 / 0.10 against 0.18 / 0.21 / 0.17 / 0.32 / 0.20,
+  random higher on 3, median 0.16 against 0.20.  The highest-bit classes carry no information
+  about mu beyond their class count.
+- **Differential axis (lowest-bit classes vs random), k = 3:**  odd delta, n = 10 (3 keys):
+  0.66 / 0.65 / 0.67 against 0.41 / 0.35 / 0.08; n = 13 (4 keys): 0.45 / 0.60 / 0.53 / 0.59
+  against 0.43 / 0.57 / 0.50 / 0.50.  Even delta, where the lowest-bit classes give 0: random
+  gives 0.38 at n = 10 and 0.42 / 0.29 / 0.32 / 0.10 at n = 13.  The lowest-bit classes do
+  carry information on odd keys, but their edge over random shrinks from 0.24-0.59 at n = 10
+  to 0.02-0.09 at n = 13.
+- **Reading.**  This strengthens the closure of both families: on the linear axis the
+  twenty-eighth pass's ceiling is a class-count effect, and on the differential axis the
+  lowest-bit content is worth a few hundredths by n = 13.  The random ceilings are no route
+  either: they are not computable at n = 256, and they fall short of the bars too (k = 3, at
+  most 0.32 linear and 0.57 differential at n = 13).  No rating moves.  Scripts: scratchpad
+  m257/ceil_r.py, ceild_r.py (rand_out.txt).
+
 **Reach (restated in v12.0.1; the earlier text predated #345 and #351).**  Four
 production-track rows rest on this item: HSKE-NL-A2, `twk`, HSKE-NL-A3 and `twk --v3`,
 each under the conjecture named in the "Ratings now rest on this item" block above (v3's

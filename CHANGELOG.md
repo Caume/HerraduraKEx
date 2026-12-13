@@ -2,6 +2,17 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.24] - 2026-12-12
+
+**TODO #257, thirtieth pass: the random-labelling control for the extreme-bit ceilings.**
+Scratchpad prototype, recorded in the TODO; no gate.  §11.46's bar for a feature is a random
+labelling with the same number of classes, which v20.0.22 and v20.0.23 did not run.  On the
+linear axis random labels beat the highest-bit classes on 6 of 8 keys at n = 10-13 (k = 3), so
+that ceiling is a class-count effect.  On the differential axis the lowest-bit classes beat
+random on odd delta, by 0.24-0.59 of mu at n = 10 and 0.02-0.09 at n = 13, and lose on even
+delta, where they give 0.  Both closures stand, more firmly.  No rating changes; #257 stays
+OPEN.
+
 ## [20.0.23] - 2026-12-12
 
 **TODO #257, twenty-ninth pass: the ceiling of every lowest-bit bound on v2's differential
