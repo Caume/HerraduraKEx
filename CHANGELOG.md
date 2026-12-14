@@ -2,6 +2,25 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.26] - 2026-12-14
+
+**TODO #440: README's Stern-F bullet agrees with SECURITY.md.**  It said 128-bit
+security needs "N on the order of 17,000+", an "unimplemented configuration".  It now says
+N = 256 is worth about 2^24 by BJMM.  128-bit classical security needs N >= 2240, and
+N = 2304 (t = 144) ships in all four CLIs as `genpkey --level 128` (about 2^133 by
+depth-3 BJMM).  Both protocols stay demo-only, now with SECURITY.md's reason.
+`spec/check_docs_consistency.py` check D pins the new sentence and forbids the old one.
+Check B's census covers the two N values.  On the old README all four new entries fire.
+
+**TODO #441: check G, stale "open" claims.**  `spec/check_docs_consistency.py` now fails
+a Markdown sentence that binds a TODO number to "stays open", "remains open", "is open" or
+"Still open (TODO #N)" when #N is in TODO_DONE.md, unless its paragraph has a "Superseded"
+note naming #N.  CHANGELOG.md and TODO*.md are history and are not read.  It fired 9 times
+on the tree, in SecurityProofs-7.md and SecurityProofs-10.md (#159, #252, #254, #257 twice,
+#343 three times, #433).  Each paragraph keeps its text and ends with a note naming the
+release that closed the item.  SPEC.md's §11 closing paragraph no longer reads as if §11
+were a bare pointer.  No rating or wire-format change.
+
 ## [20.0.25] - 2026-12-13
 
 **TODO #257 closed, without the bound.**  After thirty passes the item's question -- a

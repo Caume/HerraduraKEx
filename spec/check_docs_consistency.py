@@ -56,6 +56,13 @@ WHAT IT CHECKS.
      must agree with that tag's cli_support, and every cli_subcommands entry
      must appear in llms.txt.  Historical files are out of scope.
 
+  G. STALE "OPEN" CLAIMS (TODO #441).  A sentence that ties a TODO number to
+     "stays open" / "remains open" / "is open" / "Still open (TODO #N)" is
+     true when written and goes false, silently, the day #N closes.  Every
+     such claim in a Markdown file whose #N lives in TODO_DONE.md fails,
+     unless its paragraph carries "Superseded" naming that #N.  CHANGELOG.md
+     and TODO*.md are history and are not read.
+
 THE CURATED TABLES ARE THE POINT, AND THEY ARE SELF-INVALIDATING.  Prose cannot
 be derived from a spec file, so B, C and D each rest on a hand-written table --
 the same bargain `check_security_md.py` struck, for the same reason.  What keeps
@@ -348,6 +355,13 @@ DOC_PARAMS = [
     ("KEYBITS", README,
      r"does not fix the N = (\d+) SD-hardness shortfall",
      "Stern-F code length N, README caveats"),
+    # The Stern-F caveat bullet, rewritten by TODO #440.
+    ("KEYBITS", README,
+     r"N = (\d+) is worth about 2\^24 by BJMM",
+     "Stern-F code length N, README caveats (#440)"),
+    ("STERN_LONG_N", README,
+     r"N = (\d+) \(t = 144\) ships in all four CLIs",
+     "Stern-F long-form N, README caveats (#440)"),
     ("WOTS_W", JAVA_README,
      r"at the shipped w=(\d+)/L=\d+ parameters",
      "WOTS+ Winternitz parameter w, Java port README"),
@@ -388,6 +402,11 @@ DOC_PARAM_EXEMPT = [
     (JAVA_README,
      r"replaced a toy r=523/d=15/t=18 set",
      "HISTORICAL -- the same retired set, Java port README"),
+    (README,
+     r"\(t = 144\) ships in all four CLIs",
+     "DERIVED -- the long form's error weight is t = N/16 of STERN_LONG_N, "
+     "computed in code; herradura.h has no constant for it to track.  The "
+     "N beside it is a DOC_PARAMS row (#440)"),
 ]
 
 
@@ -1022,6 +1041,9 @@ def check_protocol_coverage(spec):
 # Both are keyed on TODO #265's findings and on the items that invalidated them.
 
 REQUIRED_CLAIMS = [
+    (README, r"N = 2304 \(t = 144\) ships in all four CLIs",
+     "#440: README must say the 128-bit Stern-F set (N = 2304, --level 128) "
+     "ships, as SECURITY.md and SPEC.md section 11.1 do"),
     (README, r"rounds \$= 32\$ \(demo default; production needs 219",
      "#265/1: README must not call the demo round count a production default; "
      "herradura.h warns below SDF_PRODUCTION_ROUNDS = 219"),
@@ -1045,6 +1067,9 @@ REQUIRED_CLAIMS = [
 ]
 
 FORBIDDEN_CLAIMS = [
+    (README, r"17,000\+|unimplemented configuration",
+     "#440: 128-bit Stern-F needs N >= 2240, not 17,000+ (that was BIKE-128's "
+     "length; TODO #382), and N = 2304 ships as --level 128"),
     (README, r"production default",
      "#265/1: 32 Fiat-Shamir rounds is the DEMO default (SDF_ROUNDS); "
      "production is SDF_PRODUCTION_ROUNDS = 219"),
@@ -1300,6 +1325,66 @@ def check_help_key_notes(spec):
 
 # ══ main ═══════════════════════════════════════════════════════════════════
 
+# ── G.  Stale "open" claims (TODO #441) ───────────────────────────────────
+#
+# "TODO #159 stays open for those two" sat in SecurityProofs-7.md for hundreds
+# of releases after #159 closed, and "Still open (TODO #343)" three times in
+# SecurityProofs-10.md after #343 closed.  The sentence is right on the day it
+# is written; what makes it wrong is a later edit to a DIFFERENT file, which
+# no reviewer of that edit is looking at.  The narrow, falsifiable shape is a
+# number bound directly to an "open" verb; a looser one (any #N in a sentence
+# that says "open") fired on 17 passages here, most of them correct history.
+# History stays: the fix is a "Superseded" note in the same paragraph naming
+# #N and what closed it, which this check accepts.
+
+_OPEN_CLAIM_RES = [
+    re.compile(r"#(\d+)(?:'s\s+item\s+\(\d+\))?\s+(?:stays|remains|is\s+still|is)"
+               r"\s+open\b", re.I),
+    re.compile(r"\b(?:still|stays|remains)\s+open\s*\((?:TODO\s+)?#(\d+)\)", re.I),
+    re.compile(r"TODO\s+#(\d+),[^.]{0,120}?\bstays\s+open\b", re.I),
+]
+_HISTORY_MD = {"CHANGELOG.md", "TODO.md", "TODO_DONE.md"}
+
+
+def _todo_numbers(path):
+    return {int(n) for n in re.findall(r"(?m)^### #?(\d+)", read(path))}
+
+
+def _markdown_docs():
+    out = []
+    for root, dirs, files in os.walk(REPO):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "node_modules"]
+        for f in files:
+            if f.endswith(".md") and not (root == REPO and f in _HISTORY_MD):
+                out.append(os.path.join(root, f))
+    return sorted(out)
+
+
+def check_stale_open_claims():
+    closed = _todo_numbers(_p("TODO_DONE.md")) - _todo_numbers(_p("TODO.md"))
+    seen = set()
+    for path in _markdown_docs():
+        text = read(path)
+        for rx in _OPEN_CLAIM_RES:
+            for m in rx.finditer(text):
+                n = int(m.group(1))
+                if n not in closed:
+                    continue
+                a = text.rfind("\n\n", 0, m.start()) + 1
+                b = text.find("\n\n", m.end())
+                para = text[a:len(text) if b < 0 else b]
+                if re.search(r"Superseded\b[^\n]*?#%d\b" % n, para):
+                    continue
+                rel = os.path.relpath(path, REPO)
+                line = text[:m.start()].count("\n") + 1
+                if (rel, line, n) in seen:
+                    continue
+                seen.add((rel, line, n))
+                fail("G", "%s:%d calls #%d open (%r), but #%d is in TODO_DONE.md; "
+                          "add a 'Superseded' note naming #%d to the paragraph"
+                          % (rel, line, n, " ".join(m.group(0).split()), n, n))
+
+
 def main():
     spec = json.load(open(SPEC_PATH, encoding="utf-8"))
     consts = header_constants()
@@ -1319,6 +1404,7 @@ def main():
     check_protocol_coverage(spec)
     check_claims()
     check_cli_surface_claims(spec)
+    check_stale_open_claims()
 
     labels = {
         "A": "versions (README / CHANGELOG / pyproject / MIGRATING / program banners)",
@@ -1329,8 +1415,9 @@ def main():
         "E": "spec/COVERAGE_COUNTS.md vs. the tools that emit the counts",
         "F": "CLI-surface claims in present-tense docs vs. spec/ cli_support; "
              "llms.txt synopses vs. spec/ flag matrix",
+        "G": "stale 'open' claims about TODOs that have closed",
     }
-    for key in ("A", "B", "B''", "C", "D", "E", "F"):
+    for key in ("A", "B", "B''", "C", "D", "E", "F", "G"):
         hits = [m for k, m in FAILURES if k == key]
         print("\n%s. %s" % (key, labels[key]))
         if not hits:

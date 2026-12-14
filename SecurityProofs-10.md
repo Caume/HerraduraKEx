@@ -637,7 +637,7 @@ The gate checks the lemma directly. The full-width LAT entries between LSB-row m
 
 **Established:** a proven, width-independent ceiling of 1.4150 on the worst key's linear slope, from the LSB row alone. The linear margin at n = 256 cannot exceed 1.77×. There are also exact certified slopes at two more widths, all clearing 0.8 in sample.
 
-**Still open, and now sharper:** a lower bound. The question is whether some cycle cheaper than the LSB row's appears as n grows. Such a cycle must use rows that do receive a carry. On the comparable widths, the share of keys sitting at their LSB-row value grew and the least slope rose, which is the direction a ceiling-tight answer would take. But that rests on one exhaustive width and one sampled one, and §11.42–§11.51 show for v2 how far small-width figures can sit from n = 256. TODO #257's item (3) stays open, narrowed to the cycles below the LSB-row value. (§11.82 samples the worst class at n = 17: 96 of 96 keys sit on the ceiling. §11.85 extends the lemma to every row and window: cycles confined to one row, two adjacent rows or the wrap window cost at least 1 bit per round at every width, and at n = 17 every sampled key's slope is a single-row cycle.)
+**Still open, and now sharper:** a lower bound. The question is whether some cycle cheaper than the LSB row's appears as n grows. Such a cycle must use rows that do receive a carry. On the comparable widths, the share of keys sitting at their LSB-row value grew and the least slope rose, which is the direction a ceiling-tight answer would take. But that rests on one exhaustive width and one sampled one, and §11.42–§11.51 show for v2 how far small-width figures can sit from n = 256. TODO #257's item (3) stays open, narrowed to the cycles below the LSB-row value. (§11.82 samples the worst class at n = 17: 96 of 96 keys sit on the ceiling. §11.85 extends the lemma to every row and window: cycles confined to one row, two adjacent rows or the wrap window cost at least 1 bit per round at every width, and at n = 17 every sampled key's slope is a single-row cycle.) *Superseded: TODO #257 closed in v20.0.25; a floor of 0.8099 bits per round for every key at n = 256, above the 0.8 bar though below the 1.4150 ceiling, was proven in v20.0.10 (§11.94).*
 
 **Unchanged:** every v3 rating. HSKE-NL-A3's status already reads "linear axis only". The ceiling does not move that.
 
@@ -703,7 +703,7 @@ At n = 20, the widest exact width, the published averages are 2.00× and 2.03× 
 
 **Established:** the population error and its size; the transient at the deployed round count, at three widths; the affine class, and its unreachability at n = 256.
 
-**Still open (TODO #343):** whether c/n holds, grows or shrinks at larger r, which the corrected bars depend on; the period series drawn over keys rather than δ; and an implicit-edge v2 solver to take both past n = 20.
+**Still open (TODO #343):** whether c/n holds, grows or shrinks at larger r, which the corrected bars depend on; the period series drawn over keys rather than δ; and an implicit-edge v2 solver to take both past n = 20. *Superseded: TODO #343 closed in v9.5.65 after §11.55–§11.57 and the n = 22–23 runs; its leftovers moved to TODO #257, which closed in v20.0.25 without a v2 bound at n = 256.*
 
 **Unchanged:** every rating. HSKE-NL-A2 and `twk` were demo-only already; their outlook is weaker again. The CLIs' affine screen needs no change for the deployed width.
 
@@ -751,7 +751,7 @@ At n = 19, the widest width of n = 256's residue class, E[μ] over keys is 2.507
 
 **Established:** the series over the population that ships, to n = 20, with exhaustive values to n = 13. It replaces §11.54.2's reweighted figures, and the uniform-δ levels of §11.50–§11.51 should no longer be quoted.
 
-**Still open (TODO #343):** c/n at more rounds; an implicit-edge solver for n = 22–23 (§11.56); and, inherited from TODO #257, whether the rise continues to n = 256 at all. The increments are shrinking faster each period, so the levelling question is unchanged in kind. Over keys, it starts from a lower level.
+**Still open (TODO #343):** c/n at more rounds; an implicit-edge solver for n = 22–23 (§11.56); and, inherited from TODO #257, whether the rise continues to n = 256 at all. The increments are shrinking faster each period, so the levelling question is unchanged in kind. Over keys, it starts from a lower level. *Superseded: TODO #343 closed in v9.5.65; its leftovers, the rise to n = 256 included, moved to TODO #257, which closed in v20.0.25 without the bound (v2 measured exactly to n = 23).*
 
 **Unchanged:** every rating.
 
@@ -793,7 +793,7 @@ The n = 22 and 23 rows use the first fixed-seed key of `exact_slope_ladder.py` a
 
 **A limit, measured:** the linear gain shrinks with width. G′ holds 0.25–0.57 of the stored linear graph at n = 17, 0.45 at n = 20 and 0.70 at n = 22. On that axis most of the stored graph is edges the certificate does need, and the per-node arrays are a growing share of the peak.
 
-**Still open (TODO #343):** the key-sampled series of §11.55 carried to n = 22–23 with this solver, and c/n at more rounds (§11.57).
+**Still open (TODO #343):** the key-sampled series of §11.55 carried to n = 22–23 with this solver, and c/n at more rounds (§11.57). *Superseded: TODO #343 closed in v9.5.65, with the series carried to n = 23 and c/n measured at more rounds (§11.57).*
 
 **Unchanged:** every rating, and every pinned figure.
 
@@ -2027,7 +2027,7 @@ With a sample of 96 and no key below, the share of the class below the ceiling a
 
 **Established:** at n = 17, floor = ceiling on every sampled key of the worst class. The least linear slope of the class is 1.4150, so v3's worst-key linear margin at n = 17 is the ceiling's 1.77×, not less, in sample.
 
-**Still open:** the floor at n = 256. A carry-receiving cycle needs rows that wider widths have more of, so a floor at n = 17 is not a floor at n = 256. This pass covers one width, and a sample rather than the class. TODO #257's item (3) stays open, now as a lower bound on the carry-receiving cycles at widths past 17.
+**Still open:** the floor at n = 256. A carry-receiving cycle needs rows that wider widths have more of, so a floor at n = 17 is not a floor at n = 256. This pass covers one width, and a sample rather than the class. TODO #257's item (3) stays open, now as a lower bound on the carry-receiving cycles at widths past 17. *Superseded: TODO #257 closed in v20.0.25; a floor of 0.8099 bits per round for every key at n = 256, above the 0.8 bar though below the 1.4150 ceiling, was proven in v20.0.10 (§11.94).*
 
 **Unchanged:** every v3 rating. HSKE-NL-A3's status already reads "linear axis only", and SECURITY.md already quotes 1.77× as a ceiling.
 
@@ -2845,7 +2845,7 @@ The lemma constrains only the HIGHEST mask bit, and a cycle can keep that bit in
 
 ### 11.95.6 What it changes
 
-No rating moves: HSKE-NL-A2 and `twk` stay conjectured. TODO #434 closes with this finding. TODO #433, the window certificate on the linear axis, is the other route split from #257 and stays open.
+No rating moves: HSKE-NL-A2 and `twk` stay conjectured. TODO #434 closes with this finding. TODO #433, the window certificate on the linear axis, is the other route split from #257 and stays open. *Superseded: TODO #433 closed in v20.0.11 (§11.96).*
 
 ## 11.96 v2's linear axis: the window certificate, made exact with signed hulls — TODO #433, split from #257 (v20.0.11)
 

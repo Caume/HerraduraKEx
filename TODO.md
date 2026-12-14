@@ -10,42 +10,6 @@ New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
 ---
 
-### #440: README's Stern-F bullet still says 128-bit parameters are unimplemented
-
-`README.md` (the "HPKS-Stern-F / HPKE-Stern-F ship at demo scale" bullet, ~456-461)
-says production-grade parameters "require N on the order of 17,000+ for 128-bit
-security — a substantially larger, unimplemented configuration".  Both halves are out
-of date.  Since TODO #382 (stage 2) and #429, `SECURITY.md`'s Stern-F row, `SPEC.md`
-§11.1 and `docs/TUTORIAL.md` say 128-bit classical security needs N >= 2240 and that
-N = 2304 ships as `genpkey --algo hpks-stern --level 128` (and `hpke-stern`), about
-2^133 by depth-3 BJMM, in all four CLIs.  Rewrite the bullet to agree with
-`SECURITY.md`: the default N = 256 is demo-only, and `--level 128` is the 128-bit set.
-The rating does not change.  Check `llms.txt` and `docs/` for the same stale figure.
-
-Status: **OPEN**
-
----
-
-### #441: prose still calls closed TODOs open, and no checker notices
-
-Present-tense "still open" claims about items that have since closed:
-
-- `SecurityProofs-7.md:854`: "TODO #159 stays open for those two" (#159 DONE v1.9.139).
-- `SecurityProofs-10.md:706`, `:754`, `:796`: "Still open (TODO #343): ..." (#343 DONE
-  v9.5.65, its leftovers moved to #257, which closed in v20.0.25).
-- `SPEC.md:820`: "a follow-up TODO MAY expand §11", written before §11.1 (#382) and
-  §11.2 (#415) existed.
-
-Keep each passage as history, and add a short note naming what superseded it.  Then
-add a rule to `spec/check_docs_consistency.py`: "stays open", "still open" or "remains
-open" within a sentence of a `#N` whose entry is in `TODO_DONE.md` fails, unless the
-passage carries a superseded note.  Show the rule FIRES on each of the passages above
-before they are fixed.
-
-Status: **OPEN**
-
----
-
 ### #442: `--kdf sp800227` runs in Python and Java only
 
 TODO #165 added HKEX-RNL's opt-in SP 800-227 context-binding KDF (`kex --algo

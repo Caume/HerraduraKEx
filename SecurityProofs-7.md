@@ -856,7 +856,7 @@ open for those two. A hit rate of one real (if narrow) finding out of one target
 is consistent with CryptanalysisBench's own observation that LLM cryptanalysis findings
 are the exception rather than the rule; the point of this pass was to check whether the
 technique surfaces anything at all against this suite's own constructions, and on this
-first target, it did.
+first target, it did. *Superseded: TODO #159 closed in v1.9.139, when a second pass covered both: HFSCX-256-DM came out clean, and NL-FSCX v2's affine weak-key class was filed as TODO #168.*
 
 ## 11.13 Physical Side-Channel (Power/EM) Risk Register (TODO #160)
 
@@ -2173,7 +2173,7 @@ Three consequences, of which only the third bears on the rating.
 
 ### 11.30 Scale invariance, and the linear axis (TODO #254, first pass)
 
-TODO #248 filed #254 for a linear-trail bound at realistic width.  **That bound is not delivered and #254 stays open.**  What this pass delivers is four things that change what the bound has to establish, one of which answers the headline question without it.  Reproduce with `SecurityProofsCode/fscx_scaling_and_linear.py`.
+TODO #248 filed #254 for a linear-trail bound at realistic width.  **That bound is not delivered and #254 stays open.**  What this pass delivers is four things that change what the bound has to establish, one of which answers the headline question without it.  Reproduce with `SecurityProofsCode/fscx_scaling_and_linear.py`. *Superseded: TODO #254 closed in v5.2.4 by merger into TODO #257, which closed in v20.0.25.*
 
 > **Superseded in part by §11.36 in Part 8 (TODO #254, second pass).**  §11.30.1's scale-invariance theorem and §11.30.4's closure of the MILP route stand, and so does the conclusion that every width above `n = 7` clears the `2/3` criterion.  Two things do not.  **§11.30.6's flattening is withdrawn**: computed exactly rather than read off a finite-round series, the slope does not decelerate — it accelerates, and the reported `+0.03` between the two widest widths was an artefact of the kind §11.35.5 documents.  And **§11.30's scope note is corrected**: it guesses that transferring the block-cipher criterion to HSKE-NL-A1 or HFSCX-256 would give "a sharper bar" at `n/4` rounds, but in both modes the attacked input is the round *constant*, so there is no trail to bound and the transfer gives nothing rather than something sharper.  §11.36 also supersedes the transfer-matrix route this section nominated.  Read the two together; where they disagree, §11.36 is later and is the one with the exact computation.
 
@@ -2234,7 +2234,7 @@ This does not move any rating.  §11.29.6's verdict stands: HSKE-NL-A2 and `twk`
 
 ### 11.31 Why the differential bound has not closed (TODO #252, first pass)
 
-TODO #252 asks for a two-sided differential trail bound at `n = 256` and lists three routes.  **The bound is not delivered and #252 stays open.**  What this pass establishes is why the previous attempts were unstable, and it is not solver time.  Reproduce with `SecurityProofsCode/diff_bound_window.py`.
+TODO #252 asks for a two-sided differential trail bound at `n = 256` and lists three routes.  **The bound is not delivered and #252 stays open.**  What this pass establishes is why the previous attempts were unstable, and it is not solver time.  Reproduce with `SecurityProofsCode/diff_bound_window.py`. *Superseded: TODO #252 closed in v5.2.4 by merger into TODO #257, which closed in v20.0.25.*
 
 > **Superseded in part by §11.35 (TODO #252, second pass).**  §11.31.2's diagnosis of the transient and the ceiling stands, and so does everything this section concludes about routes 2 and 3.  Its central *conclusion* — that the asymptotic increment "is not measurable by exhaustive search at any reachable width, not slowly, but at all" — is **withdrawn**.  That is a true statement about reading a slope off a finite increment series, which is what this pass and every earlier one did, and a false one about the asymptote itself: the asymptote is the minimum mean cycle of the difference graph, in which the transient cancels and the ceiling does not apply, and it is exactly computable at every width reached here.  §11.35 measures it.  Read the two together; where they disagree, §11.35 is later and is the one with the measurement.
 

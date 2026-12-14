@@ -29916,3 +29916,63 @@ and should be filed as a new item.
 Status: **DONE v20.0.25** — closed without the bound: v3 proven at n = 256 (v20.0.10); v2 measured exactly to n = 23 and stays conjectured; no sound n = 256 route reaches the v2 bars.
 
 ---
+
+---
+
+### #440: README's Stern-F bullet still says 128-bit parameters are unimplemented
+
+`README.md` (the "HPKS-Stern-F / HPKE-Stern-F ship at demo scale" bullet, ~456-461)
+says production-grade parameters "require N on the order of 17,000+ for 128-bit
+security — a substantially larger, unimplemented configuration".  Both halves are out
+of date.  Since TODO #382 (stage 2) and #429, `SECURITY.md`'s Stern-F row, `SPEC.md`
+§11.1 and `docs/TUTORIAL.md` say 128-bit classical security needs N >= 2240 and that
+N = 2304 ships as `genpkey --algo hpks-stern --level 128` (and `hpke-stern`), about
+2^133 by depth-3 BJMM, in all four CLIs.  Rewrite the bullet to agree with
+`SECURITY.md`: the default N = 256 is demo-only, and `--level 128` is the 128-bit set.
+The rating does not change.  Check `llms.txt` and `docs/` for the same stale figure.
+
+Fixed in v20.0.26.  The bullet now says N = 256 is worth about 2^24 by BJMM, that
+128-bit classical security needs N >= 2240, and that N = 2304 (t = 144) ships in all
+four CLIs as `genpkey --level 128`, about 2^133 by depth-3 BJMM and 2^106 by Grover
+over Prange (SPEC.md §11.1).  It keeps the demo-only verdict, now with SECURITY.md's
+reason (the weight-t sampler is not constant-time, and the Python and Java
+permutations branch on secret bits).  `llms.txt` and `docs/` carried no stale figure;
+SecurityProofs-5.md's 17000 already sits under a #382 correction.
+`spec/check_docs_consistency.py` check D pins it both ways: a REQUIRED entry for the
+new sentence and a FORBIDDEN one for "17,000+" / "unimplemented configuration".  Check
+B's census gets rows for the two N values (KEYBITS, STERN_LONG_N) and a DERIVED
+exemption for t = 144.  On the old README all four entries fire.
+
+Status: **DONE v20.0.26** — README's Stern-F bullet agrees with SECURITY.md; check D pins it.
+
+---
+
+### #441: prose still calls closed TODOs open, and no checker notices
+
+Present-tense "still open" claims about items that have since closed:
+
+- `SecurityProofs-7.md:854`: "TODO #159 stays open for those two" (#159 DONE v1.9.139).
+- `SecurityProofs-10.md:706`, `:754`, `:796`: "Still open (TODO #343): ..." (#343 DONE
+  v9.5.65, its leftovers moved to #257, which closed in v20.0.25).
+- `SPEC.md:820`: "a follow-up TODO MAY expand §11", written before §11.1 (#382) and
+  §11.2 (#415) existed.
+
+Keep each passage as history, and add a short note naming what superseded it.  Then
+add a rule to `spec/check_docs_consistency.py`: "stays open", "still open" or "remains
+open" within a sentence of a `#N` whose entry is in `TODO_DONE.md` fails, unless the
+passage carries a superseded note.  Show the rule FIRES on each of the passages above
+before they are fixed.
+
+Fixed in v20.0.26.  `spec/check_docs_consistency.py` gains check G: a TODO number
+bound directly to "stays/remains/is open", "Still open (TODO #N)", or "TODO #N, ...
+stays open", in any Markdown file but CHANGELOG.md and TODO*.md, fails when #N is in
+TODO_DONE.md and its paragraph has no "Superseded" note naming #N.  The looser shape (any
+#N in a sentence saying "open") fired on 17 passages, most of them correct history.  On
+the tree before the fixes, check G fired 9 times: the four SecurityProofs passages
+listed above, plus SecurityProofs-10.md §11.53.4 and §11.82.3 (#257's item (3)) and
+§11.95.6 (#433), and SecurityProofs-7.md §11.30 (#254) and §11.31 (#252).  SPEC.md's
+sentence names no number, so it was fixed by hand.  Each paragraph now ends with an italic "Superseded:" note naming the release
+that closed the item and what closed it.  SPEC.md's §11 closing paragraph now says §11.1
+and §11.2 specify the long form and HPKS-Ring, and no open TODO expands the rest.
+
+Status: **DONE v20.0.26** — check G fails a stale "open" claim; nine passages carry a Superseded note.
