@@ -1084,6 +1084,8 @@ helper and was not in scope for this item — the actual target was `_rnl_contri
 files — the plain-`kex` CLI path, not a suite-internal primitive), all of which still use
 the unmodified (nonce-only) contributory KDF as their default; `--kdf sp800227` exists in
 Python only, tracked as a Go/C follow-up if this construction is adopted more broadly.
+*Superseded: TODO #442 (v20.1.0) ported `--kdf sp800227` to the C, Go and Java CLIs,
+byte-identical with Python; `CliTest/test_rnl_sp800227_kdf.sh` is now a four-CLI matrix.*
 
 **TODO #263 (v5.8.4): the same nonce-binding construction, missing from aPAKE in three
 of four languages.** `hpake_login_demo`'s (and its Go/Java equivalents') inline ephemeral

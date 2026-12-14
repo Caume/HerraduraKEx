@@ -9,8 +9,8 @@
 #
 # (2) `--kdf hfscx-256` had NEVER been tested across languages in ANY pair.  The
 #     only script in this directory that mentioned the flag was
-#     test_rnl_sp800227_kdf.sh, which is Python-vs-Python by construction --
-#     sp800227 exists in no other CLI.  So C and Go had shipped the flag since
+#     test_rnl_sp800227_kdf.sh, then Python-vs-Python by construction --
+#     sp800227 existed in no other CLI.  So C and Go had shipped the flag since
 #     before 2.0.0 with nothing anywhere asserting that their post-hash agreed
 #     with Python's, or with each other's.  It does; that is now checked rather
 #     than assumed.
@@ -23,9 +23,10 @@
 #   * `--kdf none` -- Python's own DEFAULT value, printed in its help text -- was
 #     a hard error in C and Go, so a command line copied from the Python CLI
 #     failed against the other two.  Now accepted by all four as a no-op alias.
-#   * `--kdf sp800227` (TODO #165) is Python-only and stays that way.  It is
-#     asserted REJECTED in the other three, which is the safe direction: a peer
-#     asking for it gets an error, never a silently different session key.
+#   * `--kdf sp800227` (TODO #165) was Python-only, rejected by the other three.
+#     TODO #442 ported it; all four now take {none, hfscx-256, sp800227}, and
+#     its agreement matrix is test_rnl_sp800227_kdf.sh.  Here it is held to the
+#     value set: accepted on hkex-rnl by all four, refused on hkex-gf.
 #
 # WHAT EARNS THE FILE is the same negative control test_digest_matrix.sh needed.
 # A CLI that parsed `--kdf` and ignored it would pass every positive cell -- all
@@ -210,20 +211,20 @@ for l in "${LANGS[@]}"; do
         --kdf bogus-value --out "$TMP/vs_$l.pem"
 done
 
-# sp800227 (TODO #165) is Python-only.  Python must ACCEPT it on hkex-rnl -- an
-# accept-control, without which "everyone rejects it" would pass trivially --
-# and the other three must reject it BY VALUE rather than silently ignoring it.
-if ${CLI[py]} kex --algo hkex-rnl --kdf sp800227 --our "$TMP/rb.pem" \
-             --their "$TMP/rap.pem" --out "$TMP/sp_resp.pem" >/dev/null 2>&1; then
-    pass "kex py: --kdf sp800227 accepted on hkex-rnl (accept-control)"
-else
-    fail "kex py: --kdf sp800227 rejected by the one CLI that implements it"
-fi
+# sp800227 (TODO #165, in all four since #442).  Every CLI must ACCEPT it on
+# hkex-rnl -- the accept-control, without which "refused on hkex-gf" would pass
+# for a CLI that refuses the value everywhere -- and refuse it on hkex-gf, where
+# it is undefined.  Whether the keys AGREE is test_rnl_sp800227_kdf.sh's job.
 for l in "${LANGS[@]}"; do
-    [ "$l" = "py" ] && continue
-    rejects "kex $l: --kdf sp800227 rejected (Python-only, TODO #165)" \
-        ${CLI[$l]} kex --algo hkex-rnl --kdf sp800227 --our "$TMP/rb.pem" \
-        --their "$TMP/rap.pem" --out "$TMP/sp_$l.pem"
+    if ${CLI[$l]} kex --algo hkex-rnl --kdf sp800227 --our "$TMP/rb.pem" \
+                 --their "$TMP/rap.pem" --out "$TMP/sp_$l.pem" >/dev/null 2>&1; then
+        pass "kex $l: --kdf sp800227 accepted on hkex-rnl (accept-control)"
+    else
+        fail "kex $l: --kdf sp800227 rejected on hkex-rnl"
+    fi
+    rejects "kex $l: --kdf sp800227 rejected on hkex-gf (hkex-rnl only)" \
+        ${CLI[$l]} kex --algo hkex-gf --kdf sp800227 --our "$TMP/a.pem" \
+        --their "$TMP/bp.pem" --out "$TMP/spgf_$l.pem"
 done
 
 echo

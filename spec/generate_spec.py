@@ -1159,21 +1159,9 @@ PY_SUBPARSER_VARS = {
 # TODO #269 made C and Go fail closed on an unknown value, so all four now take
 # exactly {none, hfscx-256} and there is nothing left to record.
 CLI_FLAG_VALUES = {
-    ("kex", "--kdf"): (
-        {"python": None,                              # derived from choices=
-         "c":      ("none", "hfscx-256"),
-         "go":     ("none", "hfscx-256"),
-         "java":   ("none", "hfscx-256")},
-        "defect",
-        "`sp800227` (TODO #165) binds the full public transcript -- both parties' "
-        "public polynomials and the reconciliation hint -- into the session key per "
-        "SP 800-227 Sec 4.5-4.6, and exists only in the Python CLI. It is scoped to "
-        "--algo hkex-rnl, and Python rejects it on any other algo. The other three "
-        "reject the VALUE, so there is no interoperability hazard in the "
-        "fail-closed direction: a peer asking for sp800227 against a C/Go/Java "
-        "responder gets an error, never a silently different session key. Filed as "
-        "a defect rather than blessed scope because both sides must pass the same "
-        "--kdf and only one CLI can pass this one."),
+    # Empty since TODO #442: `kex --kdf` was the last entry -- `sp800227`
+    # (TODO #165) was Python-only until #442 ported it to C, Go and Java, and
+    # all four now take {none, hfscx-256, sp800227}.
 }
 
 

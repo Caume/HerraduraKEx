@@ -144,9 +144,10 @@ rows). Each of those deletions was *forced*: the generator refused to emit a spe
 while an acknowledgement described a gap that no longer existed.
 
 Two limits worth stating. The matrix is at **flag granularity**: where a flag takes an
-enumerated value the value sets can still differ — Python's `kex --kdf` accepts
-`hfscx-256` and `sp800227` (TODO #165) where C and Go accept `hfscx-256` only — and
-that second axis is carried in the gap's `reason`, not derived. And a flag gap is
+enumerated value the value sets can still differ, and that second axis is carried
+by `CLI_FLAG_VALUES` in `spec/generate_spec.py` (`cli_flag_value_gaps`), not derived
+from the flag matrix.  It is empty since TODO #442 ported `kex --kdf sp800227`, its
+last entry, to C, Go and Java. And a flag gap is
 reported only against CLIs that define the subcommand at all, so `rand`'s seven flags
 are not re-reported as missing from Java, which lacks `rand` itself; that shows up
 once, as a `kind: "subcommand"` row.

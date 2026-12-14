@@ -10,22 +10,6 @@ New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
 ---
 
-### #442: `--kdf sp800227` runs in Python and Java only
-
-TODO #165 added HKEX-RNL's opt-in SP 800-227 context-binding KDF (`kex --algo
-hkex-rnl --kdf sp800227`) to the Python CLI, and Java has it too
-(`HerraduraCli.java` ~3082).  C (`herradura_cli.c` ~2917) and Go (`herradura_cli.go`
-~2387) refuse it by name.  `SecurityProofs-7.md` (~1086) lists the port as an open
-follow-up.  Port it to C and Go, byte-identical with Python, and widen
-`CliTest/test_rnl_sp800227_kdf.sh` into a four-CLI cross matrix (both parties on
-different CLIs, plus a mismatched-`--kdf` control showing the keys differ).  Update
-the generated `--help` tables via `spec/generate_spec.py`.  New surface in two CLIs:
-MINOR.
-
-Status: **OPEN**
-
----
-
 ### #443: decide what `fpe` should be
 
 `fpe` is still not format-preserving encryption in the SP 800-38G sense: there is no

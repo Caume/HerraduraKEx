@@ -2,6 +2,25 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.1.0] - 2026-12-14
+
+**TODO #442: `kex --kdf sp800227` in all four CLIs.**  HKEX-RNL's opt-in
+context-bound KDF (TODO #165) binds the session key to the whole public transcript:
+K' = HFSCX-256-DS(0x06, K || C_A || m_A || C_B || hint_used || "...-v1").  It existed
+in the Python CLI only.  C, Go and Java refused it, Java too, contrary to the TODO as
+filed.  It is now ported to all three, byte-identical with Python.
+
+`CliTest/test_rnl_sp800227_kdf.sh` is now a four-CLI matrix, run by cross-lang-compat
+(30 assertions):
+- all 16 responder x completer pairs agree, plus each CLI against Python at n = 64;
+- in every CLI, a completer without the flag disagrees;
+- every CLI refuses the value on hkex-gf.
+
+Planted defects (C ignoring the flag; Go with the wrong DS tag) fail it.  The spec's
+`cli_flag_value_gaps` entry for `kex --kdf`, its last, is deleted.  New surface in
+three CLIs, so MINOR.  No wire-format change: the default and `--kdf hfscx-256` are
+untouched.
+
 ## [20.0.26] - 2026-12-14
 
 **TODO #440: README's Stern-F bullet agrees with SECURITY.md.**  It said 128-bit

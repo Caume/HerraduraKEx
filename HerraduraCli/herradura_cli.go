@@ -1335,6 +1335,24 @@ func hybridRnlSternCombine(K1 *big.Int, K2 []byte, C_A, m_A, C_B []int, hintUsed
 	return new(big.Int).SetBytes(digest)
 }
 
+// rnlSp800227KDF is HKEX-RNL's opt-in context-bound KDF (`kex --kdf sp800227`,
+// TODO #165; ported from Python's _hkex_rnl_sp800227_kdf by TODO #442):
+//
+//	K' = HFSCX-256-DS(0x06, K || C_A || m_A || C_B || hint_used ||
+//	                  "HERRADURA-HKEX-RNL-SP800227-v1")
+//
+// K is serialised at the session-key width, as hybridRnlSternCombine's K1 is.
+func rnlSp800227KDF(K *BitArray, C_A, m_A, C_B []int, hintUsed []byte, n int) *BitArray {
+	data := make([]byte, 0, 32+8*n+len(hintUsed)+32)
+	data = append(data, padLeftN(K.BigInt().Bytes(), rnlSessionBits(n)/8)...)
+	data = append(data, packPoly(C_A, 2)...)
+	data = append(data, packPoly(m_A, 4)...)
+	data = append(data, packPoly(C_B, 2)...)
+	data = append(data, hintUsed...)
+	data = append(data, []byte("HERRADURA-HKEX-RNL-SP800227-v1")...)
+	return NewBitArray(256, new(big.Int).SetBytes(Hfscx256DS(0x06, data, nil)))
+}
+
 // encodeHybridResponse encodes Bob's hybrid-rnl-stern response:
 // (K, C_B, hint, n, hint_len, n_B, syn, r) — matching Python's
 // _encode_hybrid_response field order exactly.
@@ -2370,7 +2388,7 @@ func cmdKex(args []string) {
 	our  := fs.String("our", "", "Our private key file")
 	their := fs.String("their", "", "Their public key or response file")
 	out  := fs.String("out", "-", "Output path")
-	kdf  := fs.String("kdf", "", "KDF applied to raw shared secret (none|hfscx-256; both sides must match)")
+	kdf  := fs.String("kdf", "", "KDF applied to raw shared secret (none|hfscx-256|sp800227; sp800227 is hkex-rnl only; both sides must match)")
 	theirKem := fs.String("their-kem", "", "hybrid-rnl-stern: Alice's HPKE-Stern-KEM public key (Bob step)")
 	ourKem   := fs.String("our-kem", "", "hybrid-rnl-stern: Alice's own HPKE-Stern-KEM private key (Alice step)")
 	parseArgs(fs, args)
@@ -2384,12 +2402,18 @@ func cmdKex(args []string) {
 	// error here, so a command line copied from the Python CLI's own help text
 	// failed against this one. Accept it, and normalise it to the empty string so
 	// applyKDF below keeps reading "" as "no post-hash". Anything else is still
-	// refused: the value set is {none, hfscx-256}, and `sp800227` (TODO #165) is
-	// Python-only and rejected here by name.
+	// refused.  `sp800227` (TODO #165, ported by #442) binds the public
+	// transcript into an HKEX-RNL session key (rnlSp800227KDF); applyKDF leaves
+	// it alone, so only the hkex-rnl branch below applies it.
 	if *kdf == "none" {
 		*kdf = ""
+	} else if *kdf == "sp800227" {
+		if *algo != "hkex-rnl" {
+			fmt.Fprintln(os.Stderr, "kex: --kdf sp800227 is only defined for --algo hkex-rnl (TODO #165)")
+			os.Exit(1)
+		}
 	} else if *kdf != "" && *kdf != "hfscx-256" {
-		fmt.Fprintf(os.Stderr, "kex: unsupported --kdf value %q (choices: none, hfscx-256)\n", *kdf)
+		fmt.Fprintf(os.Stderr, "kex: unsupported --kdf value %q (choices: none, hfscx-256, sp800227)\n", *kdf)
 		os.Exit(1)
 	}
 
@@ -2488,7 +2512,11 @@ func cmdKex(args []string) {
 
 			// Contributory KDF: final_key = HFSCX-256(K_B_raw || n_A || n_B)
 			K_B := rnlContributoryKDF(K_B_raw, rnlKeyBits(n), n_A, n_B)
-			K_B = applyKDF(K_B, rnlSessionBits(n))
+			if *kdf == "sp800227" {
+				K_B = rnlSp800227KDF(K_B, C_A, m_A, C_B, rnlHintToBytes(hint, n), n)
+			} else {
+				K_B = applyKDF(K_B, rnlSessionBits(n))
+			}
 
 			pem, err := encodeRNLResponse(K_B, C_B, hint, n, n_B)
 			if err != nil {
@@ -2507,6 +2535,7 @@ func cmdKex(args []string) {
 			n   := rnlWireN(ourInts[2], "kex")
 			rnlSameRing(n, theirInts[3], "kex")
 			s_A := unpackPolyRaw(ourInts[0], n, 4)
+			m_A := unpackPolyRaw(ourInts[1], n, 4)
 			C_B := unpackPolyRaw(theirInts[1], n, 2)
 
 			// Extract Alice's n_A from her private key (field 3)
@@ -2545,7 +2574,13 @@ func cmdKex(args []string) {
 
 			// Contributory KDF: final_key = HFSCX-256(K_A_raw || n_A || n_B)
 			K_A := rnlContributoryKDF(K_A_raw, rnlKeyBits(n), n_A, n_B)
-			K_A = applyKDF(K_A, rnlSessionBits(n))
+			if *kdf == "sp800227" {
+				// C_A is not in the response: re-derive it as Python does.
+				C_A := RnlRound(RnlPolyMul(m_A, s_A, RnlQ, n), RnlQ, RnlP)
+				K_A = rnlSp800227KDF(K_A, C_A, m_A, C_B, rnlHintToBytes(hintBuf, n), n)
+			} else {
+				K_A = applyKDF(K_A, rnlSessionBits(n))
+			}
 			pem, err := encodeSessionKey(K_A, rnlSessionBits(n))
 			if err != nil {
 				die("kex", err)
@@ -6199,7 +6234,8 @@ Notes:
   kex --algo hkex-rnl is 2-round: Bob responds first (--their alice_pub.pem),
       then Alice completes with Bob's response PEM.
   kex --algo hybrid-rnl-stern: --their-kem FILE (Bob step) | --our-kem FILE (Alice step)
-  kex --kdf none|hfscx-256: both sides must pass the same value.
+  kex --kdf none|hfscx-256|sp800227: both sides must pass the same value;
+      sp800227 (hkex-rnl only) binds the whole public transcript (SP 800-227).
   sign/verify --algo hpks-ring --ring p0_pub.pem,p1_pub.pem,... : code-based ring signature
   sign --algo hpks-wots is ONE-TIME: a WOTS key may sign exactly once.
   encfile/decfile: hske-nla1 only (stream CTR-AEAD); decfile exits non-zero on auth failure.

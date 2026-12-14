@@ -423,7 +423,7 @@ jobs:
         run: |
           for f in CliTest/test_cred.sh CliTest/test_encfile.sh CliTest/test_encrypt.sh \
                    CliTest/test_encrypted_pem.sh CliTest/test_hybrid_kex.sh CliTest/test_keygen.sh \
-                   CliTest/test_oprf.sh CliTest/test_pake.sh CliTest/test_rnl_sp800227_kdf.sh \
+                   CliTest/test_oprf.sh CliTest/test_pake.sh \
                    CliTest/test_sign.sh CliTest/test_signfile.sh CliTest/test_threshold_sign.sh \
                    CliTest/test_vectors.sh CliTest/test_zkp_nl.sh CliTest/test_zkp_rnl.sh; do
             echo "=== $f ==="
@@ -489,7 +489,7 @@ jobs:
           declared="test_c_*.sh test_weak_key_rejection.sh \
                     test_go_*.sh \
                     test_cred.sh test_encfile.sh test_encrypt.sh test_encrypted_pem.sh test_hybrid_kex.sh \
-                    test_keygen.sh test_oprf.sh test_pake.sh test_rnl_sp800227_kdf.sh test_sign.sh \
+                    test_keygen.sh test_oprf.sh test_pake.sh test_sign.sh \
                     test_signfile.sh test_threshold_sign.sh test_vectors.sh test_zkp_nl.sh test_zkp_rnl.sh \
                     test_aead.sh test_c_interop.sh test_go_interop.sh test_cred_interop.sh test_oprf_interop.sh \
                     test_stern_interop.sh test_zkp_interop.sh test_hybrid_kex_interop.sh test_threshold_interop.sh \
@@ -521,6 +521,7 @@ jobs:
             case "$f" in test_peer_value_matrix.sh) continue ;; esac   # claimed by cross-lang-compat (TODO #371)
             case "$f" in test_canonical_encoding_matrix.sh) continue ;; esac   # claimed by cross-lang-compat (TODO #372)
             case "$f" in test_kdf_matrix.sh) continue ;; esac         # claimed by cross-lang-compat (TODO #269)
+            case "$f" in test_rnl_sp800227_kdf.sh) continue ;; esac  # claimed by cross-lang-compat (TODO #442)
             case "$f" in test_param_bounds.sh) continue ;; esac       # claimed by cross-lang-compat (TODO #278)
             case "$f" in test_narrow_width_matrix.sh) continue ;; esac # claimed by cross-lang-compat (TODO #313)
             case "$f" in test_sym_width.sh) continue ;; esac          # claimed by cross-lang-compat (TODO #356)
@@ -971,13 +972,18 @@ jobs:
       # TODO #269: `kex --kdf`, for two reasons. Java had no --kdf until v6.5.0,
       # and -- the one that is easy to miss -- `--kdf hfscx-256` had never been
       # tested across languages in ANY pair: the only script that mentioned the
-      # flag was test_rnl_sp800227_kdf.sh, which is Python-vs-Python by
-      # construction because sp800227 exists in no other CLI. C and Go had
-      # shipped the flag since before 2.0.0 with nothing asserting their
-      # post-hash agreed with Python's. This also covers the VALUE-set axis that
-      # spec/'s cli_flag_value_gaps records, which the flag matrix cannot reach.
+      # flag was test_rnl_sp800227_kdf.sh, then Python-vs-Python by construction
+      # because sp800227 existed in no other CLI. C and Go had shipped the flag
+      # since before 2.0.0 with nothing asserting their post-hash agreed with
+      # Python's. This also covers the flag's VALUE set.
       - name: kex --kdf matrix
         run: bash CliTest/test_kdf_matrix.sh
+
+      # TODO #442: HKEX-RNL's `--kdf sp800227` (TODO #165) in all four CLIs --
+      # every responder x completer pair agrees byte for byte, a completer
+      # without the flag disagrees (the negative control), and hkex-gf refuses it.
+      - name: kex --kdf sp800227 matrix
+        run: bash CliTest/test_rnl_sp800227_kdf.sh
 
       # TODO #278: a bound constant is only worth its value if every path that
       # consumes the parameter applies it. The width axis found XMSS_MAX_H = 20
