@@ -2,6 +2,20 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.1.2] - 2026-12-14
+
+**Five new items filed from TODO #445's review (#447-#451).**  The review
+(SecurityProofs-5.md §11.8.11) lists what promoting HPKE-Stern-KEM would take, and
+each step is now an item:
+- BIKE's `e = H(m)` transform, which is MAJOR (#447);
+- a fixed-iteration BGF decoder (#448);
+- a differential test against BIKE's reference decoder that includes failure
+  trajectories (#449);
+- the hash and its named conjecture under the FO transform (#450);
+- the maintainer's decision on HYBRID-RNL-STERN's rating (#451).
+
+All are OPEN.  Nothing else changes.
+
 ## [20.1.1] - 2026-12-14
 
 **TODO #445: HPKE-Stern-KEM promotion review (recommendation only; no rating moved).**
