@@ -739,6 +739,8 @@ One detail the table makes visible and the retired-parameter version could not: 
 
 **What is deliberately NOT done, and why it is a decision rather than an omission (TODO #330).**  A **fixed** iteration count with no early exit is the standard route to an oblivious BIKE decoder, and it would close axis (2) above.  It is not taken here, because it is not free: running every decode to `QCMDPC_NB_ITER` iterations regardless changes the decoder's trajectory on the instances that currently exit early, and the failure rate is the quantity TODO #285 §2–§3 and TODO #250 both measure and that §11.8.9's `QCMDPC_MAX_MULT` is recorded against.  Adopting it inside a performance port would settle a posture question that the port happens to expose, which is TODO #312's rule.  The position recorded here is therefore: the channel exists, it is now measured, its magnitude is published, and closing it is a separate item with a DFR re-measurement attached.
 
+*Superseded by TODO #448 (v20.1.3):* the channel is closed in C, and no DFR re-measurement was needed.  The extra iterations flip nothing once `s = 0`, so no output changes.  Two further sources of the same signal turned up and were closed too: the carry-save adder's early stop and the threshold-dependent branch in `qcp_mask_ge`.  Decapsulation's success/failure hash branch is now a masked select.  All three Batch 10 axes read clean at 133 and 266 samples per class (SecurityProofs-7.md §11.11 Batch 10).
+
 **Not evaluated here — answered in §11.8.10 (TODO #250).**  TODO #218 also asked whether the near-codeword-aware and failure-recycling BGF variants of the recent literature close the gap without a wire-format change.  This section left it open, on the ground that it turns on decoder-design results not reproduced here and that at parameters this far from the target the answer would not change the classification — worth revisiting only alongside a parameter change, since a decoder improvement that leaves `r = 523` in place cannot deliver `2^-128` on its own.  §11.8.9 supplied the parameter change and §11.8.10 ran the comparison: the answer is **no**, by `4.2` bits of a `119.1`-bit shortfall, and the precondition stated here is confirmed rather than assumed.  The failure mode at these parameters turns out to be neither of the two the question names — a stall, not a near-miss and not a near-codeword trap — so the two mechanism-specific mitigations repair nothing at all, and what does help (a restart, a perturbed threshold) helps by leaving the stalled trajectory.
 
 ---
@@ -1103,7 +1105,7 @@ At `t = 133` (a second parameter, run by lowering the suite constant) the same h
   - the black and gray sets are read off one counter pass before any flip is applied;
   - in iteration 1, two masked passes run over black and then gray at threshold `(d+1)/2 + 1 = 37`.
 
-  The only departure is the early exit when the syndrome reaches 0.  It cannot change the output, because no counter reaches a threshold of at least 36 against a zero syndrome.  So the decoders agree as algorithms.
+  The only departure was the early exit when the syndrome reaches 0, which TODO #448 has since removed.  It cannot change the output, because no counter reaches a threshold of at least 36 against a zero syndrome.  So the decoders agree as algorithms.
 - *Decoder equivalence bit for bit.*  This is the missing piece.  Run BIKE's reference BGF and the shipped decoder on the same `(h0, h1, s)` inputs and compare outputs.  Include inputs in the waterfall, at reduced `r` as §11.8.7 §3 does, so the comparison covers **failure** trajectories and not only successes.  A decoder that matches on every success and diverges on some failures would invalidate the inheritance, and success-only testing cannot see that.  This needs the BIKE reference code as an analysis-only dependency, under the same rule as `SecurityProofsCode/CLAUDE.md`'s optional packages.  It is cheap, and it is the one item that turns "established by testing" into "established against the analysed object".
 
 Even with both, the claim is inherited, not proved.  BIKE's `2^-128` is itself an extrapolation (Sendrier-Vasseur), and NIST's fourth round selected HQC rather than BIKE (March 2025).  So the row could reach "Production-track (conjectured)" at best, with the DFR named as an inherited conjecture.
@@ -1118,10 +1120,12 @@ That is NL-FSCX v1 at `n/4 = 64` rounds.  It is the round count TODO #347 found 
 
 **4. The decoder's timing still separates success from failure** (TODO #330).  Under BIKE's transform this matters more, not less: a failing ciphertext the sender generates honestly is still timed.  Production-track needs the fixed-iteration decoder TODO #330 deferred, together with a re-measurement of the failure behaviour it changes.  An imported private key is still unscreened by the weak-key test.
 
+*Superseded by TODO #448 (v20.1.3):* in C the decoder and decapsulation now take the same time on both paths, and all three Batch 10 axes read clean.  Go, Python and Java remain variable-time by construction.  The imported-key screen remains open.
+
 **Recommendation for HPKE-Stern-KEM.**  Keep demo-only.  Ordered as the work would go:
 
 1. adopt BIKE's `e = H(m)` transform (MAJOR);
-2. make the decoder fixed-iteration;
+2. make the decoder fixed-iteration (done in TODO #448, which also closed decapsulation's hash branch);
 3. run the bit-for-bit differential against BIKE's reference decoder, including failures;
 4. decide the hash question in item 3.
 

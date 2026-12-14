@@ -2,6 +2,41 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.1.3] - 2026-12-14
+
+**TODO #448: the QC-MDPC decoder and decapsulation no longer leak success vs. failure
+in C.**  TODO #330 measured the leak: undecodable syndromes took 1.1 ms longer than
+decodable ones (dudect Batch 10).  That is the GJS reaction signal against the
+private key.  Closing it took four changes, each found by measuring after the last:
+- `qcmdpc_bgf_decode` runs all 5 iterations, with no exit when the syndrome reaches 0.
+  This is in all four ports.
+- `qcp_upc_planes` propagates carries through every plane.  It used to stop when the
+  carry died, and that happens sooner for a sparse, decodable syndrome.
+- `qcp_mask_ge` is branch-free in the threshold's bits.  BIKE's threshold follows the
+  syndrome weight.
+- `qcmdpc_decap_bgf` computes the success key and the implicit-rejection key and
+  selects with a mask.  It used to branch into different hash work.  The decoder's
+  flag is OR-accumulated, and the unused early-returning `qcp_is_zero` is deleted.
+
+Batch 10 gains axis C, which times the whole decapsulation; the old decapsulation
+fails it at |t| = 27.46.  All three axes read clean at 133 and 266 samples per class,
+with |t| <= 0.99.  Go, Python and Java keep their carry break, since their
+big-integer arithmetic is variable-time regardless.
+
+**No output changes.**  Once the syndrome is 0, every counter is 0, below the
+threshold floor of 36, so extra iterations flip nothing.  #330's reason for
+deferring the fix (that it would change the DFR) therefore does not hold.
+
+Checks:
+- the old and new Python decoders agree on 200 mixed inputs, 120 of them failures;
+- the branch-free mask equals the old one for every threshold;
+- the pinned PEM KATs, including the rejection ciphertext, pass in all four CLIs, and
+  an inverted select fails them.
+
+Decoding a decodable ciphertext is 18% slower (2.37 to 2.79 ms in C); an undecodable
+one is faster.  SECURITY.md's C row and timing paragraph, SecurityProofs-7.md §11.11
+Batch 10 and SecurityProofs-5.md §11.8.7 and §11.8.11 are updated.
+
 ## [20.1.2] - 2026-12-14
 
 **Five new items filed from TODO #445's review (#447-#451).**  The review

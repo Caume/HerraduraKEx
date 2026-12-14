@@ -83,31 +83,37 @@ physical-side-channel risk register is §11.13 (TODO #160).
 
 | Target | Timing side channels | Basis |
 |---|---|---|
-| **C** (`herradura.h`, C CLI) | **Audited, with one target NOT clean and named below.** Two real leaks found and fixed; all core primitives, the eight `hkex_`/`hske_`/`hpks_`/`hpke_` entry points, WOTS/XMSS, Stern-F, HKEX-RNL reconciliation, ZKP-RNL and HCRED covered, and since TODO #330 the QC-MDPC BGF decoder — which **leaks decode success vs. failure** and is the one audited target with a measured channel rather than a clean verdict | Statistical fixed-vs-random (dudect) leakage testing plus inspection — `SecurityProofsCode/dudect_timing_audit.c`, re-verified each pass |
+| **C** (`herradura.h`, C CLI) | **Audited; the one target that was NOT clean, named below, was closed by TODO #448.** Two real leaks found and fixed; all core primitives, the eight `hkex_`/`hske_`/`hpks_`/`hpke_` entry points, WOTS/XMSS, Stern-F, HKEX-RNL reconciliation, ZKP-RNL and HCRED covered, and since TODO #330 the QC-MDPC BGF decoder. That decoder **leaked decode success vs. failure until TODO #448**, the one audited target with a measured channel. Since #448 it measures clean on all three Batch 10 axes, decapsulation included (see below) | Statistical fixed-vs-random (dudect) leakage testing plus inspection — `SecurityProofsCode/dudect_timing_audit.c`, re-verified each pass |
 | **Assembly** (ARM Thumb-2, NASM i386) | **Not empirically audited.** The GF multiply and the `stern_apply_perm` equivalent are branchless *by construction*, with the masking documented at the call sites, but no leakage testing has ever been run against these targets | Inspection only |
 | **Go** (`herradura/`, Go CLI) | **Not audited.** Data-dependent branching is avoided in critical paths, and the Stern permutation carries the same Lemire fix as C (TODO #129 Batch 3), but no leakage testing has been run | Inspection only; no dudect equivalent exists |
 | **Java** (`bindings/java/`) | **Not audited, and not achievable as written.** `java.math.BigInteger` offers no constant-time guarantee regardless of how the arithmetic is expressed | `bindings/java/README.md` |
 | **Python** (suite, Python CLI) | **Explicitly not constant-time**, by design. Do not use where timing side channels matter | Reference implementation |
 
-**The one target with a measured channel, stated here rather than left to the audit (TODO
-#330).**  `qcmdpc_bgf_decode` — the trapdoor of `hpke-stern-kem`, the suite's deployed
-post-quantum KEM — is **not constant time, and its timing separates a decoding success from a
-decoding failure**.  That distinction is the GJS reaction signal, which recovers the QC-MDPC
-*private key* from the decoder's failure behaviour, so it is the sharpest channel anywhere in
-this table.  Three things to be clear about.  It is not new, and `herradura.h` has always said
-the decoder is non-constant-time inline; what TODO #330 changed is that the decoder is now
-**measured** (`dudect_timing_audit.c` Batch 10, two axes) and **named here**, where before it
-appeared in no case of the harness, no batch of §11.11, and no row of this section — in a
-section whose own opening sentence is that the posture is stated per target so it is not
-inferred from silence.  The justification it used to rest on is **withdrawn**: SecurityProofs-5.md
-§11.8.7 said timing was "not the binding constraint *at these parameters*", written when the
-instance was worth about `2^21` classical operations, and TODO #276's adoption of BIKE-128
-inverted that argument without moving the sentence.  And implicit rejection (TODO #235) closes
-the **protocol-level** oracle only — decapsulation always returns a key — which was never a
-claim about timing.  Mitigation: `hpke-stern-kem` must not be used where a local attacker can
-time decapsulation.  Closing the channel needs a fixed-iteration decoder, which changes the
-failure rate TODO #285 and #250 measure, and is therefore a separate posture decision rather
-than part of the performance work that measured it.
+**The QC-MDPC decoder's timing channel, measured by TODO #330 and closed in C by TODO
+#448.**  `qcmdpc_bgf_decode` is the trapdoor of `hpke-stern-kem`, the suite's deployed
+post-quantum KEM.  Its timing **used to separate a decoding success from a decoding failure**.
+That distinction is the GJS reaction signal, which recovers the QC-MDPC *private key*, so it
+was the sharpest channel in this table.  TODO #330 measured it: `dudect_timing_audit.c`
+Batch 10 found undecodable syndromes 1.1 ms slower than decodable ones, with a single trace
+enough to tell them apart.
+
+TODO #448 closed it in C, and it took four changes, each found by measuring after the last:
+- the decoder runs all 5 iterations with no early exit;
+- the carry-save adder propagates through every plane;
+- the threshold comparison is branch-free;
+- `qcmdpc_decap_bgf` computes both the success key and the implicit-rejection key and selects
+  with a mask, where it used to branch into different hash work.
+
+None of them changes an output.  All three Batch 10 axes now read clean at 133 and 266 samples
+per class: the error pattern, success against failure in the decoder, and success against
+failure through the whole decapsulation.  They resolve a shift of 1–3 µs, so this is a bound
+and not a proof (SecurityProofs-7.md §11.11 Batch 10).
+
+**The Go, Python and Java decoders are not covered.**  Their big-integer arithmetic is
+variable-time regardless, as their rows above say.  `hpke-stern-kem` must not be used where a
+local attacker can time decapsulation through those ports.  Implicit rejection (TODO #235)
+closes the **protocol-level** oracle, which is a separate property.  It does not stop a sender
+who chose the error from seeing a failed session (SecurityProofs-5.md §11.8.11).
 
 **Two further documented limits on the C result.**  First, a small residual timing signal on
 `stern_gen_perm`/`stern_apply_perm` is *positively attributed* to the audit harness's own

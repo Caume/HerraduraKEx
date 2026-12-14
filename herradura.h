@@ -8842,11 +8842,6 @@ static int qcp_popcount(const QcPoly *p) {
     for (i = 0; i < QCMDPC_RWORDS; i++) n += __builtin_popcountll(p->w[i]);
     return n;
 }
-static int qcp_is_zero(const QcPoly *p) {
-    int i;
-    for (i = 0; i < QCMDPC_RWORDS; i++) if (p->w[i]) return 0;
-    return 1;
-}
 
 /* Canonical little-endian serialization — the byte order every language target
  * and every FO hash below agrees on. */
@@ -9378,15 +9373,20 @@ static void qcp_upc_planes(QcPoly c[QCMDPC_NPLANE], const QcPoly *s,
     for (i = 0; i < QCMDPC_NPLANE; i++) qcp_zero(&c[i]);
     for (k = 0; k < d; k++) {
         qcp_rotl(&v, s, (QCMDPC_R - sup[k]) % QCMDPC_R);
+        /* Every plane, every time (TODO #448).  This loop used to stop once
+         * the carry died out, which happens sooner the sparser s is -- so a
+         * decodable syndrome (light) ran fewer planes than an undecodable one
+         * (dense), and that alone kept the success/failure timing channel
+         * open after the decoder's early exit was removed: 2.85 ms against
+         * 3.47 ms.  A zero carry XORs in nothing, so the counters are
+         * unchanged.  Go, Python and Java keep their break: their big-integer
+         * arithmetic is variable-time regardless (SECURITY.md). */
         for (i = 0; i < QCMDPC_NPLANE; i++) {
-            uint64_t any = 0;
             for (w = 0; w < QCMDPC_RWORDS; w++) {
                 uint64_t x = c[i].w[w], y = v.w[w];
                 cy.w[w] = x & y;
                 c[i].w[w] = x ^ y;
-                any |= cy.w[w];
             }
-            if (!any) break;
             v = cy;
         }
     }
@@ -9409,14 +9409,16 @@ static void qcp_mask_ge(QcPoly *out, const QcPoly c[QCMDPC_NPLANE], int th) {
     if (th >= (1 << QCMDPC_NPLANE)) { qcp_zero(out); return; }
     qcp_zero(&gt);
     for (w = 0; w < QCMDPC_RWORDS; w++) eq.w[w] = ~(uint64_t)0;
+    /* Branch-free in th's bits (TODO #448): th follows the syndrome weight, so
+     * a branch per bit ran a different instruction mix for a dense syndrome
+     * than for a light one.  m is all-ones where th's bit is 1: then gt is
+     * untouched and eq keeps c; where it is 0, gt gains eq & c and eq keeps
+     * ~c -- the two arms of the branch this replaced, bit for bit. */
     for (i = QCMDPC_NPLANE - 1; i >= 0; i--) {
-        if ((th >> i) & 1) {
-            for (w = 0; w < QCMDPC_RWORDS; w++) eq.w[w] &= c[i].w[w];
-        } else {
-            for (w = 0; w < QCMDPC_RWORDS; w++) {
-                gt.w[w] |= eq.w[w] & c[i].w[w];
-                eq.w[w] &= ~c[i].w[w];
-            }
+        const uint64_t m = (uint64_t)0 - (uint64_t)((th >> i) & 1);
+        for (w = 0; w < QCMDPC_RWORDS; w++) {
+            gt.w[w] |= ~m & eq.w[w] & c[i].w[w];
+            eq.w[w] &= ~(c[i].w[w] ^ m);
         }
     }
     for (w = 0; w < QCMDPC_RWORDS; w++) out->w[w] = gt.w[w] | eq.w[w];
@@ -9425,7 +9427,10 @@ static void qcp_mask_ge(QcPoly *out, const QcPoly c[QCMDPC_NPLANE], int th) {
 
 /* ── BGF decoder ── */
 /* Recovers (e0, e1) from syn_pub using the private sparse supports.
-   Returns 1 on success, 0 if syndrome weight nonzero after NB_ITER. */
+   Returns 1 on success, 0 if syndrome weight nonzero after NB_ITER.
+   e0_out/e1_out are written on BOTH paths (TODO #448), so a caller can do the
+   same work either way; on failure they hold the decoder's last state, which
+   means nothing and must not be used as an error vector. */
 
 static int qcmdpc_bgf_decode(QcPoly *e0_out, QcPoly *e1_out,
                               const QcPoly *syn_pub,
@@ -9440,8 +9445,12 @@ static int qcmdpc_bgf_decode(QcPoly *e0_out, QcPoly *e1_out,
     qcp_mul_sparse(&s, syn_pub, priv->sup0, QCMDPC_D);
     qcp_zero(&e0); qcp_zero(&e1);
 
+    /* FIXED ITERATION COUNT (TODO #448): no early exit when s reaches 0.  The
+     * early exit made the iteration count, and so the time, separate a decode
+     * success from a failure -- the GJS reaction signal (TODO #330).  Removing
+     * it changes no output: once s = 0 every counter is 0, below the floor of
+     * QCMDPC_TH_MIN = 36, so no later pass flips anything. */
     for (it = 0; it < QCMDPC_NB_ITER; it++) {
-        if (qcp_is_zero(&s)) break;
 
         /* BIKE L1: th = max(floor(slope·|s| + offset), QCMDPC_TH_MIN).  The
          * threshold falls as the syndrome thins, which is the whole difference
@@ -9496,9 +9505,16 @@ static int qcmdpc_bgf_decode(QcPoly *e0_out, QcPoly *e1_out,
         }
     }
 
-    if (!qcp_is_zero(&s)) return 0;
-    *e0_out = e0; *e1_out = e1;
-    return 1;
+    /* No early return on either path (TODO #448): the syndrome is
+     * OR-accumulated over every word.  The qcp_is_zero this replaced stopped
+     * at the first nonzero word, and had no other caller, so it is gone. */
+    {
+        uint64_t acc = 0;
+        int w;
+        for (w = 0; w < QCMDPC_RWORDS; w++) acc |= s.w[w];
+        *e0_out = e0; *e1_out = e1;
+        return (int)(((acc | (0 - acc)) >> 63) ^ 1);
+    }
 }
 
 /* ── QC-MDPC decapsulate — FO with implicit rejection (TODO #235 Part 2) ── */
@@ -9518,8 +9534,9 @@ static int qcmdpc_bgf_decode(QcPoly *e0_out, QcPoly *e1_out,
    that e' has the weight an honest encapsulation samples, so that is the half
    checked explicitly here.  Decap therefore needs no access to h_pub.
 
-   Not constant time: the decoder is not, and neither is this branch.  Implicit
-   rejection closes the *protocol-level* oracle only.
+   Timing (TODO #448): the decoder and this function do the same work on the
+   success and the failure path, in C.  Implicit rejection closes the
+   *protocol-level* oracle; #448 closed the timing one, as measured below.
 
    THE JUSTIFICATION THIS USED TO CARRY RESTED ON RETIRED PARAMETERS (TODO
    #330).  It said timing was "out of scope at these parameters", citing
@@ -9533,30 +9550,45 @@ static int qcmdpc_bgf_decode(QcPoly *e0_out, QcPoly *e1_out,
    the attack §11.8.7's own table measures.  The out-of-scope sentence did not
    move with the parameters and is withdrawn rather than re-pointed.
 
-   What is true today, measured rather than argued: the decoder is bit-sliced
-   (TODO #330) and no longer indexes on secret data, but it still carries a
-   secret-dependent early exit (`if (qcp_is_zero(&s)) break;`) and a
-   threshold-dependent iteration count, so the ITERATION COUNT varies with the
-   error pattern.  SecurityProofsCode/dudect_timing_audit.c Batch 10 measures
-   both axes and SecurityProofs-7.md §11.11 Batch 10 records the numbers.  A
-   FIXED iteration count is the standard route to an oblivious BIKE decoder and
-   is deliberately NOT taken here: it changes the DFR that TODO #285 and #250
-   measure, so it is a posture decision with its own blast radius, filed rather
-   than slipped in. */
+   What is true today, measured rather than argued.  The decoder is bit-sliced
+   (TODO #330), so it never indexes on secret data.  Since TODO #448 it also
+   runs the same instruction sequence for every syndrome:
+     - all QCMDPC_NB_ITER iterations, with no exit when s reaches 0 (a no-op:
+       every counter is then 0, below QCMDPC_TH_MIN);
+     - every carry plane in qcp_upc_planes, with no stop when the carry dies;
+     - a branch-free qcp_mask_ge, whose threshold follows the syndrome weight;
+     - an OR-accumulated success flag, and here both keys and a masked select.
+   #330 deferred the fixed iteration count on the ground that it would change
+   the DFR.  It does not: the extra iterations flip nothing, so no output
+   changes.  SecurityProofsCode/dudect_timing_audit.c Batch 10 measures the
+   decoder on two axes and this function on a third; SecurityProofs-7.md §11.11
+   Batch 10 records the numbers.  Go, Python and Java are NOT covered: their
+   big-integer arithmetic is variable-time regardless (SECURITY.md). */
 
 static void qcmdpc_decap_bgf(BitArray *K_out, const QcPoly *syn,
                               const QcMdpcPriv *priv) {
     QcPoly e0, e1;
-    uint8_t zbuf[32 + QCMDPC_RBYTES];
-    if (qcmdpc_bgf_decode(&e0, &e1, syn, priv) &&
-        qcp_popcount(&e0) + qcp_popcount(&e1) == QCMDPC_T) {
-        qcmdpc_kem_key(K_out, &e0, &e1, syn);
-        return;
-    }
-    /* K = HFSCX-256-DS(0x11, z || syn) */
-    qcmdpc_z_seed(priv, zbuf);
+    uint8_t zbuf[32 + QCMDPC_RBYTES], k_rej[32];
+    uint64_t ok, wdiff, m;
+    int i;
+    /* BOTH keys, then a masked select (TODO #448).  This branched on the
+     * decoder's verdict, and the two arms hash different inputs -- one
+     * HFSCX-256 call over e0 || e1 || syn against two over z's inputs -- so
+     * the decapsulation's time told success from failure even once the
+     * decoder itself stopped doing so.  The weight check is folded in the same
+     * way: ok is 1 iff the decoder succeeded AND wt(e') = QCMDPC_T. */
+    ok = (uint64_t)qcmdpc_bgf_decode(&e0, &e1, syn, priv);
+    wdiff = (uint64_t)(uint32_t)((qcp_popcount(&e0) + qcp_popcount(&e1)) ^ QCMDPC_T);
+    ok &= ((wdiff | (0 - wdiff)) >> 63) ^ 1;
+    m = 0 - ok;
+    qcmdpc_kem_key(K_out, &e0, &e1, syn);              /* success-path key  */
+    qcmdpc_z_seed(priv, zbuf);                         /* K = HFSCX-256-DS(0x11, z || syn) */
     qcp_to_bytes(zbuf + 32, syn);
-    hfscx_256_ds(QCMDPC_DS_Z, zbuf, sizeof zbuf, NULL, K_out->b);
+    hfscx_256_ds(QCMDPC_DS_Z, zbuf, sizeof zbuf, NULL, k_rej);
+    for (i = 0; i < 32; i++)
+        K_out->b[i] = (uint8_t)((K_out->b[i] & (uint8_t)m) | (k_rej[i] & (uint8_t)~m));
+    explicit_bzero(zbuf, sizeof zbuf);
+    explicit_bzero(k_rej, sizeof k_rej);
 }
 
 #endif /* HERRADURA_H */
