@@ -2,6 +2,26 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.0.25] - 2026-12-13
+
+**TODO #257 closed, without the bound.**  After thirty passes the item's question -- a
+statement at n = 256 that NL-FSCX v2's trail slope stays above its bar on both axes -- has no
+remaining cheap route.  v3's linear slope was proven at n = 256 by the twenty-fourth pass
+(v20.0.10); v2 is measured exactly to n = 23, about 2x above both criteria, and every sound
+bound reachable at n = 256 falls short (window certificate 0.54-0.90 differential and
+0.07-0.45 linear; #434's sweep 0.04-0.31).  What is left (a new way to price a mask's
+interior bits, or P(22) at n = 25, about 60 machine-days) would be a new item.  No rating
+changes: HSKE-NL-A2 and `twk` stay "Production-track (conjectured)" under TODO #345's
+conjecture.  SECURITY.md's HSKE-NL-A2 row no longer calls #257 open.  The entry moves to
+TODO_DONE.md.
+
+**Seven new items filed from a documentation sweep (#440-#446).**  The README's Stern-F
+bullet still calls 128-bit parameters unimplemented (#440); prose still calls closed TODOs
+open, with no checker for it (#441); `--kdf sp800227` runs in Python and Java only (#442);
+what `fpe` should be (#443); the odd step count for HSKE/HPKE (#444); whether HPKE-Stern-KEM
+can be promoted (#445); an HKEX-RNL vs Kyber benchmark (#446).  All OPEN; nothing else
+changes.
+
 ## [20.0.24] - 2026-12-12
 
 **TODO #257, thirtieth pass: the random-labelling control for the extreme-bit ceilings.**
