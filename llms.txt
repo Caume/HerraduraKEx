@@ -234,11 +234,12 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
     --decrypt accepts --passphrase '' so envelopes written under '' before TODO #376
     stay readable.
   kex --algo {hkex-gf,hkex-rnl,hybrid-rnl-stern} --our FILE --their FILE --out FILE
-      [--kdf {none,hfscx-256}] [--their-kem FILE] [--our-kem FILE]
+      [--kdf {none,hfscx-256,sp800227}] [--their-kem FILE] [--our-kem FILE]
     hkex-rnl is two-round: responder replies first, initiator completes with the response PEM.
     hybrid-rnl-stern is hkex-rnl plus a QC-MDPC KEM: the responder passes --their-kem
     (the initiator's hpke-stern-kem public key), the initiator --our-kem (its private key).
-    Python's --kdf also accepts sp800227 (hkex-rnl only; spec cli_flag_value_gaps).
+    --kdf sp800227 (hkex-rnl only, all four CLIs) binds the session key to the whole
+    public transcript (both public polynomials and the hint), per SP 800-227.
     hkex-gf --kdf hfscx-256 at any width n: sk = HFSCX-256(g^ab as n/8 bytes), written
     whole as a SESSION KEY declaring n = 256 (an HSKE key); without --kdf, raw g^ab at n.
   enc/dec --algo {hske,hske-nla1,hske-nla2,hske-nla3,hske-duplex,hske-duplex3,

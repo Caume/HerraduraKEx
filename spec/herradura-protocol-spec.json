@@ -2691,41 +2691,7 @@
       "reason": "aPAKE client identifier. It is stored in the record dict for lookup and is NOT cryptographically bound: hpake_register derives salt, B and y from the password and the OPRF key alone, and the HERRADURA PAKE RECORD PEM carries (salt, B, y) with no username field. So C and Go omitting the flag costs no interoperability -- their records are byte-comparable with Python's."
     }
   ],
-  "cli_flag_value_gaps": [
-    {
-      "kind": "flag_values",
-      "subcommand": "kex",
-      "flag": "--kdf",
-      "accepted_values": {
-        "c": [
-          "hfscx-256",
-          "none"
-        ],
-        "go": [
-          "hfscx-256",
-          "none"
-        ],
-        "java": [
-          "hfscx-256",
-          "none"
-        ],
-        "python": [
-          "hfscx-256",
-          "none",
-          "sp800227"
-        ]
-      },
-      "accepted_by_all": [
-        "hfscx-256",
-        "none"
-      ],
-      "divergent_values": [
-        "sp800227"
-      ],
-      "status": "defect",
-      "reason": "`sp800227` (TODO #165) binds the full public transcript -- both parties' public polynomials and the reconciliation hint -- into the session key per SP 800-227 Sec 4.5-4.6, and exists only in the Python CLI. It is scoped to --algo hkex-rnl, and Python rejects it on any other algo. The other three reject the VALUE, so there is no interoperability hazard in the fail-closed direction: a peer asking for sp800227 against a C/Go/Java responder gets an error, never a silently different session key. Filed as a defect rather than blessed scope because both sides must pass the same --kdf and only one CLI can pass this one."
-    }
-  ],
+  "cli_flag_value_gaps": [],
   "unfiled_cli_surface": [
     {
       "subcommand": "pkey",

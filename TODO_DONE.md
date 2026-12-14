@@ -29976,3 +29976,47 @@ that closed the item and what closed it.  SPEC.md's §11 closing paragraph now s
 and §11.2 specify the long form and HPKS-Ring, and no open TODO expands the rest.
 
 Status: **DONE v20.0.26** — check G fails a stale "open" claim; nine passages carry a Superseded note.
+
+---
+
+### #442: `--kdf sp800227` runs in Python and Java only
+
+TODO #165 added HKEX-RNL's opt-in SP 800-227 context-binding KDF (`kex --algo
+hkex-rnl --kdf sp800227`) to the Python CLI, and Java has it too
+(`HerraduraCli.java` ~3082).  C (`herradura_cli.c` ~2917) and Go (`herradura_cli.go`
+~2387) refuse it by name.  `SecurityProofs-7.md` (~1086) lists the port as an open
+follow-up.  Port it to C and Go, byte-identical with Python, and widen
+`CliTest/test_rnl_sp800227_kdf.sh` into a four-CLI cross matrix (both parties on
+different CLIs, plus a mismatched-`--kdf` control showing the keys differ).  Update
+the generated `--help` tables via `spec/generate_spec.py`.  New surface in two CLIs:
+MINOR.
+
+**Correction on filing:** Java did not have it either.  Its `kdfRequested` refused
+`sp800227` by name; the `HerraduraCli.java` ~3082 hit was that refusal's comment.
+So the port covered three CLIs, not two.
+
+Fixed in v20.1.0.  C (`rnl_sp800227_kdf`), Go (`rnlSp800227KDF`) and Java
+(`rnlSp800227Kdf`) compute Python's K' = HFSCX-256-DS(0x06, K || C_A || m_A || C_B ||
+hint_used || "HERRADURA-HKEX-RNL-SP800227-v1").  The responder uses Alice's C_A and m_A
+from her public key; the completer re-derives C_A = round_p(m_A * s_A) from its own
+private key.  All four CLIs now take {none, hfscx-256, sp800227} and refuse sp800227
+on any --algo but hkex-rnl.
+
+`CliTest/test_rnl_sp800227_kdf.sh` is now a four-CLI matrix (30 assertions):
+- all 16 responder x completer pairs derive the same key bytes;
+- at ring width n = 64, each CLI agrees with Python in both roles;
+- in every CLI, a completer without the flag derives a different key (the negative
+  control);
+- every CLI refuses sp800227 on hkex-gf.
+
+The script moved from the Python-only CI job to cross-lang-compat.  Two planted defects
+fired it, 11 failures in all: C ignoring the flag, and Go with DS tag 0x07.
+`test_kdf_matrix.sh` now expects all four to accept sp800227 on hkex-rnl and refuse it
+on hkex-gf.
+
+`spec/generate_spec.py`'s CLI_FLAG_VALUES lost its last entry, so the spec's
+`cli_flag_value_gaps` is gone.  The help text was updated in C, Go, llms.txt and
+spec/README.md.  The stale "--kdf out of scope" line in Java's header comment is fixed.
+SPEC.md §HKEX-GF no longer lists sp800227 as an hkex-gf option.
+
+Status: **DONE v20.1.0** — `kex --kdf sp800227` in all four CLIs, byte-identical; four-CLI matrix in CI.

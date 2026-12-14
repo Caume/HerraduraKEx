@@ -70,8 +70,8 @@ import java.util.Set;
  * alongside the HKEX-RNL pair).  This CLI now dispatches all 29 algo tags
  * the Python CLI defines.
  *
- * Still out of scope: the {@code --kdf} and {@code --aead} CLI options
- * (TODO #260 tracks those).
+ * {@code kex --kdf} (none, hfscx-256, sp800227; TODO #269, #442) and
+ * {@code enc/dec --aead} are implemented, as in the other three CLIs.
  *
  * Subcommands: genpkey, pkey, kex, enc, dec, sign, verify, dgst, encfile,
  * decfile, fpe, twk, threshold-commit, threshold-aggregate,
@@ -920,7 +920,8 @@ public final class HerraduraCli {
      * first with an RNL RESPONSE PEM; Alice (our=Alice priv, their=Bob's
      * RNL RESPONSE) completes the handshake into a plain SESSION KEY PEM. */
     private static void cmdKexRnl(Map<String, String> opt) throws IOException {
-        boolean kdfOn = kdfRequested(opt);
+        boolean sp800227 = "sp800227".equals(opt.get("kdf"));   // TODO #442
+        boolean kdfOn = !sp800227 && kdfRequested(opt);
         String ourPath = req(opt, "our", "kex");
         String theirPath = req(opt, "their", "kex");
         String out = req(opt, "out", "kex");
@@ -954,7 +955,9 @@ public final class HerraduraCli {
             byte[] nB = new byte[32];
             RNG.nextBytes(nB);
             BigInteger kB = HerraduraNl.rnlContributoryKdf(agree.key, rnlKeyBits(our.n), their.nA, nB);
-            kB = applyKdf(kB, rnlSessionBits(our.n), kdfOn);
+            kB = sp800227
+                ? rnlSp800227Kdf(kB, their.c, their.mBlind, cB, agree.hint, our.n)
+                : applyKdf(kB, rnlSessionBits(our.n), kdfOn);
             writeString(out, Codec.encodeRnlResponse(kB, cB, agree.hint, our.n, nB));
         } else if (theirBlock.label.equals(Codec.PEM_RNL_RESPONSE)) {
             // ── STEP 2: Alice completes the handshake ────────────────────
@@ -969,7 +972,13 @@ public final class HerraduraCli {
                 our.s, resp.cB, HerraduraNl.RNLQ, HerraduraNl.RNLP, HerraduraNl.RNLPP,
                 our.n, rnlKeyBits(our.n), resp.hint);
             BigInteger kAInt = HerraduraNl.rnlContributoryKdf(kA, rnlKeyBits(our.n), our.nA, resp.nB);
-            kAInt = applyKdf(kAInt, rnlSessionBits(our.n), kdfOn);
+            if (sp800227) {
+                // C_A is not in the response: re-derive it as Python does.
+                int[] cA = HerraduraNl.hkexRnlDeriveC(our.mBlind, our.s, our.n);
+                kAInt = rnlSp800227Kdf(kAInt, cA, our.mBlind, resp.cB, resp.hint, our.n);
+            } else {
+                kAInt = applyKdf(kAInt, rnlSessionBits(our.n), kdfOn);
+            }
             writeString(out, Codec.encodeSessionKey(kAInt, rnlSessionBits(our.n)));
         } else {
             throw new CliError("kex hkex-rnl: --their must be an HKEX-RNL PUBLIC KEY or RESPONSE PEM, got "
@@ -3078,24 +3087,41 @@ public final class HerraduraCli {
      *  HFSCX-256 before it is encoded, false for {@code none} (the default, and
      *  the value the other three CLIs also treat as "leave the secret alone").
      *
-     *  <p>Accepted value set is {none, hfscx-256}, matching C and Go. Python
-     *  additionally accepts {@code sp800227} (TODO #165), which binds the whole
-     *  public transcript into the key and exists in that CLI alone; it is
-     *  rejected here BY NAME rather than falling into the generic error, because
-     *  a peer that used it does not merely have a different flag, it has a
-     *  different session key. That divergence is recorded on the value-set axis
-     *  in spec/generate_spec.py's CLI_FLAG_VALUES, which is the only place it is
-     *  written down -- porting the flag deleted its CLI_FLAG_PARITY row. */
+     *  <p>Accepted value set is {none, hfscx-256, sp800227}, as in the other
+     *  three CLIs.  {@code sp800227} (TODO #165, ported by #442) binds the whole
+     *  HKEX-RNL transcript into the key ({@link #rnlSp800227Kdf}); cmdKexRnl
+     *  handles it before calling here, so reaching here with it means another
+     *  --algo, where it is undefined. */
     private static boolean kdfRequested(Map<String, String> opt) {
         String kdf = opt.getOrDefault("kdf", "none");
         if (kdf.equals("hfscx-256")) return true;
         if (kdf.equals("none")) return false;
         if (kdf.equals("sp800227")) {
-            throw new CliError("kex: --kdf sp800227 is implemented only by the Python "
-                + "CLI (TODO #165); this CLI accepts none, hfscx-256");
+            throw new CliError("kex: --kdf sp800227 is only defined for --algo hkex-rnl (TODO #165)");
         }
         throw new CliError("kex: unsupported --kdf value: " + kdf
-            + " (choices: none, hfscx-256)");
+            + " (choices: none, hfscx-256, sp800227)");
+    }
+
+    /** HKEX-RNL's opt-in context-bound KDF ({@code kex --kdf sp800227}, TODO
+     *  #165; ported from Python's _hkex_rnl_sp800227_kdf by TODO #442):
+     *  K' = HFSCX-256-DS(0x06, K || C_A || m_A || C_B || hint_used ||
+     *  "HERRADURA-HKEX-RNL-SP800227-v1"), with K at the session-key width and
+     *  hint_used the first n/2 reconciliation values, one byte each. */
+    private static BigInteger rnlSp800227Kdf(BigInteger k, int[] cA, int[] mA, int[] cB,
+                                             int[] hint, int n) {
+        int hl = Math.min(hint.length, n / 2);
+        byte[] kb = toFixedBytes(k, rnlSessionBits(n) / 8);
+        byte[] ca = Codec.packPoly(cA, 2), ma = Codec.packPoly(mA, 4), cb = Codec.packPoly(cB, 2);
+        byte[] tag = "HERRADURA-HKEX-RNL-SP800227-v1".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        java.io.ByteArrayOutputStream d = new java.io.ByteArrayOutputStream();
+        d.write(kb, 0, kb.length);
+        d.write(ca, 0, ca.length);
+        d.write(ma, 0, ma.length);
+        d.write(cb, 0, cb.length);
+        for (int i = 0; i < hl; i++) d.write(hint[i] & 0xff);
+        d.write(tag, 0, tag.length);
+        return new BigInteger(1, Hfscx256.hashDs(0x06, d.toByteArray()));
     }
 
     /** The post-hash itself: HFSCX-256 over the secret at its OWN width, which

@@ -2894,6 +2894,34 @@ static void hybrid_rnl_stern_combine(uint8_t out[KEYBYTES],
     free(data);
 }
 
+/* rnl_sp800227_kdf: HKEX-RNL's opt-in context-bound KDF (`kex --kdf sp800227`,
+ * TODO #165; ported from Python's _hkex_rnl_sp800227_kdf by TODO #442):
+ *   K' = HFSCX-256-DS(0x06, K || C_A || m_A || C_B || hint_used ||
+ *                     "HERRADURA-HKEX-RNL-SP800227-v1")
+ * K is the contributory KDF's KEYBYTES-byte output, big-endian; the polynomials
+ * are packed as in hybrid_rnl_stern_combine, and hint_used is n/2 bytes, one
+ * 2-bit reconciliation value per byte. */
+static void rnl_sp800227_kdf(uint8_t out[KEYBYTES], const uint8_t K[KEYBYTES],
+                             const rnl_poly_t C_A, const rnl_poly_t m_A,
+                             const rnl_poly_t C_B, const uint8_t hint_used[RNL_N / 2], int n)
+{
+    static const char TAG[] = "HERRADURA-HKEX-RNL-SP800227-v1";
+    const size_t cb = (size_t)n * 2, mb = (size_t)n * 4, hb = (size_t)n / 2;
+    size_t total = KEYBYTES + cb + mb + cb + hb + (sizeof(TAG) - 1);
+    uint8_t *data = malloc(total);
+    if (!data) die("out of memory");
+    size_t off = 0;
+    memcpy(data + off, K, KEYBYTES);        off += KEYBYTES;
+    poly_pack(data + off, C_A, n, 2);       off += cb;
+    poly_pack(data + off, m_A, n, 4);       off += mb;
+    poly_pack(data + off, C_B, n, 2);       off += cb;
+    memcpy(data + off, hint_used, hb);      off += hb;
+    memcpy(data + off, TAG, sizeof(TAG) - 1); off += sizeof(TAG) - 1;
+    hfscx_256_ds(0x06, data, off, NULL, out);
+    explicit_bzero(data, total);
+    free(data);
+}
+
 /* ─────────────────────────────────────────────────────────────────────────────
  * kex
  * ───────────────────────────────────────────────────────────────────────────── */
@@ -2913,12 +2941,19 @@ static void cmd_kex(int argc, char **argv)
        error here -- so a command line copied from the Python CLI's own help text
        failed against this one.  Accept it, and normalise it to "flag absent" so
        the `if (kdf)` sites below keep reading as "apply the post-hash".  Any
-       other value is still refused: the value set is {none, hfscx-256}, and
-       `sp800227` (TODO #165) is Python-only and rejected here by name. */
+       other value is still refused.  `sp800227` (TODO #165, ported by #442)
+       binds the public transcript into an HKEX-RNL session key; it is tracked
+       in kdf_sp and leaves `kdf` NULL, so no post-hash site applies it twice. */
+    int kdf_sp = 0;
     if (kdf && strcmp(kdf, "none") == 0)
         kdf = NULL;
-    else if (kdf && strcmp(kdf, "hfscx-256") != 0)
-        dief("kex: unsupported --kdf value: %s (choices: none, hfscx-256)", kdf);
+    else if (kdf && strcmp(kdf, "sp800227") == 0) {
+        if (strcmp(algo, "hkex-rnl") != 0)
+            die("kex: --kdf sp800227 is only defined for --algo hkex-rnl (TODO #165)");
+        kdf = NULL;
+        kdf_sp = 1;
+    } else if (kdf && strcmp(kdf, "hfscx-256") != 0)
+        dief("kex: unsupported --kdf value: %s (choices: none, hfscx-256, sp800227)", kdf);
 
     FILE *urnd = fopen("/dev/urandom", "rb");
     if (!urnd) die("cannot open /dev/urandom");
@@ -3032,6 +3067,12 @@ static void cmd_kex(int argc, char **argv)
                 hfscx_256(K_B_kdf, KEYBYTES, NULL, kdf_out);
                 memcpy(K_B_kdf, kdf_out, KEYBYTES);
                 explicit_bzero(kdf_out, sizeof(kdf_out));
+            } else if (kdf_sp) {
+                uint8_t hint_used[RNL_N / 2], kdf_out[KEYBYTES];
+                rnl_hint_to_raw(hint_used, hint, n);
+                rnl_sp800227_kdf(kdf_out, K_B_kdf, C_A, m_A, C_B, hint_used, n);
+                memcpy(K_B_kdf, kdf_out, KEYBYTES);
+                explicit_bzero(kdf_out, sizeof(kdf_out));
             }
 
             uint8_t hint_rev[RNL_N / 8];
@@ -3070,8 +3111,9 @@ static void cmd_kex(int argc, char **argv)
             /* n is field 3 of a response */
             rnl_same_ring(n, rnl_key_n(&their, 3, "kex rnl: RNL response"), "response");
 
-            rnl_poly_t s_A, C_B;
+            rnl_poly_t s_A, C_B, m_A;
             poly_unpack(s_A, our.vals[0],   our.vlens[0],   n, 4);
+            poly_unpack(m_A, our.vals[1],   our.vlens[1],   n, 4);
             poly_unpack(C_B, their.vals[1], their.vlens[1], n, 2);
 
             /* Extract Alice's n_A from her private key (field 3) */
@@ -3108,6 +3150,18 @@ static void cmd_kex(int argc, char **argv)
                 hfscx_256(K_A_kdf, KEYBYTES, NULL, kdf_out);
                 memcpy(K_A_kdf, kdf_out, KEYBYTES);
                 explicit_bzero(kdf_out, sizeof(kdf_out));
+            } else if (kdf_sp) {
+                /* C_A is not in the response: re-derive it as Python does,
+                   C_A = round_p(m_A * s_A). */
+                rnl_poly_t C_A, ms;
+                uint8_t hint_used[RNL_N / 2], kdf_out[KEYBYTES];
+                rnl_poly_mul_dim(ms, m_A, s_A, n);
+                rnl_round_dim(C_A, ms, RNL_Q, RNL_P, n);
+                rnl_hint_to_raw(hint_used, hint, n);
+                rnl_sp800227_kdf(kdf_out, K_A_kdf, C_A, m_A, C_B, hint_used, n);
+                memcpy(K_A_kdf, kdf_out, KEYBYTES);
+                explicit_bzero(kdf_out, sizeof(kdf_out));
+                explicit_bzero(ms, sizeof ms);
             }
 
             /* Minimum-width big-endian for session key */
@@ -6912,6 +6966,8 @@ static void usage(void)
 "    Alice runs step 2 (--their=bob_resp.pem).\n"
 "    --kdf hfscx-256: post-hash the raw shared secret with HFSCX-256.\n"
 "    --kdf none (default): use the raw shared secret.\n"
+"    --kdf sp800227 (hkex-rnl only): bind the session key to the whole public\n"
+"      transcript (both public polynomials and the hint), per SP 800-227.\n"
 "    Both sides must use the same --kdf flag to derive the same final key.\n"
 "\n"
 "  enc --algo ALGO (--key SK | --pubkey PUB) --in FILE\n"
