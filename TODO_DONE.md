@@ -30020,3 +30020,27 @@ spec/README.md.  The stale "--kdf out of scope" line in Java's header comment is
 SPEC.md §HKEX-GF no longer lists sp800227 as an hkex-gf option.
 
 Status: **DONE v20.1.0** — `kex --kdf sp800227` in all four CLIs, byte-identical; four-CLI matrix in CI.
+
+---
+
+### #445: review whether HPKE-Stern-KEM can be promoted
+
+When TODO #276 moved HPKE-Stern-KEM to BIKE-128's parameters and decoder, it kept the
+row demo-only.  The stated reason is that the DFR is not measurable at those
+parameters, so the 2^-128 figure is inherited from BIKE's analysis.  What ships is a
+reimplementation of BIKE's decoder over a suite-specific FSCX-based PRF, and its
+equivalence to BIKE's decoder rests on tests, not proof.  `TODO_DONE.md` (#276's
+entry) says "Promotion is a separate question and is not filed here."
+
+Review it:
+
+- what evidence would carry the inherited DFR claim over (a decoder-equivalence
+  argument, or a PRF-indistinguishability assumption stated as a named conjecture
+  like the other production-track rows);
+- whether HYBRID-RNL-STERN follows.
+
+Produce a recommendation only.  The rating moves only if the maintainer decides.
+
+**Outcome (v20.1.1).**  The review is SecurityProofs-5.md §11.8.11.  The provenance gap is real, but it is not the binding one.  The KEM is a deterministic Niederreiter scheme in which the sender chooses the error.  BIKE instead derives it as e = H(m), so BIKE's average-case DFR is not the correctness term this construction's FO proof needs; that term is the worst case, which is 1 for every key (`SecurityProofsCode/qcmdpc_chosen_error.py`).  Recommended order: BIKE's transform (MAJOR), then a fixed-iteration decoder, then a bit-for-bit differential against BIKE's reference decoder that includes failures, then the sampler-hash conjecture.  HYBRID-RNL-STERN need not follow the KEM: with a combiner that is a PRF in either key, it can be rated on its HKEX-RNL half.  That re-rating is left to the maintainer.  No rating moved.
+
+Status: **DONE v20.1.1** — recommendation: keep demo-only; the sender-chosen error rules out an IND-CCA2 proof (new gate); fix path and hybrid analysis in §11.8.11.

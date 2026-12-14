@@ -451,6 +451,12 @@ SAMPLED_GATES = {
         "Calls the suite's _rnl_keygen in §3 and §4, but the GATE is `worst is "
         "None` from §2's lattice estimate, which is a deterministic computation.  "
         "#300's first rule exactly: the script samples, the verdict does not"),
+    "qcmdpc_chosen_error.py": ("exact", None,
+        "Calls the suite's qcmdpc_keygen and qcmdpc_encap, but always with "
+        "EXPLICIT seeds drawn from random.Random(--seed), so every run decodes "
+        "the same keys and errors (TODO #445).  The verdict is algebraic in any "
+        "case: t positions of the weight-2d codeword (h1, h0) share a syndrome "
+        "with their weight-(2d - t) complement, for every key"),
     "qcmdpc_dfr_weak_keys.py": ("negligible", None,
         "RESTS ON AN ARGUMENT.  §1 pins the shipped decoder against a "
         "per-position reference (exact per drawn instance) and §6's oracle check "

@@ -8,7 +8,7 @@
 > - **Part 2 — §2–§8** (SecurityProofs-2.md): Protocol Analysis · Security Analysis · Summary Tables · Quantum Attack Analysis · Experimental Code Index
 > - **Part 3 — §9–§10** (SecurityProofs-3.md): Non-Linear Proposals · v1.4.0 Migration
 > - **Part 4 — §11–§11.8.2** (SecurityProofs-4.md): Non-linearity and Post-quantum Extensions · NL-FSCX v1/v2 · HKEX-RNL
-> - **Part 5 — §11.8.3–§11.8.10** (this file): PQ Signature Options · HPKE-Stern-KEM
+> - **Part 5 — §11.8.3–§11.8.11** (this file): PQ Signature Options · HPKE-Stern-KEM
 > - **Part 6 — §11.9** (SecurityProofs-6.md): HFSCX-256-DM
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
@@ -688,6 +688,8 @@ Three details of that construction are worth stating, because each could have be
 
 *What did not change, and what it costs.*  The decoder's DFR is exactly as measured, and so is the GJS statistic in the table above: that statistic is a property of the decoder, and it was the *signalling* that made it observable.  Removing the signal removes the attack without touching the failure rate.  Two prices are paid for that.  First, a DFR event is now silent — it surfaces as a session key the two parties disagree on rather than an error, which is why `CliTest/lib_dfr.sh` was rewritten to retry on an output mismatch instead of on an error message, and why a test that only checks the exit status of `dec` no longer tests the KEM at all.  Second, this is protocol-level indistinguishability only: neither the decoder nor the branch selecting the rejection key is constant time, so a local attacker with a timing channel can still separate the two cases.  At these parameters that is not the binding constraint, and it is not claimed to be closed.
 
+*Qualified by TODO #445 (§11.8.11):* "removing the signal removes the attack" holds against an observer who does not know the key the sender meant to share.  The sender chooses the error, so it knows that key, and a session that fails afterwards is the same signal.  §11.8.11 shows that no IND-CCA2 proof covers this deterministic construction.  BIKE's `e = H(m)` transform is the fix.
+
 *Wire-format impact.*  The ciphertext encoding and both key encodings are unchanged, but the session key derived on the success path is not: it was `HFSCX-256(e0 || e1)` and is now `HFSCX-256-DS(0x10, e0 || e1 || C)`.  A build from before TODO #235 and a build after it therefore derive different shared secrets from the same ciphertext.  See `MIGRATING.md`.
 
 **Assessment.**  These findings compound rather than trade off.  A DFR of `2^-128` would not make this KEM IND-CCA2 while decapsulation reports failure, and implicit rejection would not rescue a `2^-8.6` DFR.  Underneath both, the QC syndrome-decoding instance at `r = 523`, `d = 15`, `t = 18` is itself far below any usable security level, so DFR is not even the binding constraint — the parameters have to move first.  §11.8.9 costs that instance at about `2^21` classical operations and finds the `r ≈ 1723` lower bound above to be the wrong knob: with `d` and `t` unchanged it buys four bits, and it is separately inadmissible on ring-structure grounds.  `HPKE-Stern-KEM` is therefore reclassified **demo-only** in `SECURITY.md` and in `spec/herradura-protocol-spec.json` (which had carried `status: production`), with the reaction-attack exposure stated explicitly rather than left implicit in a DFR number.  TODO #235 does not change that classification and was explicitly scoped not to: what it changes is that the KEM is no longer weaker than its own parameters require.  Finding 1 alone keeps IND-CCA2 out of reach.
@@ -1052,6 +1054,91 @@ Three things in that table are worth more than the ranking.
 
 **Recommendation, and what not to do with this.**  Do **not** ship the tuned threshold.  It is a hand-tuned rule whose constants come from a grid search at `r = 467` and transfer to `r = 523` by assumption; it breaks instances the shipped decoder handles; and #276 replaces the parameter set wholesale, with BIKE's threshold rule and 5 iterations, at which point a rule tuned for `d = 15` is worth nothing (§3 of the script measures exactly that failure mode).  The decoder question is settled the other way round from how #218 posed it: the decoder is not where the `119` bits are, and adopting BIKE's decoder *with* BIKE's parameters under #276 is the only change worth making.  What #250 removes is the possibility that a decoder improvement was quietly available all along.
 
+---
+
+### 11.8.11 HPKE-Stern-KEM promotion review (TODO #445)
+
+TODO #276 left the row demo-only on a **provenance** ground: the `2^-128` DFR is inherited from BIKE's published analysis of `(r, d, t) = (12323, 71, 134)`, while what ships is a reimplementation of BIKE's decoder, drawing from an FSCX-based PRF, whose equivalence rests on tests.  #276's entry says "Promotion is a separate question and is not filed here."  This section answers that question.  It is a **recommendation only**; the rating moves only if the maintainer decides.  Backed by `SecurityProofsCode/qcmdpc_chosen_error.py`.
+
+**Verdict: not promotable, and the reason is not the one on record.**  The provenance gap is real, but closing it would not be enough.  The inherited DFR is the wrong quantity for the construction that ships.
+
+**1. The sender chooses the error, so BIKE's average-case DFR does not apply.**  BIKE derives the error from a hash: the sender draws a random `m`, sets `(e0, e1) = H(m)`, and sends `(e0 + e1·h, m XOR L(e0, e1))`.  Decapsulation decodes, recovers `m'`, and accepts only if `H(m') = e'`.  So an adversary obtains a ciphertext for a given `e` only by finding an `m` that hashes to it.  BIKE's Fujisaki-Okamoto argument therefore needs the failure rate **averaged over random `e`**, and that average is the `2^-128` its analysis supplies.  HPKE-Stern-KEM is a **deterministic** Niederreiter KEM:
+
+- the ciphertext is just the syndrome `syn = e0 + e1·h_pub`;
+- the key is `HFSCX-256-DS(0x10, e0 ‖ e1 ‖ syn)`;
+- decapsulation checks only that the decoder succeeded and that `wt(e') = t`.
+
+The sender picks any weight-`t` vector and holds the key it should produce.  This is Classic McEliece's transform, whose decoder never fails, applied to a decoder that does.  For a deterministic scheme, the FO theorem's correctness term is the **worst case over `e`** for a given key (Hofheinz-Hövelmanns-Kiltz's δ, with the maximum over messages inside the expectation over keys).
+
+That worst case is **1, for every key**:
+
+- The private key gives a codeword `c = (h1, h0)` of weight `2d = 142`, since `h1·h0 + h0·h1 = 0`, and so does each cyclic shift `x^j·c`.
+- Take `e` to be `t = 134` of those 142 positions.
+- `e` and its weight-8 complement `c XOR e` have the same syndrome, and BGF converges to the light one.
+- The weight check rejects it, so the receiver derives the implicit-rejection key while the sender holds the success-path key.
+
+Measured through the shipped Python suite at the deployed parameters:
+
+| section | result |
+|---|---|
+| §1 accept-control: honest encapsulations agree | 20 / 20 |
+| §2 chosen error in `x^j·(h1, h0)`: keys differ | **20 / 20**; the decoder returns weight `2d - t = 8` every time |
+| §3 the chosen error is well formed (weight `t`, syndrome from the public key) | 20 / 20 |
+
+At `t = 133` (a second parameter, run by lowering the suite constant) the same holds, with decoded weight `9 = 2d - t`.  Each section was shown to fire on a planted fault:
+
+- a decapsulator that disagrees with everything fails §1;
+- a receiver handed the sender's `e` fails §2;
+- a syndrome off by one bit fails §3.
+
+**What this is and is not.**  It is not an attack: the sender needs the private key to place `e` inside `c`.  It is the reason **no IND-CCA2 proof is available** for the shipped construction, whether or not BIKE's average-case figure carries over.  The proof would need a worst-case bound, and the worst case is 1.  What is left is a heuristic: a key-blind sender must search for failing errors.  The GJS reaction attack is that search, and §11.8.7 §5 measures its statistic at a reachable substitute instance.  Implicit rejection (TODO #235) removes the *reported* failure, but it does not remove the failure from a sender who knows which key it should share and can see whether the session that follows works.  §11.8.7's "Removing the signal removes the attack" holds against a passive observer only.
+
+**The fix is BIKE's transform, and it is a MAJOR change.**  Derive `e = H(m)` from a fresh `m`, and carry `m XOR L(e)` in the ciphertext.  Decapsulation re-derives `e` from the recovered `m'` and compares it with the decoded `e'`.  Then the average-case DFR is the applicable term, and the provenance question below becomes the right one to ask.  The ciphertext grows by 32 bytes and every `hpke-stern-kem` / `hybrid-rnl-stern` artifact changes, so this needs a `MIGRATING.md` entry.  `qcmdpc_chosen_error.py` §2 stops reproducing once it lands, which is intended: its failure is the signal to rewrite this section and `SECURITY.md`'s row.
+
+**2. What would carry the inherited DFR over, once item 1 is fixed.**  Two pieces of evidence, both about the decoder.  Neither is about the PRF, which plays a different role under BIKE's transform (item 3).
+
+- *Decoder equivalence by structure.*  This is checked here, line by line against `herradura.h`'s `qcmdpc_bgf_decode` and the Python port.  The shipped decoder is BIKE's BGF:
+  - the threshold is `max(floor(0.0069722·|s| + 13.530), 36)`;
+  - the gray band is `τ = 3` and the iteration count is `NbIter = 5`;
+  - the black and gray sets are read off one counter pass before any flip is applied;
+  - in iteration 1, two masked passes run over black and then gray at threshold `(d+1)/2 + 1 = 37`.
+
+  The only departure is the early exit when the syndrome reaches 0.  It cannot change the output, because no counter reaches a threshold of at least 36 against a zero syndrome.  So the decoders agree as algorithms.
+- *Decoder equivalence bit for bit.*  This is the missing piece.  Run BIKE's reference BGF and the shipped decoder on the same `(h0, h1, s)` inputs and compare outputs.  Include inputs in the waterfall, at reduced `r` as §11.8.7 §3 does, so the comparison covers **failure** trajectories and not only successes.  A decoder that matches on every success and diverges on some failures would invalidate the inheritance, and success-only testing cannot see that.  This needs the BIKE reference code as an analysis-only dependency, under the same rule as `SecurityProofsCode/CLAUDE.md`'s optional packages.  It is cheap, and it is the one item that turns "established by testing" into "established against the analysed object".
+
+Even with both, the claim is inherited, not proved.  BIKE's `2^-128` is itself an extrapolation (Sendrier-Vasseur), and NIST's fourth round selected HQC rather than BIKE (March 2025).  So the row could reach "Production-track (conjectured)" at best, with the DFR named as an inherited conjecture.
+
+**3. The hash under the transform is a second conjecture, and its primitive is demo-only.**  Under BIKE's transform, `H` (and `L`, and the key derivation) is modelled as a random oracle that the adversary queries on inputs it chooses.  So the evidence the TODO asks about, a *PRF-indistinguishability* conjecture about the FSCX sampler, is not the right shape: the sampler would be used unkeyed.  The shipped sampler is
+
+```
+block_i = nl_fscx_revolve_v1(ROL(seed XOR i, n/8), seed XOR i, n/4)
+```
+
+That is NL-FSCX v1 at `n/4 = 64` rounds.  It is the round count TODO #347 found insufficient for HSKE-NL-A1's keystream, which it raised to `3n/4 = 192`: 64 rounds sit at 128 trail-weight bits, below the 256-bit full-codebook bar.  The key derivation and implicit rejection use HFSCX-256-DS, which has been demo-only since TODO #346.  HKEX-RNL's row keeps production-track over HFSCX-256 because its use gives the attacker no chaining difference to set.  An FO hash over attacker-chosen `m` would need the same argument made afresh.  So promotion needs a named conjecture about the sampler hash used as a random oracle, and the primitive under it would first need to reach production-track.
+
+**4. The decoder's timing still separates success from failure** (TODO #330).  Under BIKE's transform this matters more, not less: a failing ciphertext the sender generates honestly is still timed.  Production-track needs the fixed-iteration decoder TODO #330 deferred, together with a re-measurement of the failure behaviour it changes.  An imported private key is still unscreened by the weak-key test.
+
+**Recommendation for HPKE-Stern-KEM.**  Keep demo-only.  Ordered as the work would go:
+
+1. adopt BIKE's `e = H(m)` transform (MAJOR);
+2. make the decoder fixed-iteration;
+3. run the bit-for-bit differential against BIKE's reference decoder, including failures;
+4. decide the hash question in item 3.
+
+Only after all four is "Production-track (conjectured)" arguable.  Even then, the honest wording names two conjectures: BIKE's extrapolated DFR, and the sampler hash as a random oracle.
+
+**Does HYBRID-RNL-STERN follow?  No, and it does not need to.**  Its session key is `HFSCX-256-DS(0x05, K1 ‖ K2 ‖ transcript ‖ tag)`, the SP 800-227 §4.6-style combiner of TODO #162 / §11.16.  With a combiner that is a PRF in either key, the hybrid is at least as strong as its stronger half.  Every finding above, item 1 included, reaches at most `K2`:
+
+- a GJS-style recovery of Alice's QC-MDPC key makes `K2` known for later sessions;
+- the timing channel does the same;
+- a forced mismatch costs availability.
+
+None of these touches `K1`.  The hybrid's rating can therefore be decided on the HKEX-RNL half and the combiner alone.  The combiner's argument is the one HKEX-RNL's own KDF already rests on: the secret `K1 ‖ K2` blocks come first, so the attacker sets no chaining difference.  `SECURITY.md`'s "demo-only for the KEM half's reasons" is the conservative reading.  The combiner reading supports matching HKEX-RNL's rating, with the KEM half stated as contributing **no** claim, which defeats the purpose of a hybrid until the KEM is fixed.  Two caveats come with the RNL half unchanged:
+
+- the reconciliation hint is unauthenticated;
+- the reuse of a long-lived RNL key across hybrid sessions is not analysed in this document.
+
+The re-rating is the maintainer's call and is not made here.  This review recommends taking it together with the KEM work rather than alone.
 
 ---
 
