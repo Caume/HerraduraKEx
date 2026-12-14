@@ -54,28 +54,6 @@ Status: **OPEN**
 
 ---
 
-### #445: review whether HPKE-Stern-KEM can be promoted
-
-When TODO #276 moved HPKE-Stern-KEM to BIKE-128's parameters and decoder, it kept the
-row demo-only.  The stated reason is that the DFR is not measurable at those
-parameters, so the 2^-128 figure is inherited from BIKE's analysis.  What ships is a
-reimplementation of BIKE's decoder over a suite-specific FSCX-based PRF, and its
-equivalence to BIKE's decoder rests on tests, not proof.  `TODO_DONE.md` (#276's
-entry) says "Promotion is a separate question and is not filed here."
-
-Review it:
-
-- what evidence would carry the inherited DFR claim over (a decoder-equivalence
-  argument, or a PRF-indistinguishability assumption stated as a named conjecture
-  like the other production-track rows);
-- whether HYBRID-RNL-STERN follows.
-
-Produce a recommendation only.  The rating moves only if the maintainer decides.
-
-Status: **OPEN**
-
----
-
 ### #446: benchmark HKEX-RNL against Kyber
 
 `docs/BENCHMARKS.md` ("HKEX-RNL vs. Kyber") says the comparison was never run because

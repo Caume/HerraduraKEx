@@ -2,6 +2,43 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.1.1] - 2026-12-14
+
+**TODO #445: HPKE-Stern-KEM promotion review (recommendation only; no rating moved).**
+SecurityProofs-5.md §11.8.11 answers the question TODO #276 left open, and
+recommends keeping the row demo-only, for a reason the record did not have.  The
+KEM is a deterministic Niederreiter scheme in which the sender chooses the error.
+BIKE derives it as e = H(m), so BIKE's 2^-128 DFR, an average over random errors,
+is not the correctness term this construction's Fujisaki-Okamoto proof needs.  That
+term is the worst case over errors, and it is 1 for every key: t of the 2d positions
+of the private codeword (h1, h0) decode to the weight-8 complement.  So no IND-CCA2
+proof covers what ships.  It is not an attack, since placing the error needs the
+private key.
+
+New findings gate `SecurityProofsCode/qcmdpc_chosen_error.py` (deterministic, about
+3 s):
+- honest encapsulations agree, 20/20;
+- chosen errors give mismatched keys, 20/20, decoding to weight 8;
+- the chosen errors are well-formed ciphertexts.
+
+Each section fails on a planted fault.  The same result holds at t = 133.
+
+The decoder was checked line by line against BIKE's BGF and matches as an algorithm.
+The recommended path:
+1. BIKE's e = H(m) transform (MAJOR);
+2. a fixed-iteration decoder (TODO #330);
+3. a bit-for-bit differential against BIKE's reference decoder that includes failure
+   trajectories;
+4. a named conjecture for the sampler used as a random oracle.  It is NL-FSCX v1 at
+   n/4 rounds, the round count TODO #347 raised for HSKE-NL-A1.
+
+HYBRID-RNL-STERN does not need to follow: with its combiner, every finding reaches
+only the KEM half's key.  Rating it on the HKEX-RNL half is left to the maintainer.
+
+Doc changes: §11.8.7's "removing the signal removes the attack" now carries a
+qualifying note, SECURITY.md's row cites the review, and the Part 5 range is
+§11.8.3-§11.8.11.
+
 ## [20.1.0] - 2026-12-14
 
 **TODO #442: `kex --kdf sp800227` in all four CLIs.**  HKEX-RNL's opt-in
