@@ -1,4 +1,4 @@
-# Herradura Cryptographic Suite (v20.0.25)
+# Herradura Cryptographic Suite (v20.0.26)
 
 [![CI](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml/badge.svg)](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml)
 
@@ -455,10 +455,14 @@ visible without having to search `TODO_DONE.md`.
   design, not an open item).
 - **HPKS-Stern-F / HPKE-Stern-F ship at demo scale.** The default parameters (N = n =
   256, t = 16, 32 Fiat-Shamir rounds) are a low-soundness demonstration configuration.
-  Production-grade parameters require N on the order of 17,000+ for 128-bit security —
-  a substantially larger, unimplemented configuration. Treat both protocols as
-  reference implementations of the Stern ZKP construction, not as production-ready code
-  signing or KEM at their current defaults. The `hpke-stern` CLI algo tag no longer
+  N = 256 is worth about 2^24 by BJMM. 128-bit classical security needs N ≥ 2240, and
+  N = 2304 (t = 144) ships in all four CLIs as `genpkey --algo hpks-stern --level 128`
+  (and `hpke-stern`): about 2^133 by depth-3 BJMM and 2^106 by Grover over Prange
+  (SPEC.md §11.1; TODO #382, #429). Even there both stay demo-only as implementations,
+  as `SECURITY.md` rates them: the weight-t sampler is not constant-time in any port,
+  and the Python and Java permutations branch on secret bits. Treat them as reference
+  implementations of the Stern ZKP construction, not as production-ready code signing
+  or KEM. The `hpke-stern` CLI algo tag no longer
   encrypts: its ciphertext carried the plaintext error vector, so anyone could decrypt
   it, and v20.0.0 removed its `enc`/`dec` (TODO #413); the separate
   `hpke-stern-kem` tag uses a real BGF QC-MDPC decoder instead and doesn't share that

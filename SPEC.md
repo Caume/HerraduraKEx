@@ -816,10 +816,11 @@ signature (D = `0x4fb8b39f`) from a fixed PRNG state, which holds the three to
 one construction.
 
 This SPEC.md's §9 NL/PQC coverage and this pointer satisfy TODO #193's
-scope (HKEX-GF, HSKE, HPKS, HPKE, and the NL/PQC/Stern variants); a
-follow-up TODO MAY expand §11 into full Stern-F/Niederreiter algorithm
-steps at the same level of detail as §9 if that becomes the higher-value
-next increment.
+scope (HKEX-GF, HSKE, HPKS, HPKE, and the NL/PQC/Stern variants).  Since
+then §11.1 (TODO #382) and §11.2 (TODO #415) have specified the long form
+and HPKS-Ring at algorithm level; the short form's steps and the
+Niederreiter KEM are still specified by reference to `SecurityProofs-5.md`,
+and no open TODO expands them.
 
 ## 12. Security Considerations
 
