@@ -8782,6 +8782,8 @@ static int hcred_proof_deserialize(HcredProof *proof, const uint8_t *data,
 #define QCMDPC_DS_K      0x10   /* session key, success path        */
 #define QCMDPC_DS_Z      0x11   /* session key, implicit-rejection path */
 #define QCMDPC_DS_ZSEED  0x12   /* z, derived from the private polynomials */
+/* 0x13-0x15 are reserved for TODO #447's FO hashes H, L, K (TODO #450, SecurityProofs-5.md
+   §11.8.12); SecurityProofsCode/qcmdpc_fo_hash.py fails any other use. */
 
 /* Weak-key screen: reject a private polynomial whose cyclic distance spectrum
  * contains a distance of multiplicity above this bound.

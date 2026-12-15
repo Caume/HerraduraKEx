@@ -84,8 +84,10 @@ Adopt BIKE's transform:
 - decapsulation decodes `e'`, recovers `m' = c1 XOR L(e')`, and accepts only if
   `H(m') = e'`, falling back to the implicit-rejection key otherwise.
 
-This needs `H`, `L` and `K` hashes with domain separation; picking them is #450's
-question.  It is a wire-format break for every `hpke-stern-kem` and `hybrid-rnl-stern`
+The hashes are fixed by #450 (SecurityProofs-5.md §11.8.12): `H` is the shipped sampler
+fed by `HFSCX-256-DS(0x13, m || i_be32)`, `L = HFSCX-256-DS(0x14, e0 || e1)`, and
+`K = HFSCX-256-DS(0x15, x || c0 || c1)` with `x = m'` or `z`.  Accept only when the
+decoder succeeds AND `H(m') = e'`.  Re-point `qcmdpc_fo_hash.py` §4 at the shipped code.  It is a wire-format break for every `hpke-stern-kem` and `hybrid-rnl-stern`
 key exchange: the ciphertext grows by 32 bytes and the session key changes.  So the
 version bump is MAJOR, with a `MIGRATING.md` entry.
 
@@ -120,32 +122,6 @@ rule: the gate fails if the reference is missing, since it is the whole gate.  C
 installs it, or the test is declared non-gating with a reason.  Watch the transposition
 convention: BIKE indexes counters by columns of `H`, and the shipped decoder uses the
 private supports.
-
-Status: **OPEN**
-
----
-
-### #450: the hash under HPKE-Stern-KEM's FO transform
-
-Once #447 lands, `H` (the error sampler), `L` and `K` are used unkeyed, on inputs the
-adversary chooses, and the FO proof models them as random oracles.  Today the sampler is
-the counter-mode XOF
-`block_i = nl_fscx_revolve_v1(ROL(seed XOR i, n/8), seed XOR i, n/4)`, which is NL-FSCX
-v1 at `n/4 = 64` rounds.  TODO #347 found that round count insufficient for HSKE-NL-A1's
-keystream and raised it to `3n/4`.  The KEM's key derivation uses HFSCX-256-DS, which
-has been demo-only since TODO #346.
-
-Decide what `H`, `L` and `K` are, and state the conjecture a rating would rest on, in
-the form the production-track rows use (a named conjecture, cryptanalysis at the
-criterion, no known attack).  Candidates:
-
-- v1 at `3n/4` rounds, as for A1 after #347;
-- an NL-FSCX v3 construction;
-- HFSCX-256-DS, with the "no attacker-set chaining difference" argument HKEX-RNL's row
-  uses, made afresh for an FO hash over attacker-chosen `m`.
-
-Do this before #447 fixes the wire format.  If the sampler changes, the weak-key
-screen's transfer argument (§11.8.9 check iii) needs repeating.
 
 Status: **OPEN**
 
