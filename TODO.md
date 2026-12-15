@@ -54,21 +54,6 @@ Status: **OPEN**
 
 ---
 
-### #446: benchmark HKEX-RNL against Kyber
-
-`docs/BENCHMARKS.md` ("HKEX-RNL vs. Kyber") says the comparison was never run because
-liboqs was unavailable in the TODO #138 pass.  It is still not installed here
-(`import oqs` fails).  Write `benchmarks/compare_hkex_rnl_kyber.py` on the pattern of
-`compare_stern_f_dilithium.py`, reusing its `try_load_liboqs()`.  It must skip cleanly
-with a stated reason when liboqs is absent, so CI can keep running it.  Record keygen,
-encaps/decaps (or the RNL equivalents) and wire sizes for ML-KEM-512/768/1024 against
-the deployed `RNLN = 1024` ring, on a host that has liboqs.  The figures are
-host-specific: they go in `docs/BENCHMARKS.md`, not CI.
-
-Status: **OPEN**
-
----
-
 ### #447: adopt BIKE's `e = H(m)` transform for HPKE-Stern-KEM
 
 TODO #445 (SecurityProofs-5.md §11.8.11) found that HPKE-Stern-KEM is a deterministic
