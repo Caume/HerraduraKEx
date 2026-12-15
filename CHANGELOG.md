@@ -2,6 +2,35 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.1.6] - 2026-12-15
+
+**TODO #446: HKEX-RNL benchmarked against ML-KEM (Kyber).**  New
+`benchmarks/compare_hkex_rnl_kyber.py`:
+- HKEX-RNL is timed by compiling and running `benchmarks/rnl_deployed_ring_cost.c`, so
+  it measures the shipped `rnl_keygen` / `rnl_agree` at n = 1024 and refuses to time
+  anything unless the control handshakes reconcile.
+- HKEX-RNL's wire sizes are read from the DER fields of files the C CLI writes.
+- ML-KEM-512/768/1024 run through liboqs's `OQS_KEM_*` API via `ctypes`, reusing
+  `compare_stern_f_dilithium.py`'s loader.  Each set must pass a control first: encaps and
+  decaps agree, and a tampered ciphertext does not.
+- Without liboqs the script prints the HKEX-RNL half with a NOTE and exits 0.  CI runs it
+  in the C-toolchain benchmark step.
+
+On the aarch64 dev board against liboqs 0.17.0, a whole HKEX-RNL exchange (~0.51 ms)
+takes 7.5x ML-KEM-512's time, 4.9x ML-KEM-768's and 3.3x ML-KEM-1024's.  It sends 5.3x, 3.7x and
+2.7x the bytes (8384 B against 1568 / 2272 / 3136 B), mostly because the initiator
+sends `m_blind` in full.  `docs/BENCHMARKS.md` replaces its "not yet benchmarked" section
+with these figures, the role mapping, the caveats and the no-root liboqs build.
+
+Filed TODO #453 (low priority): send HKEX-RNL's `m_blind` as a 32-byte seed instead of
+in full, which would roughly halve an exchange's bytes.  MAJOR when done.
+
+Filed TODO #454 (evaluate HQC as a second code-based KEM, whose decoding-failure rate
+has an analytic bound) and TODO #455 (evaluate a KEM built on HKEX-RNL's ring, which
+would reuse its existing analysis).  Both end in a maintainer decision.
+
+No rating, output or wire format changed.
+
 ## [20.1.5] - 2026-12-14
 
 **TODO #452: the "HFSCX-256 is demo-only" wording that TODO #347 and #351 left behind.**

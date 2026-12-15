@@ -30176,3 +30176,29 @@ its #346 one, as Part 6 §11.9 has.  The two record passages (SECURITY.md's HSKE
 "Superseded (TODO #452)" note.  No rating moves.
 
 Status: **DONE v20.1.5** — stale "HFSCX-256 is demo-only" wording corrected in SECURITY.md (HKEX-RNL, ZKP-RNL), SecurityProofs-5.md §11.8.3; record passages annotated.
+
+---
+
+### #446: benchmark HKEX-RNL against Kyber
+
+`docs/BENCHMARKS.md` ("HKEX-RNL vs. Kyber") says the comparison was never run because
+liboqs was unavailable in the TODO #138 pass.  It is still not installed here
+(`import oqs` fails).  Write `benchmarks/compare_hkex_rnl_kyber.py` on the pattern of
+`compare_stern_f_dilithium.py`, reusing its `try_load_liboqs()`.  It must skip cleanly
+with a stated reason when liboqs is absent, so CI can keep running it.  Record keygen,
+encaps/decaps (or the RNL equivalents) and wire sizes for ML-KEM-512/768/1024 against
+the deployed `RNLN = 1024` ring, on a host that has liboqs.  The figures are
+host-specific: they go in `docs/BENCHMARKS.md`, not CI.
+
+**Outcome.**  `benchmarks/compare_hkex_rnl_kyber.py` compiles and runs
+`rnl_deployed_ring_cost.c` for HKEX-RNL (the shipped `rnl_keygen` / `rnl_agree`, gated
+on 20 reconciling handshakes), reads HKEX-RNL's wire sizes from the DER fields of files
+the C CLI writes, and times ML-KEM-512/768/1024 through liboqs's `OQS_KEM_*` API after a
+control (encaps/decaps agree; a tampered ciphertext does not).  Without liboqs it prints
+the HKEX-RNL half with a NOTE and exits 0; CI runs it in the C-toolchain step.  All four
+failure paths and the liboqs-absent path were exercised.  Against liboqs 0.17.0 on the
+aarch64 dev board, a whole HKEX-RNL exchange (0.51 ms) is 7.5x / 4.9x / 3.3x
+ML-KEM-512/768/1024 and sends 5.3x / 3.7x / 2.7x the bytes; most of the byte gap is the
+initiator sending `m_blind` in full.  Figures in `docs/BENCHMARKS.md`.
+
+Status: **DONE v20.1.6** — HKEX-RNL vs. liboqs ML-KEM-512/768/1024 benchmarked; figures in docs/BENCHMARKS.md.

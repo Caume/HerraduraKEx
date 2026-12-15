@@ -17,11 +17,13 @@ figures, and re-run the scripts on your own hardware before drawing conclusions.
 Reproducible comparison scripts live in `benchmarks/`:
 
 ```bash
-bash bindings/ffi/build.sh                          # once, needed by all four scripts
+bash bindings/ffi/build.sh                          # once, for the three libsodium scripts
+./build_c.sh                                        # once, for the two liboqs scripts
 python3 benchmarks/compare_hpks_ed25519.py          # HPKS vs. libsodium Ed25519
 python3 benchmarks/compare_stern_f_dilithium.py     # HPKS-Stern-F vs. liboqs Dilithium3
 python3 benchmarks/compare_hkex_x25519.py           # HKEX-GF vs. libsodium X25519
 python3 benchmarks/compare_hske_aead.py             # HSKE vs. libsodium AES-256-GCM/ChaCha20-Poly1305
+python3 benchmarks/compare_hkex_rnl_kyber.py        # HKEX-RNL vs. liboqs ML-KEM (Kyber)
 ```
 
 `compare_hpks_ed25519.py`, `compare_hkex_x25519.py`, and `compare_hske_aead.py` use the FFI
@@ -29,6 +31,8 @@ bindings (`bindings/ffi/`, TODO #137) for the HerraduraKEx side and libsodium vi
 `libsodium-dev` headers needed — only the runtime `.so`). `compare_stern_f_dilithium.py`
 drives `HerraduraCli/herradura_cli` (`build_c.sh`) for HPKS-Stern-F, since the FFI bindings
 intentionally scope out the Stern-F protocols, and loads liboqs via `ctypes` if present.
+`compare_hkex_rnl_kyber.py` compiles `benchmarks/rnl_deployed_ring_cost.c` for HKEX-RNL,
+reads its wire sizes from files the C CLI writes, and loads liboqs the same way.
 
 ## HPKS vs. Ed25519 (classical DLP-based signature)
 
@@ -140,9 +144,62 @@ Caveats specific to this comparison:
   skips it rather than falling back to a slow software path — re-run on AES-NI-capable
   hardware to get that comparison point.
 
-## HKEX-RNL vs. Kyber (lattice-based PQC key exchange)
+## HKEX-RNL vs. ML-KEM (lattice-based PQC key exchange vs. KEM)
 
-Not yet benchmarked — liboqs was unavailable in this environment and this comparison was not
-implemented in the initial pass of TODO #138. `benchmarks/compare_stern_f_dilithium.py`'s
-`try_load_liboqs()` helper can be reused for an `OQS_KEM_*`-based script following the same
-pattern as the Dilithium comparison above.
+Measured (TODO #446) with `benchmarks/compare_hkex_rnl_kyber.py` against a from-source
+build of liboqs 0.17.0 (shared library, `OQS_USE_OPENSSL=OFF`, minimal build of ML-KEM
+and ML-DSA-65), on this repo's dev hardware (aarch64, gcc 15.2), three runs. Times are
+ms per operation; HKEX-RNL is the deployed ring, n = 1024, timed by
+`benchmarks/rnl_deployed_ring_cost.c` (herradura.h's own `rnl_keygen` / `rnl_agree`).
+
+| | keygen | encaps | decaps | whole exchange | initiator sends | responder sends |
+|---|---|---|---|---|---|---|
+| HKEX-RNL n=1024 (this suite, C) | ~0.15 | ~0.24 | ~0.12 | ~0.51 | 6176 B | 2208 B |
+| ML-KEM-512 (liboqs, category 1) | ~0.019 | ~0.022 | ~0.026 | ~0.067 | 800 B | 768 B |
+| ML-KEM-768 (liboqs, category 3) | ~0.031 | ~0.034 | ~0.040 | ~0.104 | 1184 B | 1088 B |
+| ML-KEM-1024 (liboqs, category 5) | ~0.046 | ~0.050 | ~0.058 | ~0.154 | 1568 B | 1568 B |
+
+A whole HKEX-RNL exchange takes roughly **7.5x ML-KEM-512's time, 4.9x ML-KEM-768's and
+3.3x ML-KEM-1024's**, and sends **5.3x, 3.7x and 2.7x the bytes** respectively. Bit-packed,
+HKEX-RNL's messages would be 3744 B and 1696 B, which still exceeds ML-KEM-1024's.
+
+How the rows are matched, since HKEX-RNL is a two-round exchange and not a KEM:
+- "keygen" is the initiator's `m_blind` derivation plus key generation;
+- "encaps" is the responder's key generation plus reconciliation with the hint;
+- "decaps" is the initiator's reconciliation using the hint;
+- "whole exchange" is the C program's measured full handshake.
+
+The HKEX-RNL byte counts are read from the DER fields of files the C CLI writes:
+- the initiator's public key carries C (2 bytes a coefficient), `m_blind` (4 bytes a
+  coefficient) and a 32-byte nonce;
+- the responder sends C_B, the 128-byte hint and its nonce. Its RESPONSE PEM also stores
+  its own session key and two lengths, which stay local and are not counted.
+
+Most of the byte gap is `m_blind`, which the initiator sends in full. ML-KEM sends a
+32-byte seed for its public matrix instead.
+
+Caveats specific to this comparison:
+- HKEX-RNL's figures exclude its contributory KDF; ML-KEM's encaps and decaps include
+  their hashing.
+- The security targets differ. HKEX-RNL claims ~206 classical / ~187 quantum Core-SVP bits
+  at n = 1024 (`SECURITY.md`), a figure computed in this repo and not externally reviewed.
+  ML-KEM-512/768/1024 are NIST categories 1/3/5.
+- HKEX-RNL is herradura.h's portable C at `gcc -O2`, while liboqs's ML-KEM may use
+  hand-written vector code for this CPU. ML-KEM is timed through `ctypes`, which adds about
+  a microsecond per call.
+
+The script runs in CI without liboqs: it then prints the HKEX-RNL half with a NOTE and
+exits 0. It exits non-zero if HKEX-RNL's control handshakes disagree, if ML-KEM's
+encaps/decaps disagree, or if ML-KEM accepts a tampered ciphertext.
+
+To install liboqs without root, build it as a shared library into `~/.local` and point
+the loader at it:
+
+```bash
+git clone --depth 1 --branch 0.17.0 https://github.com/open-quantum-safe/liboqs.git ~/src/liboqs
+cmake -S ~/src/liboqs -B ~/src/liboqs/build -DBUILD_SHARED_LIBS=ON -DOQS_USE_OPENSSL=OFF \
+  -DOQS_BUILD_ONLY_LIB=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$HOME/.local \
+  -DOQS_MINIMAL_BUILD="KEM_ml_kem_512;KEM_ml_kem_768;KEM_ml_kem_1024;SIG_ml_dsa_65"
+cmake --build ~/src/liboqs/build -j"$(nproc)" && cmake --install ~/src/liboqs/build
+export LD_LIBRARY_PATH=$HOME/.local/lib
+```

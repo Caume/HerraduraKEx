@@ -114,7 +114,9 @@ jobs:
       # and exits non-zero if it is not built, and v3_round_cost.c is the one C
       # benchmark poison_build.sh does NOT discover -- it carries its own packed
       # representation and includes no herradura.h, so nothing compiled it.
-      # liboqs is absent on the runner and the script degrades to the Herradura
+      # compare_hkex_rnl_kyber.py (TODO #446) compiles rnl_deployed_ring_cost.c
+      # and reads wire sizes from the C CLI's files.
+      # liboqs is absent on the runner and both scripts degrade to the Herradura
       # half with a NOTE, which is the half that matters here.
       - name: Benchmarks that need the C toolchain (docs/examples + benchmarks)
         run: |
@@ -122,6 +124,7 @@ jobs:
           /tmp/v3_round_cost > /dev/null
           echo "=== benchmarks/v3_round_cost.c built and ran ==="
           python3 benchmarks/compare_stern_f_dilithium.py
+          python3 benchmarks/compare_hkex_rnl_kyber.py
 
       - name: CliTest — C CLI
         run: |
