@@ -54,37 +54,6 @@ Status: **OPEN**
 
 ---
 
-### #447: adopt BIKE's `e = H(m)` transform for HPKE-Stern-KEM
-
-TODO #445 (SecurityProofs-5.md §11.8.11) found that HPKE-Stern-KEM is a deterministic
-Niederreiter KEM in which the sender chooses the error.  BIKE's average-case DFR
-therefore does not supply the worst-case correctness term the FO proof needs, and that
-worst case is 1 for every key (`SecurityProofsCode/qcmdpc_chosen_error.py`).  No
-IND-CCA2 proof covers what ships.
-
-Adopt BIKE's transform:
-
-- encapsulation draws a fresh `m`, derives `(e0, e1) = H(m)`, and sends
-  `(e0 + e1·h_pub, m XOR L(e0, e1))`, with `K = K(m, c)`;
-- decapsulation decodes `e'`, recovers `m' = c1 XOR L(e')`, and accepts only if
-  `H(m') = e'`, falling back to the implicit-rejection key otherwise.
-
-The hashes are fixed by #450 (SecurityProofs-5.md §11.8.12): `H` is the shipped sampler
-fed by `HFSCX-256-DS(0x13, m || i_be32)`, `L = HFSCX-256-DS(0x14, e0 || e1)`, and
-`K = HFSCX-256-DS(0x15, x || c0 || c1)` with `x = m'` or `z`.  Accept only when the
-decoder succeeds AND `H(m') = e'`.  Re-point `qcmdpc_fo_hash.py` §4 at the shipped code.  It is a wire-format break for every `hpke-stern-kem` and `hybrid-rnl-stern`
-key exchange: the ciphertext grows by 32 bytes and the session key changes.  So the
-version bump is MAJOR, with a `MIGRATING.md` entry.
-
-All four ports, the PEM KATs and `KAT/operation_replay.json` move together.
-`qcmdpc_chosen_error.py` §2 stops reproducing once this lands, on purpose.  It then
-has to be rewritten to assert that a chosen `e` no longer yields a valid ciphertext,
-and §11.8.11 and SECURITY.md's row have to be updated.
-
-Status: **OPEN**
-
----
-
 ### #449: differential test of the shipped BGF decoder against BIKE's reference
 
 #445 checked the shipped decoder against BIKE's BGF line by line, and it matches as an

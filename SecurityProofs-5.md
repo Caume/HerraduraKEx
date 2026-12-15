@@ -1099,6 +1099,8 @@ At `t = 133` (a second parameter, run by lowering the suite constant) the same h
 
 **The fix is BIKE's transform, and it is a MAJOR change.**  Derive `e = H(m)` from a fresh `m`, and carry `m XOR L(e)` in the ciphertext.  Decapsulation re-derives `e` from the recovered `m'` and compares it with the decoded `e'`.  Then the average-case DFR is the applicable term, and the provenance question below becomes the right one to ask.  The ciphertext grows by 32 bytes and every `hpke-stern-kem` / `hybrid-rnl-stern` artifact changes, so this needs a `MIGRATING.md` entry.  `qcmdpc_chosen_error.py` §2 stops reproducing once it lands, which is intended: its failure is the signal to rewrite this section and `SECURITY.md`'s row.
 
+*Resolved by TODO #447 (v21.0.0):* the KEM now uses BIKE's transform, with §11.8.12's hashes; see the end of §11.8.12.  A sender-chosen `e` — #445's codeword error, and a random decodable one the old weight check accepted — is now rejected onto `K(z, c)`.  `qcmdpc_chosen_error.py` was rewritten to assert that, as planned above.
+
 **2. What would carry the inherited DFR over, once item 1 is fixed.**  Two pieces of evidence, both about the decoder.  Neither is about the PRF, which plays a different role under BIKE's transform (item 3).
 
 - *Decoder equivalence by structure.*  This is checked here, line by line against `herradura.h`'s `qcmdpc_bgf_decode` and the Python port.  The shipped decoder is BIKE's BGF:
@@ -1128,7 +1130,7 @@ That is NL-FSCX v1 at `n/4 = 64` rounds.  It is the round count TODO #347 found 
 
 **Recommendation for HPKE-Stern-KEM.**  Keep demo-only.  Ordered as the work would go:
 
-1. adopt BIKE's `e = H(m)` transform (MAJOR);
+1. adopt BIKE's `e = H(m)` transform (MAJOR; done in TODO #447, v21.0.0);
 2. make the decoder fixed-iteration (done in TODO #448, which also closed decapsulation's hash branch);
 3. run the bit-for-bit differential against BIKE's reference decoder, including failures;
 4. decide the hash question in item 3 (done in TODO #450, §11.8.12: HFSCX-256-DS under tags `0x13`–`0x15`).
@@ -1213,7 +1215,7 @@ Every input has a fixed length per tag, so Merkle–Damgård length extension do
    - So is TODO #445's chosen error inside `x^j·(h1, h0)`, 5/5.
    - **Control:** with the `H(m') = e'` check removed, the self-chosen error is accepted, 5/5.  The check is what rejects it.
 
-   This is the property `qcmdpc_chosen_error.py` §2 will be rewritten to assert once TODO #447 ships.
+   This is the property `qcmdpc_chosen_error.py` §2 was rewritten to assert when TODO #447 shipped.  Since #447, §4 runs against the shipped `qcmdpc_encap` / `qcmdpc_decap_bgf`, and the tag table reads `0x01, 0x05, 0x06, 0x12–0x15, 0x20–0x23, 0x30–0x33`: `0x10` and `0x11` retired.
 
 **Cost** (exact compression counts from the padding rule, not timings):
 
@@ -1238,7 +1240,16 @@ Both stay small beside the decoder.
 
 It is the HFSCX-256 row's conjecture, applied to a use that row already admits: the Schnorr challenge (`0x30`) and the Stern hash (`0x31`) hash attacker-chosen input under it since TODO #348.  It is not a bound on the real hash: the trail model is not exact for v1, and the linear hull is not measured.
 
-**What this changes.**  **No rating moves.**  HPKE-Stern-KEM stays demo-only until TODO #447 ships the transform and TODO #449 runs the differential.  Of §11.8.11's four steps, step 4 is now decided and step 2 is done.  When #447 lands, SECURITY.md's row would name two conjectures: BIKE's extrapolated DFR, and this one.  TODO #447 implements exactly the construction above, and it should re-point this gate's §4 at the shipped functions.
+**Shipped by TODO #447 (v21.0.0).**  All four ports implement exactly the construction above:
+
+- encapsulation sets `m` to the encapsulation PRF's first 32 bytes, `(e0, e1) = H(m)`, `c0 = e0 + e1·h_pub`, `c1 = m XOR L(e0, e1)` and `K = K(m, c0, c1)`;
+- decapsulation computes `L`, `H(m')` and one `K` over a masked select of `m'` and `z` (C, branch-free; the other ports branch, as they are variable-time anyway);
+- the ciphertext is `SEQUENCE(syn, E, c1, r)`, 32 bytes longer, and the hybrid response gains `c1` before its `r`;
+- the hybrid combiner binds `c1` and its tag moves to `HERRADURA-HYBRID-RNL-STERN-v2`.
+
+The four ports agree on a pinned encapsulation (`KAT/operation_replay.json`'s `qcmdpc_encap` row now pins `c1` too), and C matches Python byte for byte on fresh seeds.  `H(m')`'s draw count depends on `m'`; that is a function of hash output alone, distributed alike on both paths, and #448's timing audit does not cover it.
+
+**What this changes.**  **No rating moves.**  HPKE-Stern-KEM was to stay demo-only until TODO #447 shipped the transform and TODO #449 runs the differential; #447 has shipped, #449 has not.  Of §11.8.11's four steps, step 4 is now decided and step 2 is done.  When #447 lands, SECURITY.md's row would name two conjectures: BIKE's extrapolated DFR, and this one.  TODO #447 implements exactly the construction above, and it should re-point this gate's §4 at the shipped functions.
 
 ---
 

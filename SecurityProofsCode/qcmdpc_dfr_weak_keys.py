@@ -381,7 +381,7 @@ def section1(n_wf, n_deployed, r_wf=9600):
         for _ in range(n):
             if via_suite:
                 sup0, sup1, h0, h1, h_pub = _SUITE.qcmdpc_keygen()
-                syn, _K = _SUITE.qcmdpc_encap(h_pub)
+                syn, _c1, _K = _SUITE.qcmdpc_encap(h_pub)
                 sup0, sup1 = sorted(sup0), sorted(sup1)
             else:
                 sup0, sup1, h0, h1, h_pub = keygen(rng, r, d)
@@ -890,14 +890,14 @@ def section6():
     # decode it.  That is the adversary's chosen-ciphertext input, and the one
     # that used to produce the oracle's "failure" answer.
     s2, s3, h0b, _h1b, h_pub_b = _SUITE.qcmdpc_keygen()
-    syn_foreign, _K_foreign = _SUITE.qcmdpc_encap(h_pub_b)
-    syn_honest,  K_honest   = _SUITE.qcmdpc_encap(h_pub)
+    syn_foreign, c1_foreign, _K_foreign = _SUITE.qcmdpc_encap(h_pub_b)
+    syn_honest,  c1_honest,  K_honest   = _SUITE.qcmdpc_encap(h_pub)
 
     decoded_foreign = _SUITE.qcmdpc_bgf_decode(syn_foreign, h0, sup0, sup1)
-    K_good      = _SUITE.qcmdpc_decap_bgf(syn_honest,  sup0, sup1, h0)
-    K_bad       = _SUITE.qcmdpc_decap_bgf(syn_foreign, sup0, sup1, h0)
-    K_bad2      = _SUITE.qcmdpc_decap_bgf(syn_foreign, sup0, sup1, h0)
-    K_bad_other = _SUITE.qcmdpc_decap_bgf(syn_foreign, s2, s3, h0b)
+    K_good      = _SUITE.qcmdpc_decap_bgf(syn_honest,  c1_honest,  sup0, sup1, h0)
+    K_bad       = _SUITE.qcmdpc_decap_bgf(syn_foreign, c1_foreign, sup0, sup1, h0)
+    K_bad2      = _SUITE.qcmdpc_decap_bgf(syn_foreign, c1_foreign, sup0, sup1, h0)
+    K_bad_other = _SUITE.qcmdpc_decap_bgf(syn_foreign, c1_foreign, s2, s3, h0b)
 
     print("    decoder on the foreign ciphertext         : "
           f"{'FAILS (as expected)' if decoded_foreign is None else 'decoded'}")

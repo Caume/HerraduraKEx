@@ -2,6 +2,61 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [21.0.0] - 2026-12-15
+
+**TODO #447: HPKE-Stern-KEM uses BIKE's `e = H(m)` transform.  MAJOR: ciphertexts,
+hybrid responses and session keys change** (MIGRATING.md §62).  TODO #445 found that
+the sender chose the error and decapsulation checked only its weight, so no IND-CCA2
+proof covered the KEM.  All four ports now implement the construction TODO #450 fixed
+(SecurityProofs-5.md §11.8.12):
+- **Encapsulation.**  `m` is the encapsulation PRF's first 32 bytes; `(e0, e1) = H(m)`,
+  the shipped weight-t sampler over `HFSCX-256-DS(0x13, m || i_be32)`;
+  `c0 = e0 + e1·h_pub`; `c1 = m XOR L(e0, e1)` with `L = HFSCX-256-DS(0x14, e0 || e1)`;
+  `K = HFSCX-256-DS(0x15, m || c0 || c1)`.
+- **Decapsulation.**  Accepts only if the decoder succeeds AND `H(m') = e'` for
+  `m' = c1 XOR L(e')`; otherwise the key is `HFSCX-256-DS(0x15, z || c0 || c1)`.  In C
+  it computes `L`, `H` and one `K` over a masked select of `m'` and `z`, so nothing
+  branches on the verdict (TODO #448's rule).  `H(m')`'s draw count depends on `m'`, a
+  function of hash output alone; #448's timing audit does not cover it, and
+  `dudect_timing_audit.c`'s fixed class now runs the full accept path.
+- **Tags.**  `0x10` and `0x11` retire with the old key derivation; `0x12` (`z`) is
+  unchanged.
+- **Wire format.**  The KEM ciphertext is `SEQUENCE(syn, E, c1, r)`, 32 bytes longer.
+  The hybrid response gains `c1` before its `r` (nine items), and the hybrid combiner
+  binds `c1` under the tag `HERRADURA-HYBRID-RNL-STERN-v2`.  The spec's item-count and
+  field-cap tables (`spec/generate_spec.py`) move with them, and a v20 KEM ciphertext
+  is refused by every CLI with the same field-width message.  Keys are unchanged.
+- **API.**  Encapsulation returns `c1` and decapsulation takes it, in all four ports.
+  Go exports `QcMdpcFoL` / `QcMdpcFoK` so its harness can build a sender-chosen
+  ciphertext.
+
+**Checks.**
+- **Cross-port.**  `KAT/operation_replay.json`'s `qcmdpc_encap` row now pins `c1`, and
+  all four verifiers pass it; C matches Python byte for byte on fresh seeds.  The KEM
+  PEM fixtures are regenerated.
+- **Per port.**  C/Go/Python `[54]` and Java `[36]` gain a control: a sender-picked
+  decodable error is rejected, though the decoder recovers it.
+- **Gates.**  `SecurityProofsCode/qcmdpc_chosen_error.py` is rewritten as TODO #447
+  planned: #445's codeword error and a random decodable error are both rejected onto
+  `K(z, c)`, and its control shows the pre-#447 weight rule would still accept the
+  second.  Run against a copy of the suite with the `H(m') = e'` comparison removed,
+  §2a and §2b fail.  `qcmdpc_fo_hash.py` §4 now runs the shipped functions and checks
+  them against its reference construction, and §2's tag table drops `0x10`/`0x11` and
+  adds `0x13`–`0x15`.
+- **CLI.**  Two matrices assumed the old layout and are re-pointed.
+  `test_wrong_secret_matrix.sh` flipped "the item before `r`" as E, which is now `c1`;
+  flipping `c1` makes decapsulation reject, which read as a diffuse result and failed
+  the malleability cell.  It now flips E, which is still predictable as
+  `enc_integrity` says.  `test_der_items_matrix.sh`'s `r = 7` rows for the KEM
+  ciphertext and the hybrid response hit `c1` instead and passed on `c1`'s width
+  check; they now hit `r`, and `c1` gets its own row in each layout, refused by all
+  four CLIs.
+
+**No rating moves.**  SECURITY.md's HPKE-Stern-KEM row records that #445's reason is
+removed; what remains is the inherited DFR and the decoder differential (TODO #449).
+The hybrid row notes the wire change.  SecurityProofs-5.md §11.8.11–12 and Part 7's
+combiner formula are updated.
+
 ## [20.1.6] - 2026-12-15
 
 **TODO #446: HKEX-RNL benchmarked against ML-KEM (Kyber).**  New

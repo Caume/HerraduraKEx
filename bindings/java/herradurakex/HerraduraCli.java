@@ -1059,9 +1059,9 @@ public final class HerraduraCli {
                 Math.min(agree.hint.length, our.n / 2));
             BigInteger k = HerraduraNl.hybridRnlSternCombine(
                 k1, enc.k, their.c, their.mBlind, cB, hintUsed,
-                kemPub.hPub, enc.syn, rnlSessionBits(our.n), Stern.QCMDPC_R);
+                kemPub.hPub, enc.syn, enc.c1, rnlSessionBits(our.n), Stern.QCMDPC_R);
             writeString(out, Codec.encodeHybridResponse(k, cB, hintUsed, our.n, nB,
-                                                         enc.syn, Stern.QCMDPC_R));
+                                                         enc.syn, enc.c1, Stern.QCMDPC_R));
         } else if (theirBlock.label.equals(Codec.PEM_HYBRID_RESPONSE)) {
             // ── STEP 2: Alice completes — decapsulator for the KEM half ──
             String ourKem = opt.get("our-kem");
@@ -1089,10 +1089,10 @@ public final class HerraduraCli {
             k1 = applyKdf(k1, rnlSessionBits(our.n), kdfOn);
 
             // Implicit rejection (TODO #235): decapsulation always yields a key.
-            BigInteger k2 = Stern.qcmdpcDecapBgf(resp.syn, kemPriv.sup0, kemPriv.sup1);
+            BigInteger k2 = Stern.qcmdpcDecapBgf(resp.syn, resp.c1, kemPriv.sup0, kemPriv.sup1);
 
             BigInteger k = HerraduraNl.hybridRnlSternCombine(
-                k1, k2, cA, our.mBlind, resp.cB, resp.hint, hPub, resp.syn,
+                k1, k2, cA, our.mBlind, resp.cB, resp.hint, hPub, resp.syn, resp.c1,
                 rnlSessionBits(our.n), resp.rQc);
             writeString(out, Codec.encodeSessionKey(k, rnlSessionBits(our.n)));
         } else {
@@ -1411,7 +1411,7 @@ public final class HerraduraCli {
             BigInteger p = new BigInteger(1, padTrunc(inBytes, Herradura.N / 8));
             Stern.QcMdpcEncapResult enc = Stern.qcmdpcEncap(pub.hPub, RNG);
             BitArray e = Herradura.fscxRevolve(BitArray.fromBigInteger(p, Herradura.N), BitArray.fromBigInteger(enc.k, Herradura.N), Herradura.I_STEPS);
-            writeString(out, Codec.encodeKemCt(enc.syn, e.toBigInteger()));
+            writeString(out, Codec.encodeKemCt(enc.syn, enc.c1, e.toBigInteger()));
         } else {
             throw new CliError("enc: unsupported --algo " + algo
                 + " (this Java CLI covers hske, hske-nla1, hske-nla2, hske-nla3, hske-duplex, hske-duplex3, hpke, hpke-nl, hpke-nl3, hpke-stern-kem)");
@@ -1563,7 +1563,7 @@ public final class HerraduraCli {
             // Implicit rejection (TODO #235): no failure path — a DFR event
             // or a corrupt ciphertext decrypts to garbage rather than
             // reporting.
-            BigInteger k = Stern.qcmdpcDecapBgf(ct.syn, pk.sup0, pk.sup1);
+            BigInteger k = Stern.qcmdpcDecapBgf(ct.syn, ct.c1, pk.sup0, pk.sup1);
             BitArray d = Herradura.fscxRevolve(BitArray.fromBigInteger(ct.e, Herradura.N), BitArray.fromBigInteger(k, Herradura.N), Herradura.R_STEPS);
             writeBytes(out, d.toBytes());
         } else {

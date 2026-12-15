@@ -430,7 +430,7 @@ def stream(name, nbytes, draw=0):
             assert S._rnl_agree(sb, Ca, q, p, pp, N, S.KEYBITS, hint).uint == Ka.uint
             out += blk(Ka)
         elif name == "kem":
-            out += blk(S.qcmdpc_encap(h, rng.getrandbits(255))[1])
+            out += blk(S.qcmdpc_encap(h, rng.getrandbits(255))[2])
         elif name == "hpke":
             out += blk(S.hpke_encrypt(BA(n, 0), A, poly, n)[1])
         elif name == "hpke_nl":            # the suite's HPKE-NL: E = v2(P, pub^r, n/4)

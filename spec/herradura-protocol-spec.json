@@ -432,7 +432,7 @@
       "security": {
         "status": "demo-only",
         "quantum_resistant": "conjectured",
-        "notes": "Niederreiter/QC-MDPC KEM with a real Black-Gray-Flip (BGF) syndrome decoder (qcmdpc_keygen/encap/decap_bgf) -- unlike hpke-stern, decap does not need the plaintext error vector. BIKE-128 parameters (r=12323, d=71, t=134), adopted verbatim in TODO #276 together with BIKE's decoder -- its syndrome-adaptive threshold rule (a FUNCTION of the syndrome weight, not a constant in d) and NbIter=5. These replaced the toy set r=523, d=15, t=18 that shipped through v6.7.3, whose measured DFR was 0.264% per encapsulation (2^-8.6, n=120000, TODO #218) against the 2^-128 IND-CCA2 needs, and whose underlying QC syndrome-decoding instance was worth about 2^21 classical operations (TODO #276: Dumer with the quasi-cyclic speedups, calibrated against BIKE's three published levels; SecurityProofs-5.md 11.8.9) -- the binding constraint, and below even the Stern-F signature at a quarter the length, because ISD tracks the relative distance t/N. Reclassified demo-only in TODO #218, which listed four blockers; TODO #235 closed the two that were missing constructions rather than parameter choices, and TODO #276 closed the parameter one. Keygen screens weak keys (distance-spectrum multiplicity capped at QCMDPC_MAX_MULT=6 at these parameters -- a retry-budget choice stated in advance rather than the measured cliff the old bound of 5 was, though TODO #285 has since measured the cliff too and puts it at multiplicity 31-32, leaving the bound conservative by about 5x: what is unmeasurable at these parameters is a DFR DIFFERENCE among ORDINARY keys, and a weak key fails near 100% of the time), and decapsulation applies a Fujisaki-Okamoto transform with implicit rejection: it checks rigidity -- which at an invertible h0 reduces exactly to wt(e)=t -- and returns HFSCX-256-DS(0x11, z || C) on any failure instead of reporting one, so the GJS reaction attack no longer has an oracle. STILL DEMO-ONLY, and the reason has changed rather than gone: the DFR at these parameters is not measurable here -- that is precisely what the change bought -- so 2^-128 is INHERITED from BIKE's published analysis of BIKE's decoder, and this is a reimplementation of that decoder whose equivalence is checked by testing rather than proven, over a suite-specific FSCX-based PRF rather than BIKE's. Promotion is a separate decision from the parameter change and is not made here. CliTest scripts that decapsulate still source CliTest/lib_dfr.sh (TODO #221); at these parameters its retries are expected never to fire, which is the desired end state rather than evidence the policy is unneeded. Two consequences for callers: a decoding failure is now silent (it surfaces as a shared secret the peer disagrees with, never an error), and the success-path session key changed from HFSCX-256(e0||e1) to HFSCX-256-DS(0x10, e0||e1||C), so pre-#235 builds do not interoperate -- see MIGRATING.md. An imported private key is still unscreened.",
+        "notes": "Niederreiter/QC-MDPC KEM with a real Black-Gray-Flip (BGF) syndrome decoder (qcmdpc_keygen/encap/decap_bgf) -- unlike hpke-stern, decap does not need the plaintext error vector. BIKE-128 parameters (r=12323, d=71, t=134), adopted verbatim in TODO #276 together with BIKE's decoder -- its syndrome-adaptive threshold rule (a FUNCTION of the syndrome weight, not a constant in d) and NbIter=5. These replaced the toy set r=523, d=15, t=18 that shipped through v6.7.3, whose measured DFR was 0.264% per encapsulation (2^-8.6, n=120000, TODO #218) against the 2^-128 IND-CCA2 needs, and whose underlying QC syndrome-decoding instance was worth about 2^21 classical operations (TODO #276: Dumer with the quasi-cyclic speedups, calibrated against BIKE's three published levels; SecurityProofs-5.md 11.8.9) -- the binding constraint, and below even the Stern-F signature at a quarter the length, because ISD tracks the relative distance t/N. Reclassified demo-only in TODO #218, which listed four blockers; TODO #235 closed the two that were missing constructions rather than parameter choices, and TODO #276 closed the parameter one. Keygen screens weak keys (distance-spectrum multiplicity capped at QCMDPC_MAX_MULT=6 at these parameters -- a retry-budget choice stated in advance rather than the measured cliff the old bound of 5 was, though TODO #285 has since measured the cliff too and puts it at multiplicity 31-32, leaving the bound conservative by about 5x: what is unmeasurable at these parameters is a DFR DIFFERENCE among ORDINARY keys, and a weak key fails near 100% of the time). Since TODO #447 (v21.0.0) it uses BIKE's Fujisaki-Okamoto transform with implicit rejection: the sender draws m, derives e = H(m), and sends (c0, c1) = (e0 + e1*h_pub, m XOR L(e)) with K = K(m, c0, c1); decapsulation accepts only if the decoder succeeds AND H(m') = e', and otherwise returns K(z, c0, c1) instead of reporting a failure, so the GJS reaction attack has no oracle. H, L and K are HFSCX-256-DS under tags 0x13, 0x14 and 0x15 (TODO #450, SecurityProofs-5.md 11.8.12). Before #447 the sender chose e and only wt(e)=t was checked, so a sender could pick an error that fails to decode for every key (TODO #445). STILL DEMO-ONLY, and the reason has changed rather than gone: the DFR at these parameters is not measurable here -- that is precisely what the change bought -- so 2^-128 is INHERITED from BIKE's published analysis of BIKE's decoder, and this is a reimplementation of that decoder whose equivalence is checked by testing rather than proven, over a suite-specific FSCX-based PRF rather than BIKE's. Promotion is a separate decision from the parameter change and is not made here. CliTest scripts that decapsulate still source CliTest/lib_dfr.sh (TODO #221); at these parameters its retries are expected never to fire, which is the desired end state rather than evidence the policy is unneeded. Two consequences for callers: a decoding failure is silent (it surfaces as a shared secret the peer disagrees with, never an error), and the ciphertext and session key changed at TODO #447 -- the ciphertext gained the 32-byte c1 and the key is HFSCX-256-DS(0x15, m || c0 || c1) -- so pre-v21 builds do not interoperate; see MIGRATING.md. An imported private key is still unscreened.",
         "source": [
           "herradura.h QCMDPC_* / qcmdpc_decap_bgf",
           "herradura/herradura.go QcMdpcDecapBgf",
@@ -3565,8 +3565,8 @@
     },
     {
       "label": "HERRADURA HYBRID-RNL-STERN RESPONSE",
-      "min": 8,
-      "max": 8
+      "min": 9,
+      "max": 9
     },
     {
       "label": "HERRADURA OPRF CLIENT STATE",
@@ -4000,8 +4000,8 @@
     },
     {
       "label": "HERRADURA HYBRID-RNL-STERN RESPONSE",
-      "min_items": 8,
-      "max_items": 8,
+      "min_items": 9,
+      "max_items": 9,
       "when": "",
       "caps": [
         {
@@ -4026,6 +4026,11 @@
         },
         {
           "field": 7,
+          "cap": "32",
+          "exact": true
+        },
+        {
+          "field": 8,
           "cap": "2",
           "exact": false
         },
@@ -4041,7 +4046,7 @@
         },
         {
           "field": 6,
-          "cap": "(f7+7)/8",
+          "cap": "(f8+7)/8",
           "exact": true
         }
       ],
@@ -4061,7 +4066,7 @@
         {
           "kind": "bits",
           "field": 6,
-          "r": "f7"
+          "r": "f8"
         }
       ]
     },
@@ -4760,36 +4765,6 @@
       "label": "HERRADURA CIPHERTEXT",
       "min_items": 3,
       "max_items": 3,
-      "when": "f2 == 12323",
-      "caps": [
-        {
-          "field": 1,
-          "cap": "32",
-          "exact": true
-        },
-        {
-          "field": 2,
-          "cap": "2",
-          "exact": false
-        },
-        {
-          "field": 0,
-          "cap": "(f2+7)/8",
-          "exact": true
-        }
-      ],
-      "rules": [
-        {
-          "kind": "le_bits",
-          "field": 0,
-          "r": "f2"
-        }
-      ]
-    },
-    {
-      "label": "HERRADURA CIPHERTEXT",
-      "min_items": 3,
-      "max_items": 3,
       "when": "f0 == 0",
       "caps": [
         {
@@ -4833,6 +4808,41 @@
         }
       ],
       "rules": []
+    },
+    {
+      "label": "HERRADURA CIPHERTEXT",
+      "min_items": 4,
+      "max_items": 4,
+      "when": "f3 == 12323",
+      "caps": [
+        {
+          "field": 1,
+          "cap": "32",
+          "exact": true
+        },
+        {
+          "field": 2,
+          "cap": "32",
+          "exact": true
+        },
+        {
+          "field": 3,
+          "cap": "2",
+          "exact": false
+        },
+        {
+          "field": 0,
+          "cap": "(f3+7)/8",
+          "exact": true
+        }
+      ],
+      "rules": [
+        {
+          "kind": "le_bits",
+          "field": 0,
+          "r": "f3"
+        }
+      ]
     },
     {
       "label": "HERRADURA CIPHERTEXT",

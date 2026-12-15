@@ -1145,7 +1145,7 @@ public final class HerraduraNl {
     public static final int HYBRID_COMBINE_DS = 0x05;
 
     /** SP 800-227 §4.6-style IND-CCA-preserving combiner:
-     *  K = HFSCX-256-DS(0x05, K1 || K2 || C_A || m_A || C_B || hint || h_pub || syn || v1).
+     *  K = HFSCX-256-DS(0x05, K1 || K2 || C_A || m_A || C_B || hint || h_pub || syn || c1 || v2).
      *
      *  Binds BOTH component secrets to the full public transcript rather than
      *  naively hashing K1||K2, which per §4.6.2 (citing Giacon et al.) does not
@@ -1159,12 +1159,15 @@ public final class HerraduraNl {
      *
      *  @param sessionBits width in bits at which K1 is serialised (256 today)
      *  @param hintUsed    the truncated reconciliation hint, one byte per entry
-     *  @param rQc         QC-MDPC ring size in bits (523), sizing h_pub and syn
+     *  @param c1          the KEM ciphertext's 32-byte mask (TODO #447, which
+     *                     also moved the tag to v2)
+     *  @param rQc         QC-MDPC ring size in bits, sizing h_pub and syn
      */
     public static BigInteger hybridRnlSternCombine(BigInteger k1, BigInteger k2,
                                                     int[] cA, int[] mA, int[] cB,
                                                     int[] hintUsed, BigInteger hPub,
-                                                    BigInteger syn, int sessionBits, int rQc) {
+                                                    BigInteger syn, byte[] c1,
+                                                    int sessionBits, int rQc) {
         byte[] cAPacked = Codec.packPoly(cA, 2);
         byte[] mAPacked = Codec.packPoly(mA, 4);
         byte[] cBPacked = Codec.packPoly(cB, 2);
@@ -1177,7 +1180,8 @@ public final class HerraduraNl {
             cAPacked, mAPacked, cBPacked, hintBytes,
             fixedBytes(hPub, rb),
             fixedBytes(syn, rb),
-            "HERRADURA-HYBRID-RNL-STERN-v1".getBytes(StandardCharsets.US_ASCII));
+            c1,
+            "HERRADURA-HYBRID-RNL-STERN-v2".getBytes(StandardCharsets.US_ASCII));
         return new BigInteger(1, Hfscx256.hashDs(HYBRID_COMBINE_DS, data));
     }
 

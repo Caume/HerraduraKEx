@@ -293,7 +293,7 @@ public final class Demo {
         {
             Stern.QcMdpcKeypair kp = Stern.qcmdpcKeygen(rng);
             Stern.QcMdpcEncapResult enc = Stern.qcmdpcEncap(kp.hPub, rng);
-            BigInteger dec = Stern.qcmdpcDecapBgf(enc.syn, kp.sup0, kp.sup1);
+            BigInteger dec = Stern.qcmdpcDecapBgf(enc.syn, enc.c1, kp.sup0, kp.sup1);
             System.out.println("K (encap): " + hex(enc.k, n / 8));
             System.out.println("K (decap): " + hex(dec, n / 8));
             System.out.println("    NOTE: implicit rejection (TODO #235) -- a DFR event decrypts to");

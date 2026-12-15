@@ -186,5 +186,6 @@ qcmdpc_decap_bgf     = _s.qcmdpc_decap_bgf
 _QCMDPC_R            = _s._QCMDPC_R
 _QCMDPC_D            = _s._QCMDPC_D
 _QCMDPC_T            = _s._QCMDPC_T
+_QCMDPC_MBYTES       = _s._QCMDPC_MBYTES
 _qcp_inv             = _s._qcp_inv
 _qcp_mul             = _s._qcp_mul

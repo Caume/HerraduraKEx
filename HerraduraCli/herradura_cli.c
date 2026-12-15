@@ -1162,11 +1162,11 @@ static const HkxWidthRow HKX_WIDTH[] = {
     { PEM_HPKST_SIG, -1, KEYBITS, "n" },
     { PEM_HPKE_STERN_KEM_PUB, 1, QCMDPC_R, "r" },
     { PEM_HPKE_STERN_KEM_PRIV, 4, QCMDPC_R, "r" },
-    { PEM_HPKE_STERN_KEM_CT, 2, QCMDPC_R, "r" },
+    { PEM_HPKE_STERN_KEM_CT, 3, QCMDPC_R, "r" },
     /* TODO #383 stage 4: HKEX-RNL runs every power-of-two ring up to RNL_N */
     { PEM_HKEX_RNL_PRIV, 2, HKX_W_RNL, "n" },  { PEM_HKEX_RNL_PUB, 2, HKX_W_RNL, "n" },
     { PEM_RNL_RESPONSE, 3, HKX_W_RNL, "n" },
-    { PEM_HYBRID_RESPONSE, 3, HKX_W_RNL, "n" }, { PEM_HYBRID_RESPONSE, 7, QCMDPC_R, "r" },
+    { PEM_HYBRID_RESPONSE, 3, HKX_W_RNL, "n" }, { PEM_HYBRID_RESPONSE, 8, QCMDPC_R, "r" },
 };
 
 /* A DER INTEGER's value bytes as a width, or -1 if it is too wide to be one. */
@@ -2856,15 +2856,18 @@ static void rnl_hint_from_der(uint8_t hint[RNL_N / 8], const uint8_t *v, size_t 
  * key combiner from TODO #162/§11.16, ported bit-for-bit from Python's
  * _hybrid_rnl_stern_combine:
  *   K = HFSCX-256-DS(0x05, K1 || K2 || C_A || m_A || C_B || hint || h_pub || syn ||
- *                     "HERRADURA-HYBRID-RNL-STERN-v1")
+ *                     c1 || "HERRADURA-HYBRID-RNL-STERN-v2")
+ * (c1 and v2 since TODO #447.)
  * K1 and K2 are each KEYBYTES (32) bytes, big-endian. */
 static void hybrid_rnl_stern_combine(uint8_t out[KEYBYTES],
                                       const uint8_t K1[KEYBYTES], const uint8_t K2[KEYBYTES],
                                       const rnl_poly_t C_A, const rnl_poly_t m_A,
                                       const rnl_poly_t C_B, const uint8_t hint_used[RNL_N / 2],
-                                      const QcPoly *h_pub, const QcPoly *syn, int n)
+                                      const QcPoly *h_pub, const QcPoly *syn,
+                                      const uint8_t c1[QCMDPC_MBYTES], int n)
 {
-    static const char TAG[] = "HERRADURA-HYBRID-RNL-STERN-v1";
+    /* v2 since TODO #447: the KEM ciphertext gained c1, and it is bound here. */
+    static const char TAG[] = "HERRADURA-HYBRID-RNL-STERN-v2";
     uint8_t C_A_buf[RNL_N * 2], m_A_buf[RNL_N * 4], C_B_buf[RNL_N * 2];
     uint8_t h_pub_buf[QCMDPC_RBYTES], syn_buf[QCMDPC_RBYTES];
     const size_t cb = (size_t)n * 2, mb = (size_t)n * 4, hb = (size_t)n / 2;
@@ -2875,7 +2878,7 @@ static void hybrid_rnl_stern_combine(uint8_t out[KEYBYTES],
     qcpoly_to_natural_be(syn_buf, syn);
 
     size_t total = KEYBYTES + KEYBYTES + cb + mb + cb + hb +
-                   QCMDPC_RBYTES + QCMDPC_RBYTES + (sizeof(TAG) - 1);
+                   QCMDPC_RBYTES + QCMDPC_RBYTES + QCMDPC_MBYTES + (sizeof(TAG) - 1);
     uint8_t *data = malloc(total);
     if (!data) die("out of memory");
     size_t off = 0;
@@ -2887,6 +2890,7 @@ static void hybrid_rnl_stern_combine(uint8_t out[KEYBYTES],
     memcpy(data + off, hint_used, hb);               off += hb;
     memcpy(data + off, h_pub_buf, QCMDPC_RBYTES);    off += QCMDPC_RBYTES;
     memcpy(data + off, syn_buf, QCMDPC_RBYTES);      off += QCMDPC_RBYTES;
+    memcpy(data + off, c1, QCMDPC_MBYTES);           off += QCMDPC_MBYTES;
     memcpy(data + off, TAG, sizeof(TAG) - 1);        off += sizeof(TAG) - 1;
 
     hfscx_256_ds(0x05, data, off, NULL, out);
@@ -3246,19 +3250,20 @@ static void cmd_kex(int argc, char **argv)
             if (fread(seed_bytes, 1, KEYBYTES, urnd) != KEYBYTES) die("urandom read failed");
             qcprf_init(&prf, seed_bytes);
             QcPoly syn;
+            uint8_t c1[QCMDPC_MBYTES];
             BitArray K2 = BA_INIT;
-            qcmdpc_encap(&syn, &K2, &pub_kem, &prf);
+            qcmdpc_encap(&syn, c1, &K2, &pub_kem, &prf);
 
             uint8_t hint_used[RNL_N / 2];
             rnl_hint_to_raw(hint_used, hint, n);
 
             uint8_t K[KEYBYTES];
             hybrid_rnl_stern_combine(K, K1_kdf, K2.b, C_A, m_A, C_B, hint_used,
-                                      &pub_kem.h_pub, &syn, n);
+                                      &pub_kem.h_pub, &syn, c1, n);
             explicit_bzero(K1_kdf, KEYBYTES);
             explicit_bzero(&K2, sizeof(K2));
 
-            /* Encode RESPONSE: K, C_B, hint, n, hint_len, n_B, syn, r */
+            /* Encode RESPONSE: K, C_B, hint, n, hint_len, n_B, syn, c1, r */
             uint8_t C_B_buf[RNL_N * 2];
             const size_t cbl = (size_t)n * 2, hbl = (size_t)n / 8;
             poly_pack(C_B_buf, C_B, n, 2);
@@ -3277,8 +3282,8 @@ static void cmd_kex(int argc, char **argv)
             uint8_t *ic_der = malloc(ic_sz), *inb_der = malloc(inb_sz);
             if (!ic_der || !inb_der) die("out of memory");
             uint8_t ih[DER_INT_LEN(RNL_N / 8)], in1[8], in2[8];
-            uint8_t isyn[DER_INT_LEN(QCMDPC_RBYTES)], ir[8];
-            size_t lk, lc, lh, ln1, ln2, lnb, lsyn, lr;
+            uint8_t isyn[DER_INT_LEN(QCMDPC_RBYTES)], ic1[DER_INT_LEN(QCMDPC_MBYTES)], ir[8];
+            size_t lk, lc, lh, ln1, ln2, lnb, lsyn, lc1, lr;
             der_int_enc(k_start,   k_len,          ik,      &lk);
             der_int_enc(C_B_buf,   cbl,            ic_der,  &lc);
             der_int_enc(hint_rev,  hbl,            ih,      &lh);
@@ -3286,10 +3291,11 @@ static void cmd_kex(int argc, char **argv)
             der_i_rnl_hintlen(n, in2, &ln2);
             der_int_enc(n_B, KEYBYTES, inb_der, &lnb);
             der_int_enc(syn_buf, QCMDPC_RBYTES, isyn, &lsyn);
+            der_int_enc(c1, QCMDPC_MBYTES, ic1, &lc1);
             der_i_uint(QCMDPC_R, ir, &lr);
-            const uint8_t *it[8] = {ik, ic_der, ih, in1, in2, inb_der, isyn, ir};
-            size_t il[8] = {lk, lc, lh, ln1, ln2, lnb, lsyn, lr};
-            seq_and_write(it, il, 8, PEM_HYBRID_RESPONSE, out_path);
+            const uint8_t *it[9] = {ik, ic_der, ih, in1, in2, inb_der, isyn, ic1, ir};
+            size_t il[9] = {lk, lc, lh, ln1, ln2, lnb, lsyn, lc1, lr};
+            seq_and_write(it, il, 9, PEM_HYBRID_RESPONSE, out_path);
             explicit_bzero(n_B, KEYBYTES);
             explicit_bzero(K, KEYBYTES);
             free(ic_der); free(inb_der);
@@ -3300,7 +3306,7 @@ static void cmd_kex(int argc, char **argv)
                 die("kex hybrid-rnl-stern: --our-kem required (Alice's own HPKE-Stern-KEM private key)");
             PemKey our; pem_key_load(&our, our_path);
             if (our.n_items < 2)   die("kex hybrid-rnl-stern: malformed our private key");
-            if (their.n_items < 8) die("kex hybrid-rnl-stern: malformed hybrid response");
+            if (their.n_items < 9) die("kex hybrid-rnl-stern: malformed hybrid response");
             const int n = rnl_key_n(&our, 2, "kex hybrid-rnl-stern: our private key");
             rnl_same_ring(n, rnl_key_n(&their, 3, "kex hybrid-rnl-stern: hybrid response"),
                           "response");
@@ -3327,6 +3333,8 @@ static void cmd_kex(int argc, char **argv)
             { uint8_t synb[QCMDPC_RBYTES];
               der_right_align(synb, QCMDPC_RBYTES, their.vals[6], their.vlens[6]);
               qcpoly_from_natural_be(&syn, synb); }
+            uint8_t c1[QCMDPC_MBYTES];
+            der_right_align(c1, QCMDPC_MBYTES, their.vals[7], their.vlens[7]);
 
             pem_key_free(&our);
 
@@ -3356,7 +3364,7 @@ static void cmd_kex(int argc, char **argv)
                key.  A DFR event or a corrupt ciphertext now shows up as a
                session key Bob disagrees with, never as an error here. */
             BitArray K2 = BA_INIT;
-            qcmdpc_decap_bgf(&K2, &syn, &priv_kem);
+            qcmdpc_decap_bgf(&K2, &syn, c1, &priv_kem);
             explicit_bzero(&priv_kem, sizeof(priv_kem));
 
             uint8_t hint_used[RNL_N / 2];
@@ -3364,7 +3372,7 @@ static void cmd_kex(int argc, char **argv)
 
             uint8_t K[KEYBYTES];
             hybrid_rnl_stern_combine(K, K1_kdf, K2.b, C_A, m_A, C_B, hint_used,
-                                      &pub_kem.h_pub, &syn, n);
+                                      &pub_kem.h_pub, &syn, c1, n);
             explicit_bzero(K1_kdf, KEYBYTES);
             explicit_bzero(&K2, sizeof(K2));
             pem_key_free(&their);
@@ -4467,26 +4475,30 @@ static void cmd_enc(int argc, char **argv)
         QcMdpcPrf prf;
         qcprf_init(&prf, seed_bytes);
         QcPoly syn;
+        uint8_t c1[QCMDPC_MBYTES];
         BitArray K_ba = BA_INIT;
-        qcmdpc_encap(&syn, &K_ba, &pub_kem, &prf);
+        qcmdpc_encap(&syn, c1, &K_ba, &pub_kem, &prf);
 
         /* E = fscx_revolve(P, K, R_VALUE) */
         BitArray E = BA_INIT;
         ba_fscx_revolve(&E, &P, &K_ba, I_VALUE);
 
-        /* CT: SEQUENCE(syn_bytes[66], E[32], r) with label PEM_HPKE_STERN_KEM_CT */
+        /* CT: SEQUENCE(syn[QCMDPC_RBYTES], E[32], c1[32], r) with label
+           PEM_HPKE_STERN_KEM_CT; c1 since TODO #447 */
         uint8_t syn_b[QCMDPC_RBYTES];
         memset(syn_b, 0, sizeof(syn_b));
         for (i = 0; i < QCMDPC_RWORDS; i++)
             for (k = 0; k < 8 && i*8+k < QCMDPC_RBYTES; k++)
                 syn_b[i*8+k] = (uint8_t)(syn.w[i] >> (k*8));
-        uint8_t isyn[DER_INT_LEN(QCMDPC_RBYTES)], iE[DER_INT_LEN(KEYBYTES)], ir[8];
-        size_t lsyn, lE, lr;
+        uint8_t isyn[DER_INT_LEN(QCMDPC_RBYTES)], iE[DER_INT_LEN(KEYBYTES)],
+                ic1[DER_INT_LEN(QCMDPC_MBYTES)], ir[8];
+        size_t lsyn, lE, lc1, lr;
         der_int_enc(syn_b, QCMDPC_RBYTES, isyn, &lsyn);
         der_i32(E.b, iE, &lE);
+        der_int_enc(c1, QCMDPC_MBYTES, ic1, &lc1);
         der_i_uint(QCMDPC_R, ir, &lr);
-        const uint8_t *it2[3] = {isyn, iE, ir}; size_t il2[3] = {lsyn, lE, lr};
-        seq_and_write(it2, il2, 3, PEM_CIPHERTEXT, out_path);
+        const uint8_t *it2[4] = {isyn, iE, ic1, ir}; size_t il2[4] = {lsyn, lE, lc1, lr};
+        seq_and_write(it2, il2, 4, PEM_CIPHERTEXT, out_path);
 
     } else {
         pem_key_free(&pub_k);
@@ -4728,9 +4740,9 @@ static void cmd_dec(int argc, char **argv)
         write_binary_file(out_path, D.b, (size_t)gn / 8);
 
     } else if (strcmp(algo, "hpke-stern-kem") == 0) {
-        /* CT: SEQUENCE(syn[66], E[32], r).  Priv: SEQUENCE(h0,h1,sup0,sup1,r,d). */
-        if (ct.n_items < 3) die("dec: malformed HPKE-Stern-KEM ciphertext");
-        check_item_width(&ct, 2, QCMDPC_R, "r");   /* TODO #371 */
+        /* CT: SEQUENCE(syn, E[32], c1[32], r).  Priv: SEQUENCE(h0,h1,sup0,sup1,r,d). */
+        if (ct.n_items != 4) die("dec: malformed HPKE-Stern-KEM ciphertext");
+        check_item_width(&ct, 3, QCMDPC_R, "r");   /* TODO #371 */
         if (priv_k.n_items < 6) die("dec: malformed HPKE-Stern-KEM private key");
         int i, k;
         QcMdpcPriv priv;
@@ -4761,12 +4773,14 @@ static void cmd_dec(int argc, char **argv)
                 for (k = 0; k < 8 && i*8+k < QCMDPC_RBYTES; k++)
                     syn.w[i] |= (uint64_t)synb[i*8+k] << (k*8);
         }
+        uint8_t c1[QCMDPC_MBYTES];
+        der_right_align(c1, QCMDPC_MBYTES, ct.vals[2], ct.vlens[2]);
         BitArray E_ba = BA_INIT, K_dec = BA_INIT, D = BA_INIT;
         ba_from_ra(&E_ba, ct.vals[1], ct.vlens[1]);
         pem_key_free(&ct); pem_key_free(&priv_k);
         /* Implicit rejection (TODO #235): no failure path — a DFR event or a
            corrupt ciphertext decrypts to garbage rather than reporting. */
-        qcmdpc_decap_bgf(&K_dec, &syn, &priv);
+        qcmdpc_decap_bgf(&K_dec, &syn, c1, &priv);
         ba_fscx_revolve(&D, &E_ba, &K_dec, R_VALUE);
         write_binary_file(out_path, D.b, KEYBYTES);
 

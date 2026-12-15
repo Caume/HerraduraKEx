@@ -312,7 +312,7 @@ public final class SelfTest {
             int trials = 20;
             for (int i = 0; i < trials; i++) {
                 Stern.QcMdpcEncapResult enc = Stern.qcmdpcEncap(kp.hPub, rng);
-                BigInteger recovered = Stern.qcmdpcDecapBgf(enc.syn, kp.sup0, kp.sup1);
+                BigInteger recovered = Stern.qcmdpcDecapBgf(enc.syn, enc.c1, kp.sup0, kp.sup1);
                 // Under implicit rejection (TODO #235) decapsulation always
                 // returns a key, so a DFR event is a mismatch rather than a
                 // null -- a legitimate outcome, so only flag it if every one

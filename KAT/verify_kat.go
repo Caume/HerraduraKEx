@@ -956,9 +956,10 @@ func verifyOperationReplay(v map[string]interface{}) int {
 		case "qcmdpc_encap":
 			r := num(params, "r")
 			hPub := hexToBig(str(stmt, "h_pub"))
-			syn, K := QcMdpcEncap(hPub, nil)
+			syn, c1, K := QcMdpcEncap(hPub, nil)
 			check("op "+name+" syndrome", fmt.Sprintf("%0*x", (r+3)/4, syn),
 				str(expect, "syndrome"))
+			check("op "+name+" c1", hex.EncodeToString(c1), str(expect, "c1"))
 			check("op "+name+" k", hex.EncodeToString(K), str(expect, "k"))
 
 		case "zkp_nl_pp_prove":

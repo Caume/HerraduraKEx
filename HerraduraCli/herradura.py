@@ -82,7 +82,7 @@ from primitives import (
     stern_f_keygen, hpks_stern_f_sign, hpks_stern_f_verify,
     hpks_stern_ring_sign, hpks_stern_ring_verify,
     qcmdpc_keygen, qcmdpc_encap, qcmdpc_decap_bgf, qcmdpc_bgf_decode,
-    _QCMDPC_R, _QCMDPC_D, _QCMDPC_T,
+    _QCMDPC_R, _QCMDPC_D, _QCMDPC_T, _QCMDPC_MBYTES,
     _qcp_inv, _qcp_mul,
     rnl_sigma_sign, rnl_sigma_verify,
     zkp_nl_keygen, zkp_nl_prove, zkp_nl_verify,
@@ -224,7 +224,7 @@ _DER_ITEMS = {
     'HERRADURA HPKST NONCE': (2, 2),
     'HERRADURA HPKST PARTIAL': (2, 2),
     'HERRADURA HPKST SIGNATURE': (4, 4),
-    'HERRADURA HYBRID-RNL-STERN RESPONSE': (8, 8),
+    'HERRADURA HYBRID-RNL-STERN RESPONSE': (9, 9),
     'HERRADURA OPRF CLIENT STATE': (3, 3),
     'HERRADURA OPRF EVALUATION': (2, 2),
     'HERRADURA OPRF PRIVATE KEY': (2, 2),
@@ -532,7 +532,7 @@ def _der_field_check(label, v, enc):
                 return e
             return None
     elif label == 'HERRADURA HYBRID-RNL-STERN RESPONSE':
-        if 8 <= n <= 8:
+        if 9 <= n <= 9:
             if n > 0 and L[0] > (32):
                 return '%s: field %d is %d bytes (expected at most %d)' % (label, 0, L[0], 32)
             if n > 3 and L[3] > (2):
@@ -541,14 +541,16 @@ def _der_field_check(label, v, enc):
                 return '%s: field %d is %d bytes (expected at most %d)' % (label, 4, L[4], 2)
             if n > 5 and L[5] > (32):
                 return '%s: field %d is %d bytes (expected at most %d)' % (label, 5, L[5], 32)
-            if n > 7 and L[7] > (2):
-                return '%s: field %d is %d bytes (expected at most %d)' % (label, 7, L[7], 2)
+            if n > 7 and L[7] > (32):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 7, L[7], 32)
+            if n > 8 and L[8] > (2):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 8, L[8], 2)
             if n > 1 and L[1] > (F[3] * 2):
                 return '%s: field %d is %d bytes (expected at most %d)' % (label, 1, L[1], F[3] * 2)
             if n > 2 and L[2] > (F[3]//8):
                 return '%s: field %d is %d bytes (expected at most %d)' % (label, 2, L[2], F[3]//8)
-            if n > 6 and L[6] > ((F[7] + 7)//8):
-                return '%s: field %d is %d bytes (expected at most %d)' % (label, 6, L[6], (F[7] + 7)//8)
+            if n > 6 and L[6] > ((F[8] + 7)//8):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 6, L[6], (F[8] + 7)//8)
             if n > 0 and enc[0][1] == 1:
                 return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 0)
             if n > 3 and enc[3][1] == 1:
@@ -557,21 +559,23 @@ def _der_field_check(label, v, enc):
                 return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 4)
             if n > 5 and enc[5][0] != (32) and not (enc[5][1] == 2 and enc[5][0] + 1 == (32)) and not ((32) == 0 and enc[5][0] == 1 and L[5] == 0):
                 return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 5, enc[5][0], 32)
-            if n > 7 and enc[7][1] == 1:
-                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 7)
+            if n > 7 and enc[7][0] != (32) and not (enc[7][1] == 2 and enc[7][0] + 1 == (32)) and not ((32) == 0 and enc[7][0] == 1 and L[7] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 7, enc[7][0], 32)
+            if n > 8 and enc[8][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 8)
             if n > 1 and enc[1][0] != (F[3] * 2) and not (enc[1][1] == 2 and enc[1][0] + 1 == (F[3] * 2)) and not ((F[3] * 2) == 0 and enc[1][0] == 1 and L[1] == 0):
                 return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 1, enc[1][0], F[3] * 2)
             if n > 2 and enc[2][0] != (F[3]//8) and not (enc[2][1] == 2 and enc[2][0] + 1 == (F[3]//8)) and not ((F[3]//8) == 0 and enc[2][0] == 1 and L[2] == 0):
                 return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 2, enc[2][0], F[3]//8)
-            if n > 6 and enc[6][0] != ((F[7] + 7)//8) and not (enc[6][1] == 2 and enc[6][0] + 1 == ((F[7] + 7)//8)) and not (((F[7] + 7)//8) == 0 and enc[6][0] == 1 and L[6] == 0):
-                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 6, enc[6][0], (F[7] + 7)//8)
+            if n > 6 and enc[6][0] != ((F[8] + 7)//8) and not (enc[6][1] == 2 and enc[6][0] + 1 == ((F[8] + 7)//8)) and not (((F[8] + 7)//8) == 0 and enc[6][0] == 1 and L[6] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 6, enc[6][0], (F[8] + 7)//8)
             e = _rule_coef(label, 1, v[1], 2, F[3], 4096, False)
             if e:
                 return e
             e = _rule_equals(label, 4, F[4], F[3]//2)
             if e:
                 return e
-            e = _rule_bits(label, 6, v[6], F[7], False)
+            e = _rule_bits(label, 6, v[6], F[8], False)
             if e:
                 return e
             return None
@@ -1004,23 +1008,6 @@ def _der_field_check(label, v, enc):
                 return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 3, enc[3][0], F[5])
             return None
     elif label == 'HERRADURA CIPHERTEXT':
-        if 3 <= n <= 3 and (F[2] == 12323):
-            if n > 1 and L[1] > (32):
-                return '%s: field %d is %d bytes (expected at most %d)' % (label, 1, L[1], 32)
-            if n > 2 and L[2] > (2):
-                return '%s: field %d is %d bytes (expected at most %d)' % (label, 2, L[2], 2)
-            if n > 0 and L[0] > ((F[2] + 7)//8):
-                return '%s: field %d is %d bytes (expected at most %d)' % (label, 0, L[0], (F[2] + 7)//8)
-            if n > 1 and enc[1][0] != (32) and not (enc[1][1] == 2 and enc[1][0] + 1 == (32)) and not ((32) == 0 and enc[1][0] == 1 and L[1] == 0):
-                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 1, enc[1][0], 32)
-            if n > 2 and enc[2][1] == 1:
-                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 2)
-            if n > 0 and enc[0][0] != ((F[2] + 7)//8) and not (enc[0][1] == 2 and enc[0][0] + 1 == ((F[2] + 7)//8)) and not (((F[2] + 7)//8) == 0 and enc[0][0] == 1 and L[0] == 0):
-                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 0, enc[0][0], (F[2] + 7)//8)
-            e = _rule_bits(label, 0, v[0], F[2], True)
-            if e:
-                return e
-            return None
         if 3 <= n <= 3 and (F[0] == 0):
             if n > 0 and L[0] > (1):
                 return '%s: field %d is %d bytes (expected at most %d)' % (label, 0, L[0], 1)
@@ -1048,6 +1035,27 @@ def _der_field_check(label, v, enc):
                 return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 0, enc[0][0], (F[2] + 7)//8)
             if n > 1 and enc[1][0] != ((F[2] + 7)//8) and not (enc[1][1] == 2 and enc[1][0] + 1 == ((F[2] + 7)//8)) and not (((F[2] + 7)//8) == 0 and enc[1][0] == 1 and L[1] == 0):
                 return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 1, enc[1][0], (F[2] + 7)//8)
+            return None
+        if 4 <= n <= 4 and (F[3] == 12323):
+            if n > 1 and L[1] > (32):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 1, L[1], 32)
+            if n > 2 and L[2] > (32):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 2, L[2], 32)
+            if n > 3 and L[3] > (2):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 3, L[3], 2)
+            if n > 0 and L[0] > ((F[3] + 7)//8):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 0, L[0], (F[3] + 7)//8)
+            if n > 1 and enc[1][0] != (32) and not (enc[1][1] == 2 and enc[1][0] + 1 == (32)) and not ((32) == 0 and enc[1][0] == 1 and L[1] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 1, enc[1][0], 32)
+            if n > 2 and enc[2][0] != (32) and not (enc[2][1] == 2 and enc[2][0] + 1 == (32)) and not ((32) == 0 and enc[2][0] == 1 and L[2] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 2, enc[2][0], 32)
+            if n > 3 and enc[3][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 3)
+            if n > 0 and enc[0][0] != ((F[3] + 7)//8) and not (enc[0][1] == 2 and enc[0][0] + 1 == ((F[3] + 7)//8)) and not (((F[3] + 7)//8) == 0 and enc[0][0] == 1 and L[0] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 0, enc[0][0], (F[3] + 7)//8)
+            e = _rule_bits(label, 0, v[0], F[3], True)
+            if e:
+                return e
             return None
         if 4 <= n <= 4:
             if n > 0 and L[0] > (1):
@@ -1557,7 +1565,8 @@ _WIRE_FIELDS[_PUB_ALGOS['hpke-stern-kem']] = [(1, 'kem_r'), (0, (_QCMDPC_R + 7) 
 _WIRE_FIELDS[_PRIV_ALGOS['hpks-wots']] = [(0, 32)]
 _WIRE_FIELDS[_PRIV_ALGOS['hpks-xmss']] = [(0, 32)]
 _WIRE_FIELDS[_LABEL_RNL_RESP] = [(3, 'rnl'), (5, 32)]
-_WIRE_FIELDS[_LABEL_HYBRID_RESP] = [(3, 'rnl'), (5, 32), (6, (_QCMDPC_R + 7) // 8), (7, 'kem_r')]
+_WIRE_FIELDS[_LABEL_HYBRID_RESP] = [(3, 'rnl'), (5, 32), (6, (_QCMDPC_R + 7) // 8), (7, 32),
+                                    (8, 'kem_r')]
 _WIRE_FIELDS[_LABEL_SESSION] = [(1, 'sym')]
 del _pr, _pu, _a
 
@@ -2441,10 +2450,12 @@ def _decode_rnl_response(path):
 # ---------------------------------------------------------------------------
 
 def _hybrid_rnl_stern_combine(K1_int, K2_int, C_A, m_A, C_B, hint_used, h_pub, syn,
-                              n, r_qc):
+                              c1, n, r_qc):
     """SP 800-227 §4.6-style IND-CCA-preserving key combiner (TODO #162, #165).
 
-    K = HFSCX-256-DS(0x05, K1 || K2 || C_A || m_A || C_B || hint || h_pub || syn || v1)
+    K = HFSCX-256-DS(0x05, K1 || K2 || C_A || m_A || C_B || hint || h_pub || syn || c1 || v2)
+
+    c1 and the v2 tag since TODO #447: the KEM ciphertext is (syn, c1) now.
 
     Binds both component shared secrets (K1 from HKEX-RNL, K2 from HPKE-Stern-KEM) to
     the full public transcript — both parties' public polynomials, the reconciliation
@@ -2469,7 +2480,8 @@ def _hybrid_rnl_stern_combine(K1_int, K2_int, C_A, m_A, C_B, hint_used, h_pub, s
             + bytes(hint_used)
             + h_pub.to_bytes(rb, 'big')
             + syn.to_bytes(rb, 'big')
-            + b'HERRADURA-HYBRID-RNL-STERN-v1')
+            + bytes(c1)
+            + b'HERRADURA-HYBRID-RNL-STERN-v2')
     return int.from_bytes(hfscx_256_ds(_HYBRID_COMBINE_DS, data), 'big')
 
 
@@ -2499,8 +2511,9 @@ def _hkex_rnl_sp800227_kdf(K_int, n, C_A, m_A, C_B, hint_used):
     return int.from_bytes(hfscx_256_ds(_RNL_SP800227_DS, data), 'big')
 
 
-def _encode_hybrid_response(K_int, C_B_poly, hint_used, n, n_b, syn, r_qc):
-    """Encode Bob's hybrid-rnl-stern response: (K, C_B, hint, n, hint_len, n_B, syn, r)."""
+def _encode_hybrid_response(K_int, C_B_poly, hint_used, n, n_b, syn, c1, r_qc):
+    """Encode Bob's hybrid-rnl-stern response:
+    (K, C_B, hint, n, hint_len, n_B, syn, c1, r) -- c1 since TODO #447."""
     C_packed, C_nb = pack_poly(C_B_poly, 2)
     hint_int = 0
     for i, b in enumerate(hint_used):
@@ -2516,22 +2529,24 @@ def _encode_hybrid_response(K_int, C_B_poly, hint_used, n, n_b, syn, r_qc):
                   der_int(len(hint_used)),
                   der_int(nb_int, len(n_b)),
                   der_int(syn, rb),
+                  der_int(int.from_bytes(c1, 'big'), _QCMDPC_MBYTES),
                   der_int(r_qc))
     return pem_wrap(_LABEL_HYBRID_RESP, der)
 
 
 def _decode_hybrid_response(path):
-    """Return (K_int, C_B_poly, hint, n, n_b_bytes, syn, r_qc) from a HYBRID RESPONSE PEM."""
+    """Return (K_int, C_B_poly, hint, n, n_b_bytes, syn, c1, r_qc) from a HYBRID RESPONSE PEM."""
     label, ints = _read_pem_ints(path)
     if label != _LABEL_HYBRID_RESP:
         raise ValueError(f"Expected HYBRID-RNL-STERN RESPONSE PEM, got {label!r}")
     (K_int, C_packed, hint_int, n, hint_len,
-     nb_int, syn, r_qc) = ints
+     nb_int, syn, c1_int, r_qc) = ints
     hint_len = _bounded(hint_len, 0, n, 'hint length', 'kex')   # TODO #367; n//2 since #373
     C_B_poly = unpack_poly(C_packed, n, 2)
     hint = [(hint_int >> (2 * i)) & 3 for i in range(hint_len)]
     n_b = _fit(nb_int, 32, 'nb', 'pem')
-    return K_int, C_B_poly, hint, n, n_b, syn, r_qc
+    c1 = _fit(c1_int, _QCMDPC_MBYTES, 'QC-MDPC c1', 'pem')
+    return K_int, C_B_poly, hint, n, n_b, syn, c1, r_qc
 
 
 # ---------------------------------------------------------------------------
@@ -2702,28 +2717,31 @@ def _decode_kem_pubkey(path):
     return h_pub, r
 
 
-def _encode_kem_ct(syn, E_int):
-    """HPKE-Stern-KEM ciphertext: SEQUENCE(syn, E, r).  No e' — BGF decodes."""
+def _encode_kem_ct(syn, c1, E_int):
+    """HPKE-Stern-KEM ciphertext: SEQUENCE(syn, E, c1, r).  No e' — BGF decodes.
+    c1, BIKE's 32-byte mask on m, since TODO #447."""
     rb = _QCMDPC_RBYTES
     syn_int = int.from_bytes(syn.to_bytes(rb, 'little'), 'big')
     der = der_seq(der_int(syn_int, rb),
                   der_int(E_int, KEYBITS // 8),
+                  der_int(int.from_bytes(c1, 'big'), _QCMDPC_MBYTES),
                   der_int(_QCMDPC_R))
     return pem_wrap(_LABEL_CT, der)
 
 
 def _decode_kem_ct(path):
-    """Returns (syn int, E_int int, r int)."""
+    """Returns (syn int, E_int int, c1 bytes, r int)."""
     label, ints = _read_pem_ints(path)
     if label != _LABEL_CT:
         raise ValueError(f"Expected CIPHERTEXT PEM, got {label!r}")
-    if len(ints) != 3:
-        raise ValueError(f"malformed PEM '{label}': {len(ints)} DER items, expected 3")
-    syn_int, E_int, r = ints
+    if len(ints) != 4:
+        raise ValueError(f"malformed PEM '{label}': {len(ints)} DER items, expected 4")
+    syn_int, E_int, c1_int, r = ints
     r  = _bounded(r, _QCMDPC_R, _QCMDPC_R, 'QC-MDPC r', 'dec')
     rb = (r + 7) // 8
     syn = int.from_bytes(_fit(syn_int, rb, 'QC-MDPC syndrome', 'dec'), 'little')
-    return syn, E_int, r
+    c1 = _fit(c1_int, _QCMDPC_MBYTES, 'QC-MDPC c1', 'dec')
+    return syn, E_int, c1, r
 
 
 # ---------------------------------------------------------------------------
@@ -3458,13 +3476,13 @@ def cmd_kex(args):
             K1_int      = _rnl_contributory_kdf(K1.uint, _rnl_key_bits(n), n_a, n_b)
             K1_int      = _apply_kdf(K1_int, _rnl_session_bits(n))
 
-            syn, K2_int = qcmdpc_encap(h_pub)
+            syn, c1, K2_int = qcmdpc_encap(h_pub)
 
             hint_used = hint[:n // 2]
             K_int = _hybrid_rnl_stern_combine(K1_int, K2_int, C_A, m_A, C_B,
-                                              hint_used, h_pub, syn, n, r_qc)
+                                              hint_used, h_pub, syn, c1, n, r_qc)
             _write_file(args.out, _encode_hybrid_response(
-                K_int, C_B, hint_used, n, n_b, syn, r_qc))
+                K_int, C_B, hint_used, n, n_b, syn, c1, r_qc))
 
         elif their_label == _LABEL_HYBRID_RESP:
             # ── STEP 2: Alice completes — decapsulator for the KEM component ─
@@ -3474,7 +3492,7 @@ def cmd_kex(args):
             our_algo, our_ints = _decode_privkey(our_path)
             s_A, m_A, n, n_a = _decode_rnl_privkey(our_ints)
             (_, C_B, hint_used, n_resp, n_b,
-             syn, r_qc) = _decode_hybrid_response(their_path)
+             syn, c1, r_qc) = _decode_hybrid_response(their_path)
             if n != n_resp:
                 sys.exit(f"Ring size mismatch: ours n={n}, response n={n_resp}")
             sup0, sup1, h0, h1 = _decode_kem_privkey(args.our_kem)
@@ -3491,10 +3509,10 @@ def cmd_kex(args):
             # Implicit rejection (TODO #235): decapsulation always yields a
             # key.  A DFR event or a corrupt ciphertext now shows up as a
             # session key Bob disagrees with, never as an error here.
-            K2_int = qcmdpc_decap_bgf(syn, sup0, sup1, h0)
+            K2_int = qcmdpc_decap_bgf(syn, c1, sup0, sup1, h0)
 
             K_int = _hybrid_rnl_stern_combine(K1_int, K2_int, C_A, m_A, C_B,
-                                              hint_used, h_pub, syn, n, r_qc)
+                                              hint_used, h_pub, syn, c1, n, r_qc)
             _write_file(args.out, _encode_session_key(K_int, _rnl_session_bits(n)))
 
         else:
@@ -3655,10 +3673,10 @@ def cmd_enc(args):
         nbytes = KEYBITS // 8
         _one_block_ok(algo, len(in_bytes), nbytes)
         P = BitArray(KEYBITS, int.from_bytes(in_bytes[:nbytes].ljust(nbytes, b'\x00'), 'big'))
-        syn, K_int = qcmdpc_encap(h_pub)
+        syn, c1, K_int = qcmdpc_encap(h_pub)
         K = BitArray(KEYBITS, K_int)
         E = fscx_revolve(P, K, I_VALUE)
-        _write_file(out_path, _encode_kem_ct(syn, E.uint))
+        _write_file(out_path, _encode_kem_ct(syn, c1, E.uint))
 
     else:
         sys.exit(f"enc: unsupported algorithm {algo!r}")
@@ -3814,10 +3832,10 @@ def cmd_dec(args):
     elif algo == 'hpke-stern-kem':
         key_path = args.key
         sup0, sup1, h0, h1 = _decode_kem_privkey(key_path)
-        syn, E_int, r = _decode_kem_ct(getattr(args, 'in'))
+        syn, E_int, c1, r = _decode_kem_ct(getattr(args, 'in'))
         # Implicit rejection (TODO #235): no failure path — a DFR event or a
         # corrupt ciphertext decrypts to garbage rather than reporting.
-        K_int = qcmdpc_decap_bgf(syn, sup0, sup1, h0)
+        K_int = qcmdpc_decap_bgf(syn, c1, sup0, sup1, h0)
         K = BitArray(KEYBITS, K_int)
         E = BitArray(KEYBITS, E_int)
         D = fscx_revolve(E, K, R_VALUE)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """qcmdpc_fo_hash.py — TODO #450: the hashes under HPKE-Stern-KEM's FO transform.
 
-WHAT THIS SCRIPT ESTABLISHES.  TODO #447 will move HPKE-Stern-KEM onto BIKE's
+WHAT THIS SCRIPT ESTABLISHES.  TODO #447 (v21.0.0) moved HPKE-Stern-KEM onto BIKE's
 transform: the sender draws m, derives its error e = H(m), and sends
 c = (c0, c1) = (e0 + e1·h_pub, m XOR L(e0, e1)) with K = K(m, c).  H, L and K are
 then queried unkeyed on inputs the adversary chooses, and the FO proof models them
@@ -28,8 +28,9 @@ Sections, each gating (exit status 1 if its finding stops reproducing):
       puts m in HFSCX-256's message input, whose v1 B is the MMO chaining value;
       the bare IV is outside the four affine values, checked exactly.
   §2  THE TAGS.  Every HFSCX-256-DS call in all four ports, found by parsing, its
-      tag resolved to a value.  0x13-0x15 are reserved for these three hashes: no
-      site outside the QC-MDPC KEM may use them.  The set of tags in use is held
+      tag resolved to a value.  0x13-0x15 belong to these three hashes: no site
+      outside the QC-MDPC KEM may use them.  0x10 and 0x11, the pre-#447
+      session-key tags, are retired and must not reappear.  The set of tags in use is held
       to a table in BOTH directions.  CONTROLS: a stray 0x14 call and a stray
       0x13 constant injected into a copy of herradura.h are both caught.
   §3  H IS A WEIGHT-t SAMPLER WHOSE SUPPORTS LOOK IDEAL.  Every H(m) has weight
@@ -39,11 +40,13 @@ Sections, each gating (exit status 1 if its finding stops reproducing):
       criterion).  Run at the deployed 2r and at two other moduli (the retired
       r = 523 and BIKE-192's r = 24659).  CONTROL: a sampler confined to the low
       half of the range fails the same criterion.
-  §4  THE TRANSFORM, ON THE SHIPPED KEYGEN AND DECODER.  Accept-control: honest
-      encapsulations decapsulate to the sender's key.  A sender who picks e
-      itself (decodable, weight t) instead of deriving it from m is REJECTED, and
-      so is #445's chosen error inside a shifted private codeword: both land on
-      K(z, c).  CONTROL: the same reference with the H(m') = e' check removed
+  §4  THE TRANSFORM, AS SHIPPED (re-pointed by TODO #447).  The suite's
+      qcmdpc_encap equals this file's reference construction on the same m, byte
+      for byte (c0, c1, K).  Accept-control: honest encapsulations decapsulate to
+      the sender's key under the SHIPPED qcmdpc_decap_bgf.  A sender who picks e
+      itself (decodable, weight t) instead of deriving it from m is REJECTED by
+      it, and so is #445's chosen error inside a shifted private codeword: both
+      land on K(z, c).  CONTROL: the reference with the H(m') = e' check removed
       accepts the self-chosen error, so the check is what rejects it.
 
 What it does NOT establish: that HFSCX-256-DS is a random oracle.  That is the
@@ -52,9 +55,8 @@ named conjecture in SecurityProofs-5.md §11.8.12, resting on §11.75's trail fl
 compression counts this prints are exact; nothing here is a timing.
 
 Deterministic: every key, m and error comes from random.Random(--seed), so the
-verdict is a fixed computation.  When TODO #447 ships these hashes, §2's table
-gains the QC-MDPC sites (allowed by name) and §4 should be re-pointed at the
-shipped functions.
+verdict is a fixed computation.  qcmdpc_chosen_error.py holds the same rejection
+to the shipped code from #445's side.
 
 Usage:
     python3 SecurityProofsCode/qcmdpc_fo_hash.py [--quick] [--seed N]
@@ -249,7 +251,7 @@ QC_NAME = re.compile(r"qc_?mdpc", re.I)
 
 # Every HFSCX-256-DS tag in use, by value (TODO #450).  0x02 and 0x03 are
 # reserved by hfscx_256_ds's own docstring but have no call site.
-EXPECTED_TAGS = {0x01, 0x05, 0x06, 0x10, 0x11, 0x12, 0x20, 0x21, 0x22, 0x23,
+EXPECTED_TAGS = {0x01, 0x05, 0x06, 0x12, 0x13, 0x14, 0x15, 0x20, 0x21, 0x22, 0x23,
                  0x30, 0x31, 0x32, 0x33}
 
 
@@ -297,7 +299,7 @@ def fo_violations(uses):
 
 
 def section_2():
-    rule("§2  The tags: 0x13-0x15 are free for H, L, K, across all four ports")
+    rule("§2  The tags: 0x13-0x15 are H, L, K and nothing else, across all four ports")
     texts = {}
     for rel in CENSUS_FILES:
         with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
@@ -379,16 +381,28 @@ def section_3(S, rng, n_draws):
 # ═══════════════════════════════════════════════════════════════════════════
 # §4 — the transform on the shipped keygen and decoder
 # ═══════════════════════════════════════════════════════════════════════════
+def _shipped(S, c, sup0, sup1, h0):
+    """The SHIPPED decapsulation, as bytes, plus whether it took the accept path
+    (it never says; this re-derives the rejection key and compares)."""
+    c0, c1 = c
+    k = S.qcmdpc_decap_bgf(c0, c1, sup0, sup1, h0).to_bytes(32, 'big')
+    return k, k != K(S, S._qcmdpc_z_seed(sup0, sup1), c0, c1, S._QCMDPC_R)
+
+
 def section_4(S, rng, keys):
-    rule("§4  The transform, on the shipped keygen and BGF decoder")
+    rule("§4  The transform, as shipped (qcmdpc_encap / qcmdpc_decap_bgf)")
     r, d, t = S._QCMDPC_R, S._QCMDPC_D, S._QCMDPC_T
     mask = S._QCMDPC_MASK
-    honest = picked_rej = cw_rej = picked_ctrl_acc = 0
+    honest = picked_rej = cw_rej = picked_ctrl_acc = ref_eq = 0
     for _ in range(keys):
         sup0, sup1, h0, h1, h_pub = S.qcmdpc_keygen(rng.getrandbits(256) & mask)
-        m = rng.getrandbits(256).to_bytes(32, 'big')
+        seed = rng.getrandbits(256) & mask
+        prf = S._QcMdpcPrf(seed)
+        m = b''.join(prf.word(4).to_bytes(4, 'big') for _ in range(8))
         c, k_send = encap_with_m(S, h_pub, m)
-        k_recv, ok = decap(S, c, sup0, sup1, h0)
+        s0, s1, sk = S.qcmdpc_encap(h_pub, seed)
+        ref_eq += (s0, s1, sk.to_bytes(32, 'big')) == (c[0], c[1], k_send)
+        k_recv, ok = _shipped(S, c, sup0, sup1, h0)
         honest += ok and k_recv == k_send
 
         # A sender who picks e itself: random weight t, so it decodes.
@@ -399,7 +413,7 @@ def section_4(S, rng, keys):
         c0 = e0 ^ S._qcp_mul_sparse(h_pub, sup_e1, r)
         c = (c0, _xor(m, L(S, e0, e1, r)))
         z = S._qcmdpc_z_seed(sup0, sup1)
-        k_recv, ok = decap(S, c, sup0, sup1, h0)
+        k_recv, ok = _shipped(S, c, sup0, sup1, h0)
         picked_rej += (not ok) and k_recv == K(S, z, c0, c[1], r) and k_recv != K(S, m, c0, c[1], r)
         k_ctrl, ok_ctrl = decap(S, c, sup0, sup1, h0, check_h=False)
         picked_ctrl_acc += ok_ctrl and k_ctrl == K(S, m, c0, c[1], r)
@@ -413,9 +427,11 @@ def section_4(S, rng, keys):
         f1 = sum(1 << p for p in sf1)
         g0 = f0 ^ S._qcp_mul_sparse(h_pub, sf1, r)
         c = (g0, _xor(m, L(S, f0, f1, r)))
-        k_recv, ok = decap(S, c, sup0, sup1, h0)
+        k_recv, ok = _shipped(S, c, sup0, sup1, h0)
         cw_rej += (not ok) and k_recv == K(S, z, g0, c[1], r)
     print("  r=%d d=%d t=%d, %d keys" % (r, d, t, keys))
+    check(ref_eq == keys, "the shipped qcmdpc_encap equals the reference on the same m "
+          "(c0, c1, K) %d/%d" % (ref_eq, keys))
     check(honest == keys, "accept-control: honest encapsulations decapsulate to the "
           "sender's key %d/%d" % (honest, keys))
     check(picked_rej == keys, "a sender-picked decodable e (not H(m)) is rejected onto "
@@ -430,8 +446,8 @@ def section_4(S, rng, keys):
     rows = [("H, per 32-byte block (m || ctr)", 36),
             ("L (e0 || e1)", 2 * rb),
             ("K (x || c0 || c1)", 32 + rb + 32),
-            ("today's K (e0 || e1 || syn)", 3 * rb),
-            ("today's rejection key (z || syn)", 32 + rb)]
+            ("pre-#447 K (e0 || e1 || syn)", 3 * rb),
+            ("pre-#447 rejection key (z || syn)", 32 + rb)]
     print("  HFSCX-256 compressions per call (exact, from the padding rule):")
     for name, n in rows:
         print("    %-36s %5d bytes in  %4d compressions" % (name, n + 1, compressions(n)))

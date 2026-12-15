@@ -1304,9 +1304,11 @@ func rnlHintToBytes(hint []byte, n int) []byte {
 // _hybrid_rnl_stern_combine:
 //
 //	K = HFSCX-256-DS(0x05, K1 || K2 || C_A || m_A || C_B || hint || h_pub || syn ||
-//	                  "HERRADURA-HYBRID-RNL-STERN-v1")
+//	                  c1 || "HERRADURA-HYBRID-RNL-STERN-v2")
+//
+// c1 and v2 since TODO #447: the KEM ciphertext is (syn, c1) now.
 func hybridRnlSternCombine(K1 *big.Int, K2 []byte, C_A, m_A, C_B []int, hintUsed []byte,
-	hPub, syn *big.Int, n, rQC int) *big.Int {
+	hPub, syn *big.Int, c1 []byte, n, rQC int) *big.Int {
 	// K1 is serialised at the KEY width, not the ring dimension. Those were the
 	// same number until TODO #223 moved the ring to 1024 while the derived key
 	// stayed 256 bits; using n here writes 128 zero-padded bytes where C's
@@ -1320,7 +1322,7 @@ func hybridRnlSternCombine(K1 *big.Int, K2 []byte, C_A, m_A, C_B []int, hintUsed
 	synBytes := padLeftN(syn.Bytes(), rb)
 
 	data := make([]byte, 0, len(K1Bytes)+len(K2)+len(C_A_packed)+len(m_A_packed)+
-		len(C_B_packed)+len(hintUsed)+len(hPubBytes)+len(synBytes)+32)
+		len(C_B_packed)+len(hintUsed)+len(hPubBytes)+len(synBytes)+len(c1)+32)
 	data = append(data, K1Bytes...)
 	data = append(data, K2...)
 	data = append(data, C_A_packed...)
@@ -1329,7 +1331,8 @@ func hybridRnlSternCombine(K1 *big.Int, K2 []byte, C_A, m_A, C_B []int, hintUsed
 	data = append(data, hintUsed...)
 	data = append(data, hPubBytes...)
 	data = append(data, synBytes...)
-	data = append(data, []byte("HERRADURA-HYBRID-RNL-STERN-v1")...)
+	data = append(data, c1...)
+	data = append(data, []byte("HERRADURA-HYBRID-RNL-STERN-v2")...)
 
 	digest := Hfscx256DS(0x05, data, nil)
 	return new(big.Int).SetBytes(digest)
@@ -1354,10 +1357,10 @@ func rnlSp800227KDF(K *BitArray, C_A, m_A, C_B []int, hintUsed []byte, n int) *B
 }
 
 // encodeHybridResponse encodes Bob's hybrid-rnl-stern response:
-// (K, C_B, hint, n, hint_len, n_B, syn, r) — matching Python's
-// _encode_hybrid_response field order exactly.
+// (K, C_B, hint, n, hint_len, n_B, syn, c1, r) — matching Python's
+// _encode_hybrid_response field order exactly (c1 since TODO #447).
 func encodeHybridResponse(K *big.Int, C_B []int, hintUsedLen int, hint []byte, n int,
-	nB []byte, syn *big.Int, rQC int) (string, error) {
+	nB []byte, syn *big.Int, c1 []byte, rQC int) (string, error) {
 	Knb := (K.BitLen() + 7) / 8
 	if Knb < 1 {
 		Knb = 1
@@ -1398,11 +1401,15 @@ func encodeHybridResponse(K *big.Int, C_B []int, hintUsedLen int, hint []byte, n
 	if err != nil {
 		return "", err
 	}
+	c1Der, err := DerIntEnc(c1)
+	if err != nil {
+		return "", err
+	}
 	rDer, err := derIntSmall(rQC)
 	if err != nil {
 		return "", err
 	}
-	seq, err := DerSeqEnc(kDer, cDer, hDer, nDer, hlDer, nbDer, synDer, rDer)
+	seq, err := DerSeqEnc(kDer, cDer, hDer, nDer, hlDer, nbDer, synDer, c1Der, rDer)
 	if err != nil {
 		return "", err
 	}
@@ -1410,11 +1417,11 @@ func encodeHybridResponse(K *big.Int, C_B []int, hintUsedLen int, hint []byte, n
 }
 
 // decodeHybridResponse returns (K, C_B, hintPacked (Go's native 2-bit-per-
-// coefficient packing, suitable as RnlAgree's hintIn), n, nB, syn, rQC) from
+// coefficient packing, suitable as RnlAgree's hintIn), n, nB, syn, c1, rQC) from
 // a HYBRID-RNL-STERN RESPONSE PEM's parsed DER ints. Use rnlHintToBytes on
 // the returned hintPacked to get the combiner's raw per-coefficient bytes.
 func decodeHybridResponse(ints [][]byte) (K *big.Int, C_B []int, hintPacked []byte,
-	n int, nB []byte, syn *big.Int, rQC int) {
+	n int, nB []byte, syn *big.Int, c1 []byte, rQC int) {
 	K = new(big.Int).SetBytes(ints[0])
 	n = rnlWireN(ints[3], "kex hybrid-rnl-stern")
 
@@ -1433,11 +1440,12 @@ func decodeHybridResponse(ints [][]byte) (K *big.Int, C_B []int, hintPacked []by
 	}
 
 	nB = padLeftN(ints[5], 32)
-	rQC = bounded(wireInt(ints[7], "QC-MDPC r", "kex hybrid-rnl-stern"), QcMdpcR, QcMdpcR,
+	rQC = bounded(wireInt(ints[8], "QC-MDPC r", "kex hybrid-rnl-stern"), QcMdpcR, QcMdpcR,
 		"QC-MDPC r", "kex hybrid-rnl-stern")
 	rb := (rQC + 7) / 8
 	syn = new(big.Int).SetBytes(padLeftN(ints[6], rb))
-	return K, C_B, hintBuf, n, nB, syn, rQC
+	c1 = padLeftN(ints[7], QcMdpcMBytes)
+	return K, C_B, hintBuf, n, nB, syn, c1, rQC
 }
 
 // ── HPKS-WOTS-F one-time signature helpers (TODO #120) ───────────────────────
@@ -2651,12 +2659,12 @@ func cmdKex(args []string) {
 			K1_ba := rnlContributoryKDF(K1_raw, rnlKeyBits(n), n_A, n_B)
 			K1_ba = applyKDF(K1_ba, rnlSessionBits(n))
 
-			syn, K2 := QcMdpcEncap(hPub, nil)
+			syn, c1, K2 := QcMdpcEncap(hPub, nil)
 
 			hintUsed := rnlHintToBytes(hint, n)
-			K := hybridRnlSternCombine(K1_ba.BigInt(), K2, C_A, m_A, C_B, hintUsed, hPub, syn, n, rQC)
+			K := hybridRnlSternCombine(K1_ba.BigInt(), K2, C_A, m_A, C_B, hintUsed, hPub, syn, c1, n, rQC)
 
-			pem, err := encodeHybridResponse(K, C_B, n/2, hint, n, n_B, syn, rQC)
+			pem, err := encodeHybridResponse(K, C_B, n/2, hint, n, n_B, syn, c1, rQC)
 			if err != nil {
 				die("kex", err)
 			}
@@ -2685,7 +2693,7 @@ func cmdKex(args []string) {
 				n_A = make([]byte, 32)
 			}
 
-			_, C_B, hintPacked, nResp, n_B, syn, rQC := decodeHybridResponse(theirInts)
+			_, C_B, hintPacked, nResp, n_B, syn, c1, rQC := decodeHybridResponse(theirInts)
 			if n != nResp {
 				fmt.Fprintf(os.Stderr, "Ring size mismatch: ours n=%d, response n=%d\n", n, nResp)
 				os.Exit(1)
@@ -2716,10 +2724,10 @@ func cmdKex(args []string) {
 			// Implicit rejection (TODO #235): decapsulation always yields a
 			// key.  A DFR event or a corrupt ciphertext now shows up as a
 			// session key Bob disagrees with, never as an error here.
-			K2 := QcMdpcDecapBgf(syn, sup0, sup1)
+			K2 := QcMdpcDecapBgf(syn, c1, sup0, sup1)
 
 			hintUsed := rnlHintToBytes(hintPacked, n)
-			K := hybridRnlSternCombine(K1_ba.BigInt(), K2, C_A, m_A, C_B, hintUsed, hPub, syn, n, rQC)
+			K := hybridRnlSternCombine(K1_ba.BigInt(), K2, C_A, m_A, C_B, hintUsed, hPub, syn, c1, n, rQC)
 
 			pem, err := encodeSessionKey(NewBitArray(256, K), rnlSessionBits(n))
 			if err != nil {
@@ -3181,31 +3189,36 @@ func decodeKemPub(ints [][]byte) *big.Int {
 	return polyFromDerInt(new(big.Int).SetBytes(ints[0]), QcMdpcRBytes)
 }
 
-func encodeKemCT(syn *big.Int, E *big.Int) (string, error) {
+// encodeKemCT writes SEQUENCE(syn, E, c1, r); c1 since TODO #447.
+func encodeKemCT(syn *big.Int, c1 []byte, E *big.Int) (string, error) {
 	rb := QcMdpcRBytes
 	sd, e1 := derIntBig(polyToDerInt(syn, rb), rb)
 	ed, e2 := derIntBig(E, 32)
+	cd, e4 := DerIntEnc(c1)
 	rd, e3 := derIntSmall(QcMdpcR)
-	for _, e := range []error{e1, e2, e3} {
+	for _, e := range []error{e1, e2, e3, e4} {
 		if e != nil {
 			return "", e
 		}
 	}
-	seq, err := DerSeqEnc(sd, ed, rd)
+	seq, err := DerSeqEnc(sd, ed, cd, rd)
 	if err != nil {
 		return "", err
 	}
 	return PemWrap(lblCT, seq), nil
 }
 
-func decodeKemCT(ints [][]byte) (syn, E *big.Int) {
-	if len(ints) > 2 {   // TODO #371, as decodeKemPub
-		bounded(wireInt(ints[2], "QC-MDPC r", "QC-MDPC ciphertext"), QcMdpcR, QcMdpcR,
-			"QC-MDPC r", "QC-MDPC ciphertext")
+func decodeKemCT(ints [][]byte) (syn, E *big.Int, c1 []byte) {
+	if len(ints) != 4 {
+		fmt.Fprintf(os.Stderr, "malformed PEM '%s': %d DER items, expected 4\n", lblCT, len(ints))
+		os.Exit(1)
 	}
+	bounded(wireInt(ints[3], "QC-MDPC r", "QC-MDPC ciphertext"), QcMdpcR, QcMdpcR,   // TODO #371
+		"QC-MDPC r", "QC-MDPC ciphertext")
 	syn = polyFromDerInt(new(big.Int).SetBytes(ints[0]), QcMdpcRBytes)
 	E = new(big.Int).SetBytes(ints[1])
-	return syn, E
+	c1 = padLeftN(ints[2], QcMdpcMBytes)
+	return syn, E, c1
 }
 
 // packSternSig serialises a *SternSig to the HERRADURA SIGNATURE PEM format,
@@ -4623,10 +4636,10 @@ func cmdEnc(args []string) {
 		hPub := decodeKemPub(theirInts)
 		oneBlockOK(*algo, len(inBytes), 32)
 		P := NewBitArray(256, new(big.Int).SetBytes(msgPad(inBytes, 32)))
-		syn, K := QcMdpcEncap(hPub, nil)
+		syn, c1, K := QcMdpcEncap(hPub, nil)
 		Kba := NewBitArray(256, new(big.Int).SetBytes(K))
 		E := FscxRevolve(P, Kba, 64)
-		pem, err := encodeKemCT(syn, E.BigInt())
+		pem, err := encodeKemCT(syn, c1, E.BigInt())
 		if err != nil {
 			die("enc", err)
 		}
@@ -4922,10 +4935,10 @@ func cmdDec(args []string) {
 			die("dec", err)
 		}
 		sup0, sup1, _, _ := decodeKemPriv(ourInts)
-		syn, EInt := decodeKemCT(ctInts)
+		syn, EInt, c1 := decodeKemCT(ctInts)
 		// Implicit rejection (TODO #235): no failure path — a DFR event or a
 		// corrupt ciphertext decrypts to garbage rather than reporting.
-		K := QcMdpcDecapBgf(syn, sup0, sup1)
+		K := QcMdpcDecapBgf(syn, c1, sup0, sup1)
 		Kba := NewBitArray(256, new(big.Int).SetBytes(K))
 		E := NewBitArray(256, EInt)
 		D := FscxRevolve(E, Kba, 192)
@@ -6342,7 +6355,7 @@ var derItems = map[string][2]int{
 	"HERRADURA HPKST NONCE": {2, 2},
 	"HERRADURA HPKST PARTIAL": {2, 2},
 	"HERRADURA HPKST SIGNATURE": {4, 4},
-	"HERRADURA HYBRID-RNL-STERN RESPONSE": {8, 8},
+	"HERRADURA HYBRID-RNL-STERN RESPONSE": {9, 9},
 	"HERRADURA OPRF CLIENT STATE": {3, 3},
 	"HERRADURA OPRF EVALUATION": {2, 2},
 	"HERRADURA OPRF PRIVATE KEY": {2, 2},
@@ -6719,7 +6732,7 @@ func derFieldCheck(label string, v [][]byte, ew []int, lz []uint8) string {
 			return ""
 		}
 	case "HERRADURA HYBRID-RNL-STERN RESPONSE":
-		if n >= 8 && n <= 8 {
+		if n >= 9 && n <= 9 {
 			if c := int64(32); n > 0 && L(0) > c {
 				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 0, L(0), c)
 			}
@@ -6732,8 +6745,11 @@ func derFieldCheck(label string, v [][]byte, ew []int, lz []uint8) string {
 			if c := int64(32); n > 5 && L(5) > c {
 				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 5, L(5), c)
 			}
-			if c := int64(2); n > 7 && L(7) > c {
+			if c := int64(32); n > 7 && L(7) > c {
 				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 7, L(7), c)
+			}
+			if c := int64(2); n > 8 && L(8) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 8, L(8), c)
 			}
 			if c := int64(F(3) * 2); n > 1 && L(1) > c {
 				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 1, L(1), c)
@@ -6741,7 +6757,7 @@ func derFieldCheck(label string, v [][]byte, ew []int, lz []uint8) string {
 			if c := int64(F(3)/8); n > 2 && L(2) > c {
 				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 2, L(2), c)
 			}
-			if c := int64((F(7) + 7)/8); n > 6 && L(6) > c {
+			if c := int64((F(8) + 7)/8); n > 6 && L(6) > c {
 				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 6, L(6), c)
 			}
 			if n > 0 && lz[0] == 1 {
@@ -6756,8 +6772,11 @@ func derFieldCheck(label string, v [][]byte, ew []int, lz []uint8) string {
 			if c := int64(32); n > 5 && !(int64(ew[5]) == c || (lz[5] == 2 && int64(ew[5])+1 == c) || (c == 0 && ew[5] == 1 && L(5) == 0)) {
 				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 5, ew[5], c)
 			}
-			if n > 7 && lz[7] == 1 {
-				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 7)
+			if c := int64(32); n > 7 && !(int64(ew[7]) == c || (lz[7] == 2 && int64(ew[7])+1 == c) || (c == 0 && ew[7] == 1 && L(7) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 7, ew[7], c)
+			}
+			if n > 8 && lz[8] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 8)
 			}
 			if c := int64(F(3) * 2); n > 1 && !(int64(ew[1]) == c || (lz[1] == 2 && int64(ew[1])+1 == c) || (c == 0 && ew[1] == 1 && L(1) == 0)) {
 				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 1, ew[1], c)
@@ -6765,7 +6784,7 @@ func derFieldCheck(label string, v [][]byte, ew []int, lz []uint8) string {
 			if c := int64(F(3)/8); n > 2 && !(int64(ew[2]) == c || (lz[2] == 2 && int64(ew[2])+1 == c) || (c == 0 && ew[2] == 1 && L(2) == 0)) {
 				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 2, ew[2], c)
 			}
-			if c := int64((F(7) + 7)/8); n > 6 && !(int64(ew[6]) == c || (lz[6] == 2 && int64(ew[6])+1 == c) || (c == 0 && ew[6] == 1 && L(6) == 0)) {
+			if c := int64((F(8) + 7)/8); n > 6 && !(int64(ew[6]) == c || (lz[6] == 2 && int64(ew[6])+1 == c) || (c == 0 && ew[6] == 1 && L(6) == 0)) {
 				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 6, ew[6], c)
 			}
 			if e := hkxRuleCoef(label, 1, v[1], 2, int64(F(3)), 4096, false); e != "" {
@@ -6774,7 +6793,7 @@ func derFieldCheck(label string, v [][]byte, ew []int, lz []uint8) string {
 			if e := hkxRuleEquals(label, 4, F(4), int64(F(3)/2)); e != "" {
 				return e
 			}
-			if e := hkxRuleBits(label, 6, v[6], int64(F(7)), false); e != "" {
+			if e := hkxRuleBits(label, 6, v[6], int64(F(8)), false); e != "" {
 				return e
 			}
 			return ""
@@ -7401,30 +7420,6 @@ func derFieldCheck(label string, v [][]byte, ew []int, lz []uint8) string {
 			return ""
 		}
 	case "HERRADURA CIPHERTEXT":
-		if n >= 3 && n <= 3 && (F(2) == 12323) {
-			if c := int64(32); n > 1 && L(1) > c {
-				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 1, L(1), c)
-			}
-			if c := int64(2); n > 2 && L(2) > c {
-				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 2, L(2), c)
-			}
-			if c := int64((F(2) + 7)/8); n > 0 && L(0) > c {
-				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 0, L(0), c)
-			}
-			if c := int64(32); n > 1 && !(int64(ew[1]) == c || (lz[1] == 2 && int64(ew[1])+1 == c) || (c == 0 && ew[1] == 1 && L(1) == 0)) {
-				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 1, ew[1], c)
-			}
-			if n > 2 && lz[2] == 1 {
-				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 2)
-			}
-			if c := int64((F(2) + 7)/8); n > 0 && !(int64(ew[0]) == c || (lz[0] == 2 && int64(ew[0])+1 == c) || (c == 0 && ew[0] == 1 && L(0) == 0)) {
-				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 0, ew[0], c)
-			}
-			if e := hkxRuleBits(label, 0, v[0], int64(F(2)), true); e != "" {
-				return e
-			}
-			return ""
-		}
 		if n >= 3 && n <= 3 && (F(0) == 0) {
 			if c := int64(1); n > 0 && L(0) > c {
 				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 0, L(0), c)
@@ -7464,6 +7459,36 @@ func derFieldCheck(label string, v [][]byte, ew []int, lz []uint8) string {
 			}
 			if c := int64((F(2) + 7)/8); n > 1 && !(int64(ew[1]) == c || (lz[1] == 2 && int64(ew[1])+1 == c) || (c == 0 && ew[1] == 1 && L(1) == 0)) {
 				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 1, ew[1], c)
+			}
+			return ""
+		}
+		if n >= 4 && n <= 4 && (F(3) == 12323) {
+			if c := int64(32); n > 1 && L(1) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 1, L(1), c)
+			}
+			if c := int64(32); n > 2 && L(2) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 2, L(2), c)
+			}
+			if c := int64(2); n > 3 && L(3) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 3, L(3), c)
+			}
+			if c := int64((F(3) + 7)/8); n > 0 && L(0) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 0, L(0), c)
+			}
+			if c := int64(32); n > 1 && !(int64(ew[1]) == c || (lz[1] == 2 && int64(ew[1])+1 == c) || (c == 0 && ew[1] == 1 && L(1) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 1, ew[1], c)
+			}
+			if c := int64(32); n > 2 && !(int64(ew[2]) == c || (lz[2] == 2 && int64(ew[2])+1 == c) || (c == 0 && ew[2] == 1 && L(2) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 2, ew[2], c)
+			}
+			if n > 3 && lz[3] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 3)
+			}
+			if c := int64((F(3) + 7)/8); n > 0 && !(int64(ew[0]) == c || (lz[0] == 2 && int64(ew[0])+1 == c) || (c == 0 && ew[0] == 1 && L(0) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 0, ew[0], c)
+			}
+			if e := hkxRuleBits(label, 0, v[0], int64(F(3)), true); e != "" {
+				return e
 			}
 			return ""
 		}

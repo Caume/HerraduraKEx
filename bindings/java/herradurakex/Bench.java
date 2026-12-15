@@ -252,17 +252,39 @@ public final class Bench {
         row("keygen (incl. weak-key screen + inversion)",
                 () -> Stern.qcmdpcKeygen(rng));
         row("encap", () -> Stern.qcmdpcEncap(kp.hPub, rng));
+        final byte[] c1r = BitArray.random(256, rng).toBytes();
         row("decap  SUCCESS path (decoder converges)",
-                () -> Stern.qcmdpcDecapBgf(enc.syn, kp.sup0, kp.sup1));
+                () -> Stern.qcmdpcDecapBgf(enc.syn, enc.c1, kp.sup0, kp.sup1));
         row("decap  IMPLICIT-REJECTION path (TODO #235)",
-                () -> Stern.qcmdpcDecapBgf(rnd, kp.sup0, kp.sup1));
+                () -> Stern.qcmdpcDecapBgf(rnd, c1r, kp.sup0, kp.sup1));
 
         // The control.  Fresh key, fresh ciphertext, both paths.
-        boolean okAgree = Stern.qcmdpcDecapBgf(enc.syn, kp.sup0, kp.sup1).equals(enc.k);
-        boolean okDiff = !Stern.qcmdpcDecapBgf(rnd, kp.sup0, kp.sup1).equals(enc.k);
+        boolean okAgree = Stern.qcmdpcDecapBgf(enc.syn, enc.c1, kp.sup0, kp.sup1).equals(enc.k);
+        boolean okDiff = !Stern.qcmdpcDecapBgf(rnd, c1r, kp.sup0, kp.sup1).equals(enc.k);
         boolean okDec = Stern.qcmdpcBgfDecode(rnd, kp.sup0, kp.sup1) != null;
+
+        // BIKE's transform (TODO #447): a sender who picks e itself -- weight
+        // t, decodable, but not H(m) -- is rejected.  Its c0 DECODES, so the
+        // H(m') = e' check and not the decoder is what rejects it, and the key
+        // it gets is not K(m, c), the one it would have derived.
+        int[] pick = new Stern.QcMdpcPrf(new BigInteger(1, BitArray.random(256, rng).toBytes()))
+                .sparseSupport(2 * Stern.QCMDPC_R, Stern.QCMDPC_T);
+        BigInteger f0 = BigInteger.ZERO, f1 = BigInteger.ZERO;
+        for (int j : pick) {
+            if (j < Stern.QCMDPC_R) f0 = f0.setBit(j); else f1 = f1.setBit(j - Stern.QCMDPC_R);
+        }
+        BigInteger g = f0.xor(Stern.qcpMul(kp.hPub, f1, Stern.QCMDPC_R));   // loops over f1, the sparse one
+        byte[] mPick = BitArray.random(256, rng).toBytes();
+        byte[] lPick = Stern.qcmdpcFoL(f0, f1);
+        byte[] c1p = new byte[Stern.QCMDPC_MBYTES];
+        for (int i = 0; i < c1p.length; i++) c1p[i] = (byte) (mPick[i] ^ lPick[i]);
+        boolean okPickRej = !Stern.qcmdpcDecapBgf(g, c1p, kp.sup0, kp.sup1)
+                .equals(Stern.qcmdpcFoK(mPick, g, c1p));
+        boolean okPickDec = Stern.qcmdpcBgfDecode(g, kp.sup0, kp.sup1) != null;
         System.out.printf("    control: encap/decap agree=%s  rejection key differs=%s  "
                 + "uniform syndrome decoded=%s%n", okAgree, okDiff, okDec);
+        System.out.printf("             sender-picked e decodes=%s  and is rejected=%s%n",
+                okPickDec, okPickRej);
         // THE SHAPE OF THESE TWO LINES IS LOAD-BEARING, and it was settled by
         // a control that did NOT fire (TODO #333).
         //
@@ -280,10 +302,11 @@ public final class Bench {
         //     the printf that carries the markers; Go's did not, and TODO #333
         //     fixed that in the same pass rather than shipping a fourth cell
         //     with a known-blind pin.
-        if (!(okAgree && okDiff)) System.out.println("FAIL [36] "
-                + "qcmdpc_kem_throughput (agree=" + okAgree + " differs=" + okDiff + ")");
+        if (!(okAgree && okDiff && okPickDec && okPickRej)) System.out.println("FAIL [36] "
+                + "qcmdpc_kem_throughput (agree=" + okAgree + " differs=" + okDiff
+                + " pick_decodes=" + okPickDec + " pick_rejected=" + okPickRej + ")");
         else System.out.println("PASS [36] qcmdpc_kem_throughput");
-        return okAgree && okDiff;
+        return okAgree && okDiff && okPickDec && okPickRej;
     }
 
     private static void usage() {

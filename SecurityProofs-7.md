@@ -1007,14 +1007,15 @@ one component KEM is IND-CCA (Giacon et al., cited in SP 800-227 §4.6.2) — th
 must bind the shared secrets to the full public transcript. This construction follows
 SP 800-227's own worked example shape directly:
 
-$$K = \mathrm{HFSCX\text{-}256\text{-}DS}\bigl(0x05,\ K_1 \| K_2 \| C_A \| m_A \| C_B \| \mathrm{hint} \| h_{\mathrm{pub}} \| \mathrm{syn} \| \texttt{"HERRADURA-HYBRID-RNL-STERN-v1"}\bigr)$$
+$$K = \mathrm{HFSCX\text{-}256\text{-}DS}\bigl(0x05,\ K_1 \| K_2 \| C_A \| m_A \| C_B \| \mathrm{hint} \| h_{\mathrm{pub}} \| \mathrm{syn} \| c_1 \| \texttt{"HERRADURA-HYBRID-RNL-STERN-v2"}\bigr)$$
 
 where $K_1$ is HKEX-RNL's own fully-processed session key (including its existing
 contributory-KDF step, §11.4 — reused unmodified, not just the raw DH-style output),
 $K_2$ is HPKE-Stern-KEM's shared secret from `qcmdpc_encap`/`qcmdpc_decap_bgf`, $(C_A,
 m_A)$ is Alice's HKEX-RNL public transcript, $C_B$/$\mathrm{hint}$ is Bob's HKEX-RNL
-response, and $(h_{\mathrm{pub}}, \mathrm{syn})$ are the KEM's public key and
-ciphertext. The `0x05` tag is a new `HFSCX-256-DS` domain-separation value (§11.9.7),
+response, and $h_{\mathrm{pub}}$ and $(\mathrm{syn}, c_1)$ are the KEM's public key and
+ciphertext.  ($c_1$, BIKE's 32-byte mask, and the `-v2` tag came with TODO #447; before
+it the ciphertext was $\mathrm{syn}$ alone and the tag ended `-v1`.) The `0x05` tag is a new `HFSCX-256-DS` domain-separation value (§11.9.7),
 distinguishing this combiner from every other suite call site that reuses the same
 underlying hash. Binding every public transcript element (not just $K_1, K_2$) is what
 gives the IND-CCA-preservation property SP 800-227 requires: an adversary who breaks one

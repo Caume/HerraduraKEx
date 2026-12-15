@@ -1045,6 +1045,8 @@ public final class KatVerify {
                 fails += replayCheck("op " + name + " syndrome",
                         String.format("%0" + ((qr + 3) / 4) + "x", er.syn),
                         (String) expect.get("syndrome"));
+                fails += replayCheck("op " + name + " c1",
+                        String.format("%064x", new BigInteger(1, er.c1)), (String) expect.get("c1"));
                 fails += replayCheck("op " + name + " k",
                         String.format("%064x", er.k), (String) expect.get("k"));
 

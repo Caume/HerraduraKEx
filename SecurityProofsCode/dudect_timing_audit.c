@@ -238,6 +238,7 @@ static void op_rnl_agree(const rnl_poly_t secret)
 static QcMdpcPriv g_qc_priv;
 static QcMdpcPub  g_qc_pub;
 static QcPoly     g_qc_syn_fixed;
+static uint8_t    g_qc_c1_fixed[QCMDPC_MBYTES];
 
 typedef void (*qc_draw_fn)(QcPoly *syn, FILE *urnd);
 
@@ -255,7 +256,7 @@ static void qc_setup(FILE *urnd)
     qc_seed(seed, urnd);
     qcprf_init(&prf, seed);
     qcmdpc_keygen(&g_qc_priv, &g_qc_pub, &prf);
-    qcmdpc_encap(&g_qc_syn_fixed, &K, &g_qc_pub, &prf);
+    qcmdpc_encap(&g_qc_syn_fixed, g_qc_c1_fixed, &K, &g_qc_pub, &prf);
 }
 
 static void qc_draw_fixed(QcPoly *syn, FILE *urnd)
@@ -266,9 +267,10 @@ static void qc_draw_decodable(QcPoly *syn, FILE *urnd)
     uint8_t seed[KEYBYTES];
     QcMdpcPrf prf;
     BitArray K = BA_INIT;
+    uint8_t c1[QCMDPC_MBYTES];
     qc_seed(seed, urnd);
     qcprf_init(&prf, seed);
-    qcmdpc_encap(syn, &K, &g_qc_pub, &prf);
+    qcmdpc_encap(syn, c1, &K, &g_qc_pub, &prf);
 }
 
 /* A uniform r-bit syndrome.  An honest ciphertext is e0 + e1*h_pub for an e of
@@ -297,7 +299,12 @@ static int qc_op(int decap, const QcPoly *syn)
     if (decap) {
         BitArray K = BA_INIT;
         ba_set_width(&K, KEYBITS);
-        qcmdpc_decap_bgf(&K, syn, &g_qc_priv);
+        /* c1 is the fixed ciphertext's own (TODO #447), so the fixed class
+         * runs the full ACCEPT path -- decoder success and H(m') = e' -- and
+         * the classes still differ in c0 alone.  A fresh decodable c0 under
+         * this c1 decodes and then fails H(m') = e'; an undecodable one fails
+         * the decoder.  Every path runs L, H and one K. */
+        qcmdpc_decap_bgf(&K, syn, g_qc_c1_fixed, &g_qc_priv);
         return 0;
     }
     return qcmdpc_bgf_decode(&e0, &e1, syn, &g_qc_priv);

@@ -65,7 +65,7 @@ SecurityProofs-3.md        — §9–§10: Non-Linear Proposals · v1.4.0 Migrat
 SecurityProofs-4.md        — §11–§11.8.2: NL-FSCX v1/v2 · HKEX-RNL (683 math expressions)
 SecurityProofs-5.md        — §11.8.3–§11.8.12: PQ signature options · HPKE-Stern-KEM (693 math expressions)
 SecurityProofs-6.md        — §11.9: HFSCX-256-DM (131 math expressions)
-SecurityProofs-7.md        — §11.10–§11.13, §11.15–§11.33: ZKP extensions · research reviews (698 math expressions)
+SecurityProofs-7.md        — §11.10–§11.13, §11.15–§11.33: ZKP extensions · research reviews (701 math expressions)
 SecurityProofs-8.md        — §11.34–§11.36: NL-FSCX v3 · asymptotic slopes (436 math expressions)
 SecurityProofs-9.md        — §11.37–§11.42: width residue · annealed / quenched / exact ladders (726 math expressions)
 SecurityProofs-10.md       — §11.43–§11.98: local certificate … v2 linear certificate; full list in SecurityProofs.md (126 math expressions)
