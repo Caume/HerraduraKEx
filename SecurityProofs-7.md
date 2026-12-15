@@ -758,6 +758,37 @@ constant time.  Neither axis returned one.  The undecodable class is **asserted,
 — the decode count is printed per class, so a draw that started succeeding would be visible
 rather than quietly turning axis B into axis A.
 
+**Batch 10 closed in C (TODO #448).**  The decoder and decapsulation now do the same work for every ciphertext.  Removing the iteration count's early exit was not enough on its own.  Each fix exposed the next channel, and the table records each step at `n = 133` per class:
+
+| step | axis A `\|t\|` | axis B means | axis B `\|t\|` |
+|---|---|---|---|
+| before (v20.1.2) | `17.00` | `2.37` vs `3.47 ms` | `1227.41` |
+| no early exit when `s = 0` | `7.68` | `2.84` vs `3.47 ms` | `1007.39` |
+| plus every carry plane in `qcp_upc_planes` | `1.36` | `2.80` vs `2.79 ms` | `5.31` |
+| plus branch-free `qcp_mask_ge` | `0.34` | `2.82` vs `2.82 ms` | `0.25` |
+
+*Why each step was needed.*
+- *The early exit.*  Removing it evened out the iteration count, but the gap barely moved: decodable syndromes got slower and undecodable ones did not.
+- *The carry-save adder.*  `qcp_upc_planes` stopped propagating a carry once it died out, which happens sooner the sparser the syndrome is.  A decodable syndrome thins as it decodes; an undecodable one stays dense.
+- *The threshold.*  The last `5.31` came from `qcp_mask_ge` branching on the threshold's bits.  BIKE's threshold follows the syndrome weight, so it is itself a function of the class.
+
+None of the three changes an output.  Once `s = 0` every counter is 0, below the floor of 36, so further iterations flip nothing.  A zero carry adds nothing.  The branch-free mask equals the branching one for every threshold in `[1, 127]`, checked exhaustively over 300 random plane sets against a ground-truth counter comparison.
+
+*The decoder was not the whole channel: axis C.*  `qcmdpc_decap_bgf` branched on the decoder's verdict into two different hash computations: one HFSCX-256 call over `e0 ‖ e1 ‖ syn`, or two over the rejection inputs.  So a clean decoder still left decapsulation separating success from failure.  Batch 10 now has a third case, axis B's classes timed through the whole decapsulation.  Run against the old branching decapsulation, it fires at `|t| = 27.46` with only 40 samples per class.  The decapsulation now computes both keys and selects with a mask.  The decoder's success flag is OR-accumulated over the syndrome, so it has no early-returning word scan.  The weight check is folded into the same mask.  The pinned PEM KATs, including `kem_reject_ct.pem`, verify both paths in every CLI.  An inverted select fails them.
+
+| final | axis A `\|t\|` | axis B `\|t\|` | axis C means | axis C `\|t\|` |
+|---|---|---|---|---|
+| `n = 133` | `0.25` | `0.99` | `4.24` vs `4.24 ms` | `0.08` |
+| `n = 266` | `0.70` | `0.55` | `4.21` vs `4.21 ms` | `0.99` |
+
+All three axes read clean at both sample sizes.  The resolvable shift is `1`–`3 µs` against a `2.8 ms` decode, so this is a bound, not a proof, as the batch's opening paragraph says.
+
+*Cost.*  A decodable ciphertext's decode goes from `2.37` to `2.79 ms` (+18%), and an undecodable one's falls from `3.47 ms` to the same `2.79 ms`.  Decapsulation pays one extra HFSCX-256 pair on the success path.
+
+*Scope.*  C only.  The early exit is gone from all four ports, but Go, Python and Java keep their carry-propagation break.  Their big-integer arithmetic is variable-time regardless, so removing it there would buy nothing (`SECURITY.md`'s Go, Java and Python rows).
+
+*#330's reason for deferring this does not hold.*  #330 deferred the fixed iteration count because it "changes the failure rate TODO #285 §2-§3 and TODO #250 measure".  It changes nothing, since every added iteration is a no-op.  The new and old Python decoders agree on all 200 inputs of a mixed set (80 decoded, 120 failed).  A copy with one iteration instead of five disagrees on 5 of 5 keys, which shows the comparison can see a difference.
+
 *One observation about the OTHER rows, recorded and deliberately not acted on.*  Nothing in
 TODO #330 touches any target above, and the eleven clean rows are clean in the same run
 (`gf_mul_ba` `0.13`, `gf_pow_ba` `0.04`, `ba_mul_mod_ord` `0.93`, `ba_fscx_revolve` `0.38`,

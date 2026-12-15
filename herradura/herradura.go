@@ -7531,10 +7531,12 @@ func QcMdpcBgfDecode(synPub *big.Int, sup0, sup1 []int) (*big.Int, *big.Int, boo
 	e1 := new(big.Int)
 	thFloor := (d+1)/2 + 1 // = 37; BIKE's masked-pass floor
 
+	// FIXED ITERATION COUNT (TODO #448): no early exit when s reaches 0.  The
+	// early exit made the iteration count, and so the time, separate a decode
+	// success from a failure -- the GJS reaction signal (TODO #330).  Removing
+	// it changes no output: once s = 0 every counter is 0, below the floor of
+	// QcMdpcThMin = 36, so no later pass flips anything.
 	for it := 0; it < nbIter; it++ {
-		if s.Sign() == 0 {
-			break
-		}
 		// BIKE L1: th = max(floor(slope·|s| + offset), QcMdpcThMin).  The
 		// threshold falls as the syndrome thins, which is the whole
 		// difference from the rule this replaced: that one was a constant in

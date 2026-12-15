@@ -1058,15 +1058,19 @@ REQUIRED_CLAIMS = [
      "CONSTANT dummy commitment for a simulated b = 0 round, which identified "
      "the signer from the public signature (the OR-composition TODO #415 "
      "replaced; SECURITY.md's row keeps its history)"),
-    (SECURITY, r"leaks decode success vs\. failure",
-     "#330: SECURITY.md's C row must name the QC-MDPC BGF decoder as the one "
-     "audited target with a MEASURED channel. It appeared in no dudect case, "
-     "no batch of SecurityProofs-7.md 11.11 and no row of that section until "
-     "v9.6.0, in a section whose opening sentence is that the posture is "
-     "stated per target so it is not inferred from silence"),
+    (SECURITY, r"leaked decode success vs\. failure until TODO #448",
+     "#330/#448: SECURITY.md's C row must keep naming the QC-MDPC BGF decoder, "
+     "the one audited target with a MEASURED channel. It appeared in no dudect "
+     "case until v9.6.0, in a section whose opening sentence is that the "
+     "posture is stated per target so it is not inferred from silence. #448 "
+     "closed the channel in C, so the row records that it leaked and when it "
+     "stopped, rather than dropping the decoder"),
 ]
 
 FORBIDDEN_CLAIMS = [
+    (SECURITY, r"leaks decode success vs\. failure",
+     "#448: the C decoder and decapsulation no longer separate success from "
+     "failure in time (dudect Batch 10, three axes clean); present tense is stale"),
     (README, r"17,000\+|unimplemented configuration",
      "#440: 128-bit Stern-F needs N >= 2240, not 17,000+ (that was BIKE-128's "
      "length; TODO #382), and N = 2304 ships as --level 128"),
@@ -1089,10 +1093,10 @@ FORBIDDEN_CLAIMS = [
      "anonymity did not survive in C or Go until v7.0.15, and the row must "
      "say so rather than asserting the property flatly"),
     (SECURITY, r"\*\*Audited\.\*\* Two real leaks found and fixed",
-     "#330: that is the UNQUALIFIED C row. One audited target is not clean -- "
-     "qcmdpc_bgf_decode leaks decode success vs. failure, which is the GJS "
-     "reaction signal against the private key -- so the row must carry the "
-     "qualification rather than reading as a flat pass"),
+     "#330/#448: that is the UNQUALIFIED C row. qcmdpc_bgf_decode leaked decode "
+     "success vs. failure (the GJS reaction signal against the private key) "
+     "until #448 closed it in C, and that is a dudect BOUND, not a proof -- so "
+     "the row names the target and its history rather than reading as a flat pass"),
     (SECURITY, r"[Tt]wo documented limits on even the C result",
      "#330: there are THREE now; the decoder channel is the first and the "
      "heading must not revert to counting only the stern_gen_perm residual "

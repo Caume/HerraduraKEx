@@ -789,8 +789,12 @@ public final class Stern {
         BigInteger e0 = BigInteger.ZERO, e1 = BigInteger.ZERO;
         int thFloor = (d + 1) / 2 + 1;   // = 37; BIKE's masked-pass floor
 
+        // FIXED ITERATION COUNT (TODO #448): no early exit when s reaches 0.  The
+        // early exit made the iteration count, and so the time, separate a decode
+        // success from a failure -- the GJS reaction signal (TODO #330).  Removing
+        // it changes no output: once s = 0 every counter is 0, below the floor of
+        // QCMDPC_TH_MIN = 36, so no later pass flips anything.
         for (int it = 0; it < nbIter; it++) {
-            if (s.signum() == 0) break;
             // BIKE L1: th = max(floor(slope*|s| + offset), QCMDPC_TH_MIN).  The
             // threshold falls as the syndrome thins, which is the whole
             // difference from the rule this replaced: that one was a constant

@@ -213,14 +213,19 @@ static void op_rnl_agree(const rnl_poly_t secret)
  *   A.  one key, a fixed decodable syndrome vs freshly drawn decodable ones.
  *       Does the time depend on WHICH valid error was encapsulated?
  *   B.  one key, a decodable syndrome vs an undecodable one.  This is the
- *       reaction channel itself, and it is not a statistical finding: the two
- *       classes differ by the whole iteration count, so compare the MEANS
- *       rather than the t statistic -- a single trace separates them.
+ *       reaction channel itself.  Until TODO #448 it was not a statistical
+ *       finding: the classes differed by whole iterations and a single trace
+ *       separated them.  #448 made the decoder do the same work on both, so B
+ *       is now an ordinary fixed-vs-random test.
+ *   C.  B again, timing the whole qcmdpc_decap_bgf (TODO #448): the FO hashes
+ *       and the implicit-rejection select, which is what a KEM caller runs.
+ *       The decoder alone can be clean while decapsulation is not, and was:
+ *       decapsulation branched to different hashes on the decoder's verdict.
  *
  * Implicit rejection (TODO #235) closes the PROTOCOL-level oracle: decap always
  * returns a key and never reports which path it took.  It does not close this
- * one, and was never claimed to.  The timed call is qcmdpc_bgf_decode rather
- * than qcmdpc_decap_bgf on purpose, so the FO hash is not averaged in.
+ * one, and was never claimed to.  Axes A and B time qcmdpc_bgf_decode alone, so the
+ * FO hashes are not averaged in; axis C adds them back.
  *
  * ROUND COUNT: its own, and far below the harness default, because one decode
  * is milliseconds where every other case here is nanoseconds -- the Testing
@@ -282,7 +287,23 @@ static void qc_draw_undecodable(QcPoly *syn, FILE *urnd)
     qcp_trim(syn);
 }
 
-static double run_test_qc(const char *name, int rounds,
+/* The timed call: the decoder alone, or (TODO #448) the whole decapsulation,
+ * FO hashes and implicit-rejection select included -- what a KEM caller
+ * actually runs.  The decapsulation returns no verdict, so it reports the
+ * decoder's, from an untimed call on the same syndrome. */
+static int qc_op(int decap, const QcPoly *syn)
+{
+    QcPoly e0, e1;
+    if (decap) {
+        BitArray K = BA_INIT;
+        ba_set_width(&K, KEYBITS);
+        qcmdpc_decap_bgf(&K, syn, &g_qc_priv);
+        return 0;
+    }
+    return qcmdpc_bgf_decode(&e0, &e1, syn, &g_qc_priv);
+}
+
+static double run_test_qc(const char *name, int rounds, int decap,
                           qc_draw_fn draw_a, qc_draw_fn draw_b, FILE *urnd)
 {
     double *ta = malloc(sizeof(double) * rounds);
@@ -292,7 +313,7 @@ static double run_test_qc(const char *name, int rounds,
     double t, ma, mb, sa_var = 0, resolve;
 
     draw_a(&sa, urnd);
-    for (i = 0; i < 3; i++) qcmdpc_bgf_decode(&e0, &e1, &sa, &g_qc_priv);
+    for (i = 0; i < 3; i++) qc_op(decap, &sa);
 
     for (i = 0; i < rounds; i++) {
         uint64_t t0, t1;
@@ -300,15 +321,19 @@ static double run_test_qc(const char *name, int rounds,
         draw_a(&sa, urnd);
         draw_b(&sb, urnd);
         if (a_first) {
-            t0 = now_ns(); oka += qcmdpc_bgf_decode(&e0, &e1, &sa, &g_qc_priv); t1 = now_ns();
+            t0 = now_ns(); oka += qc_op(decap, &sa); t1 = now_ns();
             ta[i] = (double)(t1 - t0);
-            t0 = now_ns(); okb += qcmdpc_bgf_decode(&e0, &e1, &sb, &g_qc_priv); t1 = now_ns();
+            t0 = now_ns(); okb += qc_op(decap, &sb); t1 = now_ns();
             tb[i] = (double)(t1 - t0);
         } else {
-            t0 = now_ns(); okb += qcmdpc_bgf_decode(&e0, &e1, &sb, &g_qc_priv); t1 = now_ns();
+            t0 = now_ns(); okb += qc_op(decap, &sb); t1 = now_ns();
             tb[i] = (double)(t1 - t0);
-            t0 = now_ns(); oka += qcmdpc_bgf_decode(&e0, &e1, &sa, &g_qc_priv); t1 = now_ns();
+            t0 = now_ns(); oka += qc_op(decap, &sa); t1 = now_ns();
             ta[i] = (double)(t1 - t0);
+        }
+        if (decap) {
+            oka += qcmdpc_bgf_decode(&e0, &e1, &sa, &g_qc_priv);
+            okb += qcmdpc_bgf_decode(&e0, &e1, &sb, &g_qc_priv);
         }
     }
 
@@ -408,8 +433,9 @@ int main(int argc, char **argv)
         int qc_rounds = rounds / 30;
         if (qc_rounds < 40) qc_rounds = 40;
         qc_setup(urnd);
-        run_test_qc("qcmdpc_bgf_decode (error)",   qc_rounds, qc_draw_fixed, qc_draw_decodable,   urnd);
-        run_test_qc("qcmdpc_bgf_decode (GJS)",     qc_rounds, qc_draw_fixed, qc_draw_undecodable, urnd);
+        run_test_qc("qcmdpc_bgf_decode (error)",   qc_rounds, 0, qc_draw_fixed, qc_draw_decodable,   urnd);
+        run_test_qc("qcmdpc_bgf_decode (GJS)",     qc_rounds, 0, qc_draw_fixed, qc_draw_undecodable, urnd);
+        run_test_qc("qcmdpc_decap_bgf (GJS)",      qc_rounds, 1, qc_draw_fixed, qc_draw_undecodable, urnd);
     }
 
     fclose(urnd);

@@ -30044,3 +30044,43 @@ Produce a recommendation only.  The rating moves only if the maintainer decides.
 **Outcome (v20.1.1).**  The review is SecurityProofs-5.md §11.8.11.  The provenance gap is real, but it is not the binding one.  The KEM is a deterministic Niederreiter scheme in which the sender chooses the error.  BIKE instead derives it as e = H(m), so BIKE's average-case DFR is not the correctness term this construction's FO proof needs; that term is the worst case, which is 1 for every key (`SecurityProofsCode/qcmdpc_chosen_error.py`).  Recommended order: BIKE's transform (MAJOR), then a fixed-iteration decoder, then a bit-for-bit differential against BIKE's reference decoder that includes failures, then the sampler-hash conjecture.  HYBRID-RNL-STERN need not follow the KEM: with a combiner that is a PRF in either key, it can be rated on its HKEX-RNL half.  That re-rating is left to the maintainer.  No rating moved.
 
 Status: **DONE v20.1.1** — recommendation: keep demo-only; the sender-chosen error rules out an IND-CCA2 proof (new gate); fix path and hybrid analysis in §11.8.11.
+
+---
+
+### #448: make the QC-MDPC BGF decoder fixed-iteration
+
+TODO #330 measured that `qcmdpc_bgf_decode` leaks decode success against failure
+through its iteration count: the early exit when `s = 0` is secret-dependent.  #330
+deferred the fix, because running every decode to `QCMDPC_NB_ITER` changes the
+decoder's trajectory, and with it the failure behaviour #285 and #250 measure.  #445
+lists it as a promotion prerequisite.  Under #447's transform the leak still matters:
+a failing ciphertext is still timed.
+
+Remove the early exit, so every decode runs all 5 iterations, in all four ports.
+Before and after the change:
+
+- re-run `qcmdpc_dfr_weak_keys.py` §3 and §5 and `qcmdpc_bgf_variants.py` at the
+  reachable substitute instance, and record any change in the waterfall;
+- re-run `dudect_timing_audit.c` Batch 10, whose iteration-count axis should go flat.
+
+Decoding output should be unchanged: once `s = 0`, no counter can reach a threshold of
+at least 36.  Assert that across ports rather than assume it.  SECURITY.md's timing
+paragraph moves only if the audit says so.
+
+**Outcome (v20.1.3).**  Removing the early exit was necessary but not sufficient.  Batch 10 measured each step:
+- the early exit alone took axis B's |t| from 1227 to 1007, because decodable syndromes slowed down and undecodable ones did not;
+- the rest came from `qcp_upc_planes` stopping carry propagation once the carry died, which happens sooner for a sparse syndrome;
+- the last |t| = 5.31 came from `qcp_mask_ge` branching on the bits of a threshold that follows the syndrome weight.
+
+Separately, `qcmdpc_decap_bgf` branched into different hash work on the decoder's verdict.  A new axis C, which times the whole decapsulation, fires on that at |t| = 27.46 with 40 samples.
+
+All four fixes are in C.  The early-exit removal is in all four ports; Go, Python and Java keep their carry break, since their big-integer arithmetic is variable-time anyway.  Final result: all three axes clean at n = 133 and 266, with |t| ≤ 0.99.
+
+No output changed:
+- the old and new Python decoders agree on 200 mixed inputs (80 decoded, 120 failed), and a one-iteration copy disagrees, as a control;
+- the branch-free mask equals the old one for every threshold;
+- the pinned PEM KATs, including the rejection ciphertext, pass in all four CLIs, and an inverted select fails them.
+
+#330's reason for deferring, that a fixed count changes the DFR, does not hold: the extra iterations are no-ops.  So the DFR scripts were re-run as regression checks, not as re-measurements.
+
+Status: **DONE v20.1.3** — C decoder and decapsulation no longer separate success from failure in time (three dudect axes clean); early exit removed in all four ports; outputs unchanged.

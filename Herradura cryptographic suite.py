@@ -2490,9 +2490,12 @@ def qcmdpc_bgf_decode(syn_pub: int, h0: int, sup0: set, sup1: set) -> tuple | No
     e0 = e1 = 0
     th_floor = (d + 1) // 2 + 1   # = 37; BIKE's masked-pass floor
 
+    # FIXED ITERATION COUNT (TODO #448): no early exit when s reaches 0.  The
+    # early exit made the iteration count, and so the time, separate a decode
+    # success from a failure -- the GJS reaction signal (TODO #330).  Removing
+    # it changes no output: once s = 0 every counter is 0, below the floor of
+    # _QCMDPC_TH_MIN = 36, so no later pass flips anything.
     for it in range(nb_iter):
-        if s == 0:
-            break
         # BIKE L1: th = max(floor(slope*|s| + offset), _QCMDPC_TH_MIN).  The
         # threshold falls as the syndrome thins, which is the whole difference
         # from the rule this replaced: that one was a constant in d and stalled

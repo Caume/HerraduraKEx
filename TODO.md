@@ -98,30 +98,6 @@ Status: **OPEN**
 
 ---
 
-### #448: make the QC-MDPC BGF decoder fixed-iteration
-
-TODO #330 measured that `qcmdpc_bgf_decode` leaks decode success against failure
-through its iteration count: the early exit when `s = 0` is secret-dependent.  #330
-deferred the fix, because running every decode to `QCMDPC_NB_ITER` changes the
-decoder's trajectory, and with it the failure behaviour #285 and #250 measure.  #445
-lists it as a promotion prerequisite.  Under #447's transform the leak still matters:
-a failing ciphertext is still timed.
-
-Remove the early exit, so every decode runs all 5 iterations, in all four ports.
-Before and after the change:
-
-- re-run `qcmdpc_dfr_weak_keys.py` §3 and §5 and `qcmdpc_bgf_variants.py` at the
-  reachable substitute instance, and record any change in the waterfall;
-- re-run `dudect_timing_audit.c` Batch 10, whose iteration-count axis should go flat.
-
-Decoding output should be unchanged: once `s = 0`, no counter can reach a threshold of
-at least 36.  Assert that across ports rather than assume it.  SECURITY.md's timing
-paragraph moves only if the audit says so.
-
-Status: **OPEN**
-
----
-
 ### #449: differential test of the shipped BGF decoder against BIKE's reference
 
 #445 checked the shipped decoder against BIKE's BGF line by line, and it matches as an
