@@ -1075,7 +1075,8 @@ replaced a toy set whose decoding-failure rate was ~2^-8.6 where IND-CCA2 needs
 2^-128.  At the new parameters the DFR is not measurable here at all, so 2^-128 is
 inherited from BIKE's published analysis rather than established in this repo --
 and what ships is a reimplementation of BIKE's decoder, checked by testing rather
-than proof.  See `SECURITY.md` and SecurityProofs-5.md §11.8.7.
+than proof -- since v21.0.0 (TODO #449) bit for bit against BIKE's own reference
+decoder, on decoding failures as well as successes.  See `SECURITY.md` and SecurityProofs-5.md §11.8.7.
 
 → SP2 §8.2 for the formal Niederreiter description.
 → TUT for HPKE-Stern-F API usage.

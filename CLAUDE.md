@@ -57,7 +57,9 @@ SecurityProofsCode/        — standalone proof/analysis scripts backing Securit
                              script's own header documents its findings and caveats.  Also:
   validate_katex.js, check_part_index.py, KATEX_RULES.md — math-rendering tooling
   certified_cycle_mean.c, local_certificate_dp.c, hull_exact.c — standalone C helpers
-                             (no herradura.h) driven by their .py scripts
+                             (no herradura.h) driven by their .py scripts;
+                             qcmdpc_bike_differential.c is built by its .py against
+                             BIKE's decoder and against a COPY of herradura.h
 SecurityProofs.md          — split index (redirects to Parts 1–10)
 SecurityProofs-1.md        — §1: Algebraic Foundations (300 math expressions)
 SecurityProofs-2.md        — §2–§8: Protocol, security and quantum analysis · summary tables (409 math expressions)
@@ -102,8 +104,9 @@ grandfathered pre-#154 entries, live in the `todo-status` skill
 The shipped primitives and CLIs have **none**, in any language — `./build_c.sh`,
 `./build_go.sh` and every `HerraduraCli/` entry point run against a bare toolchain.  Never
 add one to a shipped primitive.  The four optional analysis/tooling packages (`jsonschema`,
-`z3-solver`, `pulp`, `highspy`), which gates FAIL without them and how to install each, are
-in `SecurityProofsCode/CLAUDE.md`.
+`z3-solver`, `pulp`, `highspy`) and the pinned BIKE reference checkout that
+`qcmdpc_bike_differential.py` compares against (TODO #449), which gates FAIL without them
+and how to install each, are in `SecurityProofsCode/CLAUDE.md`.
 
 ## Build Commands
 

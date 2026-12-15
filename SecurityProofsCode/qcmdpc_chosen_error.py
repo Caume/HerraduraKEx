@@ -30,7 +30,8 @@ re-runs the pre-#447 rule to show it would still accept.
 
 WHAT IT DOES NOT ESTABLISH.  That H is a random oracle (SecurityProofs-5.md
 §11.8.12's named conjecture), or that BIKE's average-case DFR carries over to this
-reimplementation of BIKE's decoder (SecurityProofs-5.md §11.8.7, TODO #449).
+reimplementation of BIKE's decoder (SecurityProofs-5.md §11.8.7; TODO #449's
+qcmdpc_bike_differential.py tests the decoder against BIKE's own, not the DFR).
 
 Sections, each gating (exit status 1 if its finding stops reproducing):
   §1  accept-control: honest encapsulations decapsulate to the sender's key.

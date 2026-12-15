@@ -30235,3 +30235,30 @@ and §11.8.11 and SECURITY.md's row have to be updated.
 Status: **DONE v21.0.0** — all four ports encapsulate with m from the PRF, e = H(m), c1 = m XOR L(e), K = K(m, c0, c1), and decapsulation accepts only if the decoder succeeds AND H(m') = e', else K(z, c); the ciphertext is SEQUENCE(syn, E, c1, r) and the hybrid response and combiner bind c1 (tag -v2); qcmdpc_chosen_error.py rewritten to assert a chosen e is rejected (control: the pre-#447 weight rule still accepts it), qcmdpc_fo_hash.py §4 re-pointed at the shipped code; the rating stays demo-only pending #449; MIGRATING.md §62.
 
 ---
+
+### #449: differential test of the shipped BGF decoder against BIKE's reference
+
+#445 checked the shipped decoder against BIKE's BGF line by line, and it matches as an
+algorithm:
+
+- threshold `max(floor(0.0069722·|s| + 13.530), 36)`;
+- `τ = 3` and `NbIter = 5`;
+- the two masked passes in iteration 1 at threshold 37.
+
+What it cannot see is a divergence on some inputs.  Test it against the analysed object
+itself: run BIKE's reference decoder (the additional/reference implementation) and the
+shipped decoder on identical `(h0, h1, s)` inputs, and compare `e'` bit for bit.  The
+inputs must include the waterfall, at a reduced `r` as in `qcmdpc_dfr_weak_keys.py` §3,
+so failure trajectories are compared, not only successes.  A decoder that agrees on
+every success and diverges on some failures would invalidate the inherited DFR, and
+success-only testing cannot show that.
+
+The BIKE code is an analysis-only dependency.  Follow `SecurityProofsCode/CLAUDE.md`'s
+rule: the gate fails if the reference is missing, since it is the whole gate.  CI
+installs it, or the test is declared non-gating with a reason.  Watch the transposition
+convention: BIKE indexes counters by columns of `H`, and the shipped decoder uses the
+private supports.
+
+Status: **DONE v21.0.0** — SecurityProofsCode/qcmdpc_bike_differential.py builds BIKE's reference decoder (awslabs/bike-kem, pinned commit and file digest, portable path) beside copies of the shipped C decoder and runs the shipped Python one: thresholds agree at every syndrome weight 0..12323, and 1,200 inputs (367 failures, at r = 9700 and at the deployed r with t = 160) agree bit for bit, failures included; six negative controls fire, among them NbIter 5 -> 6, which matches every success and no failure; CI's findings shards fetch the reference; no rating moves.
+
+---

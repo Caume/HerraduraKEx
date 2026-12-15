@@ -53,9 +53,41 @@ proof covered the KEM.  All four ports now implement the construction TODO #450 
   four CLIs.
 
 **No rating moves.**  SECURITY.md's HPKE-Stern-KEM row records that #445's reason is
-removed; what remains is the inherited DFR and the decoder differential (TODO #449).
-The hybrid row notes the wire change.  SecurityProofs-5.md §11.8.11–12 and Part 7's
-combiner formula are updated.
+removed, and (below) that #449's differential found no divergence; what remains is the
+inherited DFR.  The hybrid row notes the wire change.  SecurityProofs-5.md §11.8.11–12
+and Part 7's combiner formula are updated.
+
+**TODO #449: the shipped BGF decoder, tested against BIKE's own.**  New gate
+`SecurityProofsCode/qcmdpc_bike_differential.py` (driver `qcmdpc_bike_differential.c`).
+It builds BIKE's reference decoder from awslabs/bike-kem beside the shipped C decoder,
+gives both the same `(h0, h1, c0)`, and compares e' bit for bit.  Failures are compared
+too: the shipped C decoder has written e' on both paths since TODO #448.  The shipped
+Python decoder is held to every verdict and every success.
+- **Threshold.**  BIKE's fixed-point `get_threshold` and the shipped `double`
+  expression agree at every syndrome weight 0..12323.  BIKE's exact quotient never
+  comes within 2.06e-5 of an integer, so FMA or rounding cannot split them.
+- **Decodes** (full run; `--quick` is a third of it):
+
+  | inputs | n | failures | BIKE vs shipped C |
+  |---|---|---|---|
+  | deployed (r, d, t) | 200 | 0 | identical, true e |
+  | deployed r, t = 160 | 400 | 161 | identical |
+  | waterfall r = 9700 | 600 | 206 | identical |
+
+  Neither decoder's code is changed to reach r = 9700: the gate compiles a copy of
+  each with only the line that defines r replaced.
+- **Controls, all FIRE.**  Each mutates the shipped side.  NbIter 5 -> 6 matches every
+  success and no failure, which is the divergence a success-only test cannot see; a
+  threshold offset off by one, tau 3 -> 2 and the transposed index convention all
+  diverge.  The threshold comparison and the Python comparison each catch the offset
+  on their own.
+- **The reference is pinned.**  Commit `f150a1c`, and a SHA-256 over the 25 files the
+  build uses.  A missing or different checkout FAILS the gate, which has nothing left
+  to test without it.  CI's findings shards fetch it by SHA; `SecurityProofsCode/
+  CLAUDE.md` lists it beside the solver packages.  It is analysis-only: nothing that
+  ships links it.
+- **Not reached.**  The DFR itself, still inherited; and the Go and Java decoders,
+  which `KAT/operation_replay.json` holds to C and Python on successes only.
 
 ## [20.1.6] - 2026-12-15
 
