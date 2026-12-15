@@ -30130,3 +30130,49 @@ New deterministic gate `SecurityProofsCode/qcmdpc_fo_hash.py`, with every contro
 No rating moved.
 
 Status: **DONE v20.1.4** — H, L, K = HFSCX-256-DS under tags 0x13–0x15 with a named random-oracle conjecture; the v1 sampler rejected as H; new gate qcmdpc_fo_hash.py.
+
+---
+
+### #452: correct the "HFSCX-256 is demo-only" wording TODO #347 and #351 left behind
+
+TODO #346 (v9.5.67) made HFSCX-256 demo-only.  TODO #347 (v10.0.0) restored it to
+"Production-track (conjectured)", and TODO #351 (v11.0.0) moved it to MMO.  SECURITY.md's
+HFSCX-256 row says so.  Several dependents still state the #346 position in the present
+tense.  #450 found the same error in its own premise (SecurityProofs-5.md §11.8.12) and
+corrected it only in §11.8.11.
+
+Stale in the present tense; correct these:
+
+- **SECURITY.md, HKEX-RNL row:** "HFSCX-256 is demo-only since v9.5.67 … this rating
+  stands, but it no longer has a production-track hash under it."
+- **SECURITY.md, ZKP-RNL Σ-protocol row:** the same sentence about its Fiat–Shamir
+  challenge.
+- **SecurityProofs-5.md §11.8.3 banner:** "HPKS-WOTS and HPKS-XMSS are demo-only since,
+  with HFSCX-256".  SECURITY.md's HPKS-WOTS row says #347 restored them.  Unlike
+  SecurityProofs-6.md §11.9, which carries a #347 banner above its #346 one, this banner
+  has no superseding note.
+
+Inside a pre-v10.0.0 "record" passage; decide whether to annotate or leave as history:
+
+- **SECURITY.md, HSKE-NL-A1 row:** "The `--aead` tag is keyed HFSCX-256, demo-only since
+  TODO #346."
+- **`spec/generate_spec.py:657`:** the same sentence in `hske-nla1`'s caveat.  It is
+  regenerated into `spec/herradura-protocol-spec.json`, so run `generate_spec.py` and its
+  `--check` after editing.
+
+Also correct the reasoning that goes with the stale claim.  The rows argue "no
+attacker-set chaining difference", but that argument answered the Davies–Meyer
+characteristic, which needed one.  Since #351 that characteristic is gone.  A chaining
+difference costs ≥ 384 trail-model bits (SecurityProofs-10.md §11.75.4), so these uses
+rest on the HFSCX-256 row's conjecture directly.  No rating moves.  Wording only, though
+`spec/check_security_md.py` and `spec/check_docs_consistency.py` must stay green.
+
+**Outcome.**  The HKEX-RNL and ZKP-RNL rows now say HFSCX-256 was demo-only from v9.5.67
+until #347, and rest these uses on the HFSCX-256 row's conjecture rather than on the
+chaining-difference argument (a chaining difference costs >= 384 trail-model bits,
+SecurityProofs-10.md §11.75.4).  SecurityProofs-5.md §11.8.3 gets a #347 banner above
+its #346 one, as Part 6 §11.9 has.  The two record passages (SECURITY.md's HSKE-NL-A1
+`--aead` sentence and `hske-nla1`'s spec caveat) keep their text, followed by a
+"Superseded (TODO #452)" note.  No rating moves.
+
+Status: **DONE v20.1.5** — stale "HFSCX-256 is demo-only" wording corrected in SECURITY.md (HKEX-RNL, ZKP-RNL), SecurityProofs-5.md §11.8.3; record passages annotated.

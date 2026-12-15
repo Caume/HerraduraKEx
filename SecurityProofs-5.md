@@ -19,6 +19,8 @@
 
 ### 11.8.3 Option A — HPKS-WOTS-F: Winternitz OTS with NL-FSCX v1
 
+> **TODO #347 (v10.0.0), superseding the note below:** HFSCX-256 runs its compression at 3n/4 = 192 rounds and is production-track (conjectured) again, so HPKS-WOTS and HPKS-XMSS are no longer demo-only on its account; their current ratings are in SECURITY.md. Since TODO #351 (v11.0.0) the compression is Matyas–Meyer–Oseas (SecurityProofs-10.md §11.75). The note below is the record that preceded it (TODO #452).
+>
 > **TODO #346 (v9.5.67):** HPKS-WOTS and HPKS-XMSS are demo-only since, with HFSCX-256, whose compression function has zero proven margin against semi-free-start collisions (SecurityProofs-10.md §11.69).
 
 **Construction.**  Fix Winternitz width $w$ and set $\ell = \lceil|H_\mathrm{msg}|/\log_2 w\rceil$ where $|H_\mathrm{msg}|$ is the message-hash output length in bits.  Define the hash chain:
