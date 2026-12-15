@@ -145,3 +145,36 @@ holds the row and `spec/` together, so both move at once.
 Status: **OPEN**
 
 ---
+
+### #453: send HKEX-RNL's `m_blind` as a seed, not in full (low priority)
+
+**Priority: low.**  A wire-size improvement with no security finding behind it; do it
+only alongside another HKEX-RNL wire-format change, or when message size matters to a
+deployment.
+
+TODO #446's benchmark (`docs/BENCHMARKS.md`, "HKEX-RNL vs. ML-KEM") found that most of
+HKEX-RNL's byte gap against ML-KEM is `m_blind`.  The initiator's PUBLIC KEY carries it in
+full: 1024 coefficients at 4 bytes each, 4096 of its 6176 bytes.  ML-KEM sends a 32-byte
+seed and expands its public matrix from it.  Doing the same here would cut the initiator's
+message to about 2100 bytes (C at 2048, the seed, the nonce).  The total for an exchange
+would drop from 8384 to about 4300 bytes, still above ML-KEM-1024's 3136.
+
+What it involves:
+- Sample `a_rand` from a 32-byte seed through an expander instead of `rnl_rand_poly`'s
+  direct `/dev/urandom` reads, in all four ports.  The expander should be the suite's own
+  HFSCX-256-DS in counter mode under a new domain tag, with rejection sampling to
+  `[0, q)` as today.  Pin it in `KAT/sampler_replay.json`.
+- `m_blind`'s uniformity then rests on that expander as well as the initiator's RNG
+  (today only the RNG, TODO #89).  Write that down in SECURITY.md's HKEX-RNL row and
+  SecurityProofs-4.md, without changing the rating unless the argument requires it.
+- The PUBLIC KEY layout changes (`PEM_DER_ITEMS`, `PEM_DER_FIELD_CAPS`, the value rules,
+  `KAT/pem/`, `CliTest/` fixtures), and HYBRID-RNL-STERN's public key with it.  The
+  responder recomputes `m_blind` from the seed.
+- This breaks every stored HKEX-RNL public key, so it is **MAJOR**, with a `MIGRATING.md`
+  entry.
+- Optionally bit-pack C (12 bits a coefficient, 1536 bytes instead of 2048) in the same
+  break, which would bring the exchange to about 3300 bytes.
+
+Status: **OPEN**
+
+---

@@ -22,6 +22,9 @@ takes 7.5x ML-KEM-512's time, 4.9x ML-KEM-768's and 3.3x ML-KEM-1024's.  It send
 sends `m_blind` in full.  `docs/BENCHMARKS.md` replaces its "not yet benchmarked" section
 with these figures, the role mapping, the caveats and the no-root liboqs build.
 
+Filed TODO #453 (low priority): send HKEX-RNL's `m_blind` as a 32-byte seed instead of
+in full, which would roughly halve an exchange's bytes.  MAJOR when done.
+
 No rating, output or wire format changed.
 
 ## [20.1.5] - 2026-12-14
