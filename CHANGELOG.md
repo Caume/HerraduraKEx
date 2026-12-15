@@ -2,6 +2,26 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.1.5] - 2026-12-14
+
+**TODO #452: the "HFSCX-256 is demo-only" wording that TODO #347 and #351 left behind.**
+TODO #347 (v10.0.0) restored HFSCX-256 to production track and #351 (v11.0.0) made it
+Matyas–Meyer–Oseas, but five places still described the #346 position.  Filed during
+TODO #450 and corrected here:
+- SECURITY.md's HKEX-RNL and ZKP-RNL rows said HFSCX-256 "is demo-only since v9.5.67" and
+  that the rating "no longer has a production-track hash under it".  They now say it was
+  demo-only until #347, and rest both uses on the HFSCX-256 row's conjecture directly.
+  The old "no attacker-set chaining difference" argument answered a Davies–Meyer
+  characteristic #351 removed; a chaining difference now costs ≥ 384 trail-model bits
+  (SecurityProofs-10.md §11.75.4).
+- SecurityProofs-5.md §11.8.3 gets a #347 banner above its #346 one, as Part 6 §11.9
+  already has.
+- SECURITY.md's HSKE-NL-A1 `--aead` sentence and `hske-nla1`'s caveat in
+  `spec/generate_spec.py` sit in pre-v10.0.0 record passages, so they keep their text
+  and gain a "Superseded (TODO #452)" note.  The spec JSON is regenerated.
+
+No rating, output or wire format changed.
+
 ## [20.1.4] - 2026-12-14
 
 **TODO #450: the hashes under HPKE-Stern-KEM's FO transform, chosen from the suite's

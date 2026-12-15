@@ -657,10 +657,12 @@ SECURITY = {
                              "within 3 rounds -- the best found, not a proven least. The --aead tag is keyed hfscx-256, demo-only since #346; "
                              "the finding behind that needs a chaining difference an attacker cannot set "
                              "under an unknown key, so it does not break the tag, but the tag inherits no "
-                             "production rating from this row.",
+                             "production rating from this row. SUPERSEDED (TODO #452): TODO #347 restored hfscx-256 to "
+                             "production-track (conjectured), and since TODO #351 the tag rests on that "
+                             "row's conjecture directly rather than on the chaining-difference argument.",
                        source=["TODO.md #237", "TODO_DONE.md #210", "TODO_DONE.md #346",
                                "SecurityProofsCode/v1_mode_criterion.py", "TODO_DONE.md #347",
-                               "SecurityProofsCode/v1_mode_rounds.py"]),
+                               "SecurityProofsCode/v1_mode_rounds.py", "TODO_DONE.md #452"]),
     "hske-nla2": dict(status="production", quantum_resistant="conjectured",
                        notes="NL-FSCX v2 revolve-mode symmetric encryption -- a keyed bijection, not a stream "
                              "cipher. CONJECTURE (TODO #345): the key-averaged per-round trail cost of NL-FSCX"
