@@ -582,6 +582,8 @@ public final class Stern {
     static final int QCMDPC_DS_K      = 0x10; // session key, success path
     static final int QCMDPC_DS_Z      = 0x11; // session key, implicit-rejection path
     static final int QCMDPC_DS_ZSEED  = 0x12; // z, derived from the private polynomials
+    // 0x13-0x15 are reserved for TODO #447's FO hashes H, L, K (TODO #450,
+    // SecurityProofs-5.md §11.8.12); qcmdpc_fo_hash.py fails any other use.
 
     /** Weak-key screen bound.  5 was read off a MEASURED DFR cliff at the old
      * r=523, d=15 (TODO #218 §4).  TODO #276 believed that measurement could

@@ -8,7 +8,7 @@
 > - **Part 2 — §2–§8** (SecurityProofs-2.md): Protocol Analysis · Security Analysis · Summary Tables · Quantum Attack Analysis · Experimental Code Index
 > - **Part 3 — §9–§10** (SecurityProofs-3.md): Non-Linear Proposals · v1.4.0 Migration
 > - **Part 4 — §11–§11.8.2** (SecurityProofs-4.md): Non-linearity and Post-quantum Extensions · NL-FSCX v1/v2 · HKEX-RNL
-> - **Part 5 — §11.8.3–§11.8.11** (this file): PQ Signature Options · HPKE-Stern-KEM
+> - **Part 5 — §11.8.3–§11.8.12** (this file): PQ Signature Options · HPKE-Stern-KEM
 > - **Part 6 — §11.9** (SecurityProofs-6.md): HFSCX-256-DM
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
@@ -1118,6 +1118,8 @@ block_i = nl_fscx_revolve_v1(ROL(seed XOR i, n/8), seed XOR i, n/4)
 
 That is NL-FSCX v1 at `n/4 = 64` rounds.  It is the round count TODO #347 found insufficient for HSKE-NL-A1's keystream, which it raised to `3n/4 = 192`: 64 rounds sit at 128 trail-weight bits, below the 256-bit full-codebook bar.  The key derivation and implicit rejection use HFSCX-256-DS, which has been demo-only since TODO #346.  HKEX-RNL's row keeps production-track over HFSCX-256 because its use gives the attacker no chaining difference to set.  An FO hash over attacker-chosen `m` would need the same argument made afresh.  So promotion needs a named conjecture about the sampler hash used as a random oracle, and the primitive under it would first need to reach production-track.
 
+*Corrected and decided by TODO #450 (§11.8.12):* HFSCX-256-DS has not been demo-only since TODO #347 (v10.0.0); the HFSCX-256 row is production-track (conjectured), MMO since TODO #351.  The sentence above repeated a superseded rating.  §11.8.12 picks `H`, `L` and `K` from HFSCX-256-DS under new tags `0x13`–`0x15`, rejects the v1 sampler at either round count because it hands the attacker v1's `B`, and states the conjecture.
+
 **4. The decoder's timing still separates success from failure** (TODO #330).  Under BIKE's transform this matters more, not less: a failing ciphertext the sender generates honestly is still timed.  Production-track needs the fixed-iteration decoder TODO #330 deferred, together with a re-measurement of the failure behaviour it changes.  An imported private key is still unscreened by the weak-key test.
 
 *Superseded by TODO #448 (v20.1.3):* in C the decoder and decapsulation now take the same time on both paths, and all three Batch 10 axes read clean.  Go, Python and Java remain variable-time by construction.  The imported-key screen remains open.
@@ -1127,7 +1129,7 @@ That is NL-FSCX v1 at `n/4 = 64` rounds.  It is the round count TODO #347 found 
 1. adopt BIKE's `e = H(m)` transform (MAJOR);
 2. make the decoder fixed-iteration (done in TODO #448, which also closed decapsulation's hash branch);
 3. run the bit-for-bit differential against BIKE's reference decoder, including failures;
-4. decide the hash question in item 3.
+4. decide the hash question in item 3 (done in TODO #450, §11.8.12: HFSCX-256-DS under tags `0x13`–`0x15`).
 
 Only after all four is "Production-track (conjectured)" arguable.  Even then, the honest wording names two conjectures: BIKE's extrapolated DFR, and the sampler hash as a random oracle.
 
@@ -1143,6 +1145,98 @@ None of these touches `K1`.  The hybrid's rating can therefore be decided on the
 - the reuse of a long-lived RNL key across hybrid sessions is not analysed in this document.
 
 The re-rating is the maintainer's call and is not made here.  This review recommends taking it together with the KEM work rather than alone.
+
+### 11.8.12 The hashes under HPKE-Stern-KEM's FO transform (TODO #450)
+
+§11.8.11 item 3 asked what `H`, `L` and `K` should be once TODO #447 moves the KEM onto BIKE's transform.  Under that transform the adversary queries all three unkeyed, on inputs it chooses, and the FO proof models them as random oracles.  This section picks them from the suite's own hash.  The gate is `SecurityProofsCode/qcmdpc_fo_hash.py`, which is deterministic.
+
+**A correction first.**  §11.8.11 item 3 and TODO #450 both said HFSCX-256-DS "has been demo-only since TODO #346".  That was true only from v9.5.67 to v9.5.68.  TODO #347 (v10.0.0) raised the compression function to `3n/4 = 192` rounds and restored HFSCX-256 to "Production-track (conjectured)".  TODO #351 (v11.0.0) then moved it to Matyas–Meyer–Oseas, which put the chaining value in NL-FSCX v1's `B` input (SecurityProofs-10.md §11.75).  SECURITY.md's HFSCX-256 row has carried that rating ever since.  So the suite already has a production-track hash.  The question is whether its analysis covers an FO hash over attacker-chosen input, not whether the primitive must first be promoted.
+
+**The decision.**
+
+```
+H(m)    = the shipped weight-t sampler over 2r positions, fed by
+          block_i = HFSCX-256-DS(0x13, m || i_be32),  i = 0, 1, ...
+L(e)    = HFSCX-256-DS(0x14, e0 || e1)
+K(x, c) = HFSCX-256-DS(0x15, x || c0 || c1)
+          x = m' on success, x = z on rejection
+```
+
+- `e0`, `e1` and `c0` are r-bit polynomials serialised little-endian, as the shipped `_qcmdpc_kem_key` does.
+- `m`, `z` and `c1` are 32 bytes.
+- `z = HFSCX-256-DS(0x12, h0 || h1)` is unchanged.
+- `H` keeps the shipped draw rule (16-bit words, rejection above `floor(65536/2r)·2r`, reduction mod `2r`, duplicates dropped).  Only the source of the stream changes.  So TODO #277's sizing and ceiling carry over unchanged.
+
+Decapsulation accepts if and only if **both** the decoder succeeds **and** `H(m') = e'`, where `m' = c1 XOR L(e')`.  Decoder success is the re-encryption identity on `c0`, by the shipped decapsulation's rigidity argument.  So the pair is exactly FO's re-encryption check `c = Enc(pk, m')`.  BIKE's specification states only the second condition.  Keeping the first costs nothing, because the fixed-iteration decoder of TODO #448 computes it on both paths.  Both keys are computed and one is selected by mask, as `qcmdpc_decap_bgf` already does.
+
+Tags `0x13`, `0x14` and `0x15` are new.  `0x10` and `0x11` retire with today's key derivation, and per this repository's rule they are not reused.  The rejection key takes BIKE's form, `K(σ, c)` with `σ = z`: one function with the secret in `m`'s slot, not a separate tag.
+
+**Why not the other two candidates.**
+
+- *(a) NL-FSCX v1 at `3n/4` rounds, the shipped sampler raised as HSKE-NL-A1 was.*  Used as `H`, today's sampler `block_i = v1(ROL(m XOR i, n/8), m XOR i, rounds)` hands the attacker v1's `B` directly.  For `B ∈ {0, 2^255}` the round is affine with a nilpotent linear part (§11.75.1).  The gate reproduces both degeneracies exactly:
+  - `m = 0` gives an all-zero `block_0` at 64 rounds and at 192;
+  - at 192 rounds, `B = 2^255` makes v1 ignore `A`: four random `A` give one output, the one `m = 2^255` yields.
+
+  Its control on the control shows the same `B` does not collapse at 64 rounds, below `n/2`.  This is the shape TODO #348 removed from the Schnorr challenge and the Stern hash (§11.76.1), for the same reason.  More rounds make it worse, not better.
+
+  The keyed uses of this sampler are unaffected, because their `B` is a fresh secret seed: keygen's support draw, and today's encapsulation.
+- *(b) An NL-FSCX v3 construction.*  v3 is a keyed permutation.  Its proven conjecture (TODO #257) is about the permutation as used by HSKE-NL-A3 and `twk --v3`, not about a hash mode.  The suite's only v3 sponge is HSKE-Duplex-V3, which is rated Research.  A v3 hash would be a new primitive with no analysis behind it.
+
+**The argument, made afresh for attacker-chosen input.**  HKEX-RNL's row argued from "no attacker-set chaining difference".  That argument dates from the Davies–Meyer hash of v9.5.67, whose semi-free-start characteristic needed such a difference.  It does not transfer, because an FO hash over chosen input **does** let the attacker set chaining differences:
+- `K`'s 1 605-byte input is entirely chosen;
+- the decoder output fed to `L` is steered by the chosen `c0`;
+- every block after the first carries a chaining value the attacker influenced.
+
+The argument that does hold is MMO's (§11.75.4).  The attacker's bytes reach v1 only as `A`.  Reaching one of the four affine `B` values from a chaining value is a preimage of about `2^254` work.  The gate checks exactly that the bare IV is not one of them.  In the trail-weight model:
+- a one-block collision shape (`ΔB = 0`) costs at least 336 bits over 192 rounds;
+- a differing chaining value (`ΔB ≠ 0`) costs at least 384 bits, outside §11.70's residual;
+- both are at least 2.6× the 128-bit birthday bar.
+
+Every input has a fixed length per tag, so Merkle–Damgård length extension does not arise.  The tags separate `H`, `L` and `K` from each other and from every other site.
+
+**What the gate checks.**
+
+1. **The retired candidate.**  The degeneracies above, as controls.  The chosen `H`'s `block_0` at `m = 0` and `m = 2^255` is neither zero nor shared.
+2. **The tags.**  All 53 HFSCX-256-DS call sites across 42 files, in all four ports and the harnesses, are parsed with each tag resolved to a value.  The set in use is held to a table in both directions: `0x01, 0x05, 0x06, 0x10–0x12, 0x20–0x23, 0x30–0x33`.  No site outside the QC-MDPC KEM may use `0x13–0x15`.  **Controls:** a stray `0x14` call and a stray `0x13` constant, each injected into a copy of `herradura.h`, are both caught.
+3. **`H`'s supports.**
+   - Every `H(m)` has weight exactly `t`, and 150 distinct `m` give 150 distinct `e`.
+   - Positions folded into 64 buckets are compared with an ideal sampler on a two-sample χ² held to six times its degrees of freedom (378), §11.8.9 check (iii)'s criterion.
+   - At the deployed `2r` the statistic is 63.8; at two other moduli it is 54.5 (the retired `r = 523`) and 76.8 (BIKE-192, `r = 24659`).
+   - **Control:** a sampler confined to `[0, r)` reads 13 631, 1 829 and 19 900.
+
+   This repeats check (iii)'s transfer for the new stream, as TODO #450 required.  The weak-key screen itself is untouched: keygen's sampler does not change.
+4. **The transform, on the shipped keygen and BGF decoder.**  Over 5 keys:
+   - **Accept-control:** honest encapsulations decapsulate to the sender's key, 5/5.
+   - A sender who picks a decodable weight-`t` error itself, rather than deriving it from `m`, is rejected onto `K(z, c)`, 5/5.
+   - So is TODO #445's chosen error inside `x^j·(h1, h0)`, 5/5.
+   - **Control:** with the `H(m') = e'` check removed, the self-chosen error is accepted, 5/5.  The check is what rejects it.
+
+   This is the property `qcmdpc_chosen_error.py` §2 will be rewritten to assert once TODO #447 ships.
+
+**Cost** (exact compression counts from the padding rule, not timings):
+
+| call | input bytes | compressions |
+|---|---|---|
+| `H`, per 32-byte block | 37 | 3 |
+| `H(m)`, whole (11.7 blocks mean at BIKE-128) | — | about 35 |
+| `L(e)` | 3 083 | 98 |
+| `K(x, c)` | 1 606 | 52 |
+| today's `K` (`e0 ‖ e1 ‖ syn`) | 4 624 | 146 |
+| today's rejection key (`z ‖ syn`) | 1 574 | 51 |
+
+- **Encapsulation** goes from 146 compressions plus about 12 v1 blocks at 64 rounds, to about 185 compressions (`H` + `L` + `K`).
+- **Decapsulation** computes `z` (98 compressions, unchanged), `L`, `H` and both keys: about 335 compressions against today's 295.
+
+Both stay small beside the decoder.
+
+**Conjecture (TODO #450).**  HFSCX-256-DS under tags `0x13`, `0x14` and `0x15`, each on fixed-length input and starting from the bare IV, is indistinguishable from three independent random oracles to an adversary who chooses every input.  This includes quantum access, as the QROM FO theorems with implicit rejection require.  Evidence:
+- the trail-weight floors of §11.75.4 at 192 rounds (≥ 336 bits one-block, ≥ 384 bits for differing chaining values);
+- the fact that no attacker-chosen byte reaches v1's `B` without a `2^254` preimage;
+- no known attack.
+
+It is the HFSCX-256 row's conjecture, applied to a use that row already admits: the Schnorr challenge (`0x30`) and the Stern hash (`0x31`) hash attacker-chosen input under it since TODO #348.  It is not a bound on the real hash: the trail model is not exact for v1, and the linear hull is not measured.
+
+**What this changes.**  **No rating moves.**  HPKE-Stern-KEM stays demo-only until TODO #447 ships the transform and TODO #449 runs the differential.  Of §11.8.11's four steps, step 4 is now decided and step 2 is done.  When #447 lands, SECURITY.md's row would name two conjectures: BIKE's extrapolated DFR, and this one.  TODO #447 implements exactly the construction above, and it should re-point this gate's §4 at the shipped functions.
 
 ---
 

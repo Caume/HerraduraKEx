@@ -30084,3 +30084,49 @@ No output changed:
 #330's reason for deferring, that a fixed count changes the DFR, does not hold: the extra iterations are no-ops.  So the DFR scripts were re-run as regression checks, not as re-measurements.
 
 Status: **DONE v20.1.3** — C decoder and decapsulation no longer separate success from failure in time (three dudect axes clean); early exit removed in all four ports; outputs unchanged.
+
+---
+
+### #450: the hash under HPKE-Stern-KEM's FO transform
+
+Once #447 lands, `H` (the error sampler), `L` and `K` are used unkeyed, on inputs the
+adversary chooses, and the FO proof models them as random oracles.  Today the sampler is
+the counter-mode XOF
+`block_i = nl_fscx_revolve_v1(ROL(seed XOR i, n/8), seed XOR i, n/4)`, which is NL-FSCX
+v1 at `n/4 = 64` rounds.  TODO #347 found that round count insufficient for HSKE-NL-A1's
+keystream and raised it to `3n/4`.  The KEM's key derivation uses HFSCX-256-DS, which
+has been demo-only since TODO #346.
+
+Decide what `H`, `L` and `K` are, and state the conjecture a rating would rest on, in
+the form the production-track rows use (a named conjecture, cryptanalysis at the
+criterion, no known attack).  Candidates:
+
+- v1 at `3n/4` rounds, as for A1 after #347;
+- an NL-FSCX v3 construction;
+- HFSCX-256-DS, with the "no attacker-set chaining difference" argument HKEX-RNL's row
+  uses, made afresh for an FO hash over attacker-chosen `m`.
+
+Do this before #447 fixes the wire format.  If the sampler changes, the weak-key
+screen's transfer argument (§11.8.9 check iii) needs repeating.
+
+**Outcome (v20.1.4).**  Decided with the suite's own hash (SecurityProofs-5.md §11.8.12):
+
+- `H(m)`: the shipped weight-t sampler, fed by `block_i = HFSCX-256-DS(0x13, m || i_be32)`;
+- `L(e) = HFSCX-256-DS(0x14, e0 || e1)`;
+- `K(x, c) = HFSCX-256-DS(0x15, x || c0 || c1)`, with `x = m'` on success and `z` on rejection (BIKE's `K(σ, c)`).
+
+Decapsulation accepts only if the decoder succeeds **and** `H(m') = e'`.  Together the two conditions are FO's full re-encryption check.
+
+The premise above was stale.  HFSCX-256-DS has been production-track (conjectured) since TODO #347 (v10.0.0), and since TODO #351 (v11.0.0) it is MMO, with the chaining value in v1's B.  The "no attacker-set chaining difference" argument does not transfer to an FO hash, because the attacker does set chaining differences there.  The argument that holds is MMO's: attacker bytes reach v1 only as A, at ≥ 336 / ≥ 384 trail-model bits.
+
+Candidate (a), the v1 sampler, is rejected at either round count: as H it would let the attacker choose v1's B.  `m = 0` gives an all-zero block at 64 and at 192 rounds, and at 192 rounds `B = 2^255` makes v1 ignore A.  Candidate (b), NL-FSCX v3, has no analysed hash mode.
+
+New deterministic gate `SecurityProofsCode/qcmdpc_fo_hash.py`, with every control shown to fire:
+- §1 v1's degeneracies, reproduced;
+- §2 a tag census over 53 call sites in 42 files, with `0x13`–`0x15` reserved;
+- §3 H's supports against an ideal sampler at three moduli (check iii's transfer, repeated);
+- §4 a reference transform on the shipped keygen and decoder: honest encapsulations accept; self-chosen errors and #445's codeword error are rejected.
+
+No rating moved.
+
+Status: **DONE v20.1.4** — H, L, K = HFSCX-256-DS under tags 0x13–0x15 with a named random-oracle conjecture; the v1 sampler rejected as H; new gate qcmdpc_fo_hash.py.

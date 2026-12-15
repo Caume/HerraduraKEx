@@ -2,6 +2,44 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [20.1.4] - 2026-12-14
+
+**TODO #450: the hashes under HPKE-Stern-KEM's FO transform, chosen from the suite's
+own hash.**  Once TODO #447 adopts BIKE's `e = H(m)` transform, `H`, `L` and `K` are
+queried unkeyed on attacker-chosen input and modelled as random oracles.
+SecurityProofs-5.md §11.8.12 fixes them:
+- `H(m)` is the shipped weight-t sampler, fed by `HFSCX-256-DS(0x13, m || i_be32)`;
+- `L(e) = HFSCX-256-DS(0x14, e0 || e1)`;
+- `K(x, c) = HFSCX-256-DS(0x15, x || c0 || c1)`, with `x = m'` or `z`.
+
+Decapsulation accepts only if the decoder succeeds and `H(m') = e'`, which is FO's full
+re-encryption check.  The section states a named conjecture for the three tagged hashes.
+- **A stale premise is corrected.**  §11.8.11 and the TODO called HFSCX-256-DS
+  "demo-only since TODO #346".  It has been production-track (conjectured) since
+  TODO #347 (v10.0.0), and MMO since TODO #351 (v11.0.0).
+- **The v1 sampler is rejected as `H` at either round count.**  It would hand the
+  attacker v1's B: `m = 0` gives an all-zero block at 64 and 192 rounds, and at 192
+  rounds `B = 2^255` makes v1 ignore A.
+- **NL-FSCX v3 is rejected.**  It has no analysed hash mode.
+- New deterministic gate `SecurityProofsCode/qcmdpc_fo_hash.py`, with every control
+  shown to fire:
+  - v1's degeneracies, reproduced;
+  - a tag census of 53 HFSCX-256-DS call sites in all four ports, held to a table in
+    both directions, with `0x13`–`0x15` reserved;
+  - H's supports against an ideal sampler at three moduli (χ² 63.8, 54.5 and 76.8,
+    bound 378);
+  - a reference transform on the shipped keygen and decoder.  Honest encapsulations
+    accept.  A self-chosen error and TODO #445's codeword error are both rejected
+    onto `K(z, c)`; without the `H(m') = e'` check, the self-chosen error is accepted.
+- The new gate and `qcmdpc_chosen_error.py` get `gate_durations.json` entries.  Without
+  them, the six-shard plan estimated one shard over its 1200 s budget.  COVERAGE_COUNTS:
+  131 gates, 32 sampling.
+- The four ports' QC-MDPC tag blocks now carry a comment reserving `0x13`–`0x15`.  The
+  comment changes no code.
+- SECURITY.md's HPKE-Stern-KEM row names the decision and the conjecture.  TODO #447 now
+  specifies the construction.  The Part 5 range is now §11.8.3–§11.8.12.
+- No rating, output or wire format changed.
+
 ## [20.1.3] - 2026-12-14
 
 **TODO #448: the QC-MDPC decoder and decapsulation no longer leak success vs. failure

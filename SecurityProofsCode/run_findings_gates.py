@@ -457,6 +457,11 @@ SAMPLED_GATES = {
         "the same keys and errors (TODO #445).  The verdict is algebraic in any "
         "case: t positions of the weight-2d codeword (h1, h0) share a syndrome "
         "with their weight-(2d - t) complement, for every key"),
+    "qcmdpc_fo_hash.py": ("exact", None,
+        "Calls the suite's qcmdpc_keygen with EXPLICIT seeds, and draws every m, "
+        "error and ideal-sampler comparison from random.Random(--seed), so every "
+        "run computes the same keys, supports and chi-square values (TODO #450).  "
+        "§1 and §2 are exact in any case: v1's affine-B collapse and the tag census"),
     "qcmdpc_dfr_weak_keys.py": ("negligible", None,
         "RESTS ON AN ARGUMENT.  §1 pins the shipped decoder against a "
         "per-position reference (exact per drawn instance) and §6's oracle check "
