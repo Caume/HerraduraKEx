@@ -355,6 +355,22 @@ SAMPLED_GATES = {
         "witness is a genuine preimage is decided from the instance before "
         "any proof is built, independent of the outcome"),
     # ── negligible, with the rate derived ───────────────────────────────────
+    "rnl_key_reuse.py": ("negligible", 5.2e-11,
+        "Every gate is a count of EXACTLY recovered private-key coefficients, "
+        "and the readout is noise-free by construction, so the only way the "
+        "finding can fail to reproduce is a key draw whose filler contribution "
+        "crosses a bucket boundary.  The crafted C_A puts the three products at "
+        "c = 0, 24576 and 40961, each 2048 from the nearest boundary of "
+        "floor((8c + q/4)/q); the n/4 filler coefficients lift to 16 and are hit "
+        "by CBD(1) coefficients, so the perturbation is a sum of n/4 terms in "
+        "[-16, 16] and Hoeffding bounds a crossing by 2*exp(-2048^2 / (2*(n/4)*16^2)) "
+        "-- 2.6e-14 at the deployed n = 1024 and 5.4e-56 at n = 256, the smaller "
+        "ring being SAFER because it has fewer fillers.  About 2048 coefficients "
+        "are read per run (both widths, plus three CLIs at n = 256), so the union "
+        "bound is 5.2e-11, dominated entirely by the n = 1024 term.  Section 1's "
+        "accept-control, section 2's guard checks and section 5's control are "
+        "exact; section 5 asserts only that an honest C_A stays below n/2 "
+        "recovered, against a measured 33% where the finding is 100%"),
     "hkex_gf_test.py": ("negligible", 1.2e-6,
         "Test 3 gates `hits == 0` where Eve's linear attack succeeds only by "
         "collision, at 2^-n over TRIALS = 5000 at n = 32: 5000 * 2^-32.  Its "

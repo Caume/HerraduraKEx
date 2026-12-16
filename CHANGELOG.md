@@ -2,6 +2,80 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [21.0.1] - 2026-12-15
+
+**TODO #451: HYBRID-RNL-STERN stays demo-only, and the reason is replaced — the two
+halves swapped roles.**  TODO #445 (§11.8.11) had found that the hybrid need not follow
+the KEM, since its combiner is a PRF in either key and every KEM finding reaches only
+`K2`, so the open question was whether to re-rate it on its production-track HKEX-RNL
+half.  Both prerequisites the TODO named were settled first, and the second answered the
+rating question in the opposite direction (SecurityProofs-5.md §11.8.13):
+
+- **the combiner argument is written down.**  `K1 || K2` fill blocks 0 and 1 of
+  HFSCX-256's 32-byte Merkle-Damgard chain apart from the leading `0x05` tag byte, so the
+  first attacker-controlled byte lands in block 2 over a chaining value that is already a
+  function of both keys.  An adversary knowing one key cannot set a chaining difference,
+  and §11.75.4 prices one at at least 384 trail-model bits.  At a fixed `(n, r)` every
+  input has the same length, so the secret-prefix construction is prefix-free and length
+  extension over Merkle-Damgard does not apply.
+- **a reused long-lived HKEX-RNL key is RECOVERED, not merely leaked**, which inverts the
+  TODO's premise: the RNL half is the one that collapses under key reuse, and the KEM half
+  — whose proof gap #447 closed and whose decoder #449 settled — is what survives, since
+  recovering `s_B` does not yield the QC-MDPC private key.  Filed as **TODO #456**, which
+  holds the protocol decision; no rating moved for it, and the HKEX-RNL row is untouched.
+
+So `SECURITY.md`'s hybrid row keeps **Demo-only** and states the new reason.  An EPHEMERAL
+responder key is unaffected by any of this, and Ring-LWR is not weakened.
+
+**TODO #456 (filed, OPEN): the recovery itself.**  `SecurityProofsCode/rnl_key_reuse.py`
+is a new findings gate that recovers **every coefficient** of a long-lived HKEX-RNL private
+key in TWO handshakes — one recovers exactly half — through the C, Go and Python CLIs on
+the real PEM wire, at `n = 256` and at the deployed `n = 1024`, for `--algo hkex-rnl` and
+in C for `--algo hybrid-rnl-stern`.  The responder publishes a 2-bit cross-rounding hint
+for `n/2` coefficients of `s_B * lift(C_A)` while reconciliation consumes only
+`key_bits/2 = 128`, and `C_A` is peer-supplied: a `C_A` with one coefficient at `3p/8` (an
+odd eighth of `q`, so `+1` and `-1` land in buckets differing mod 4) and ones elsewhere
+turns each hint value into a direct readout of one secret coefficient.  `rnl_validate_pub`
+and `rnl_validate_m_blind` both accept it — they bound non-sparseness and range, which it
+clears.  The gate's control runs the same readout against a genuine peer `C_A` and drops
+to chance level.
+
+**TODO #451 also reviewed the inherited DFR, and added the test that is actually
+available.**  `qcmdpc_dfr_weak_keys.py` §3's extrapolated figure is a point estimate that
+does not survive an error bar: propagating the four points' binomial uncertainty gives a
+95% band about 22 bits wide, and weighting them by that variance — the standard choice
+when trial counts differ sixfold — moves the estimate 29 bits, because the first two points
+sit in saturation at 75.5% and 31.67% where a rate bounded by 1 cannot be log-linear.
+Extending the grid is not the answer either (`r = 10200` needs ~2.6M trials, `r = 10500`
+~7.4e9), so §11.8.7 now says that number should not be read as a bound on the deployed
+DFR.  `qcmdpc_bike_differential.py` gained **§6**, which compares the two decoders'
+**failure sets** rather than two rates, at three odd block lengths spanning the waterfall —
+73.6%, 35.5% and 4.33% over 3100 inputs, 938 failures among them — and finds them
+identical on every input: the decoders fail on the
+same inputs, so their DFR curves coincide as functions wherever failure is observable.  §6
+states plainly the bound it cannot give — zero divergences in `n` inputs bounds the
+probability the decoders differ by about `3/n`, which is `2^-10` for `n` in the thousands
+and improves only with `log n`, so no sample will ever carry `2^-128`.  The inherited
+figure rests on code identity, never on a measurement of the deployed rate.  Its own
+negative control (NbIter 5 -> 6) fires on the failure-set test.
+
+One trap is recorded because it looks exactly like a finding: BIKE's reference assumes the
+last byte of an `r`-bit polynomial is partial, which holds for every block length it ships
+because those are prime.  At a multiple of 8 it zeroes that byte and fails MORE often than
+the shipped decoder (46 against 37 in 60 inputs at `r = 9608`), so §6's grid is odd
+throughout and asserts the constraint.  `r = 9700`, used by §4 and by
+`qcmdpc_dfr_weak_keys.py`, is even but not a multiple of 8 and was never affected.
+
+**CI: a seventh findings shard.**  The shard partition is balanced from MEASURED runner
+seconds and costs an unmeasured gate at 120 s.  With `qcmdpc_bike_differential.py` (#449)
+and `rnl_key_reuse.py` both unmeasured, that nominal 240 s put the busiest of six shards
+at 1216 s against the 1200 s budget and `--verify-shards 6` failed.  A seventh shard is the
+remedy the runner names, and was preferred to writing a local figure into a file whose
+header says the seconds are the runner's — `rnl_key_reuse.py` takes about 1 s locally, so
+its 120 s is a large overestimate and a `--record-durations` refresh may let this return to
+six.  Counts: findings gates 132 -> 133, fresh-sampling census 32 -> 33.  Part 5's range is
+now §11.8.3–§11.8.13, still 693 math expressions.
+
 ## [21.0.0] - 2026-12-15
 
 **TODO #447: HPKE-Stern-KEM uses BIKE's `e = H(m)` transform.  MAJOR: ciphertexts,

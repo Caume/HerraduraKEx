@@ -30262,3 +30262,57 @@ private supports.
 Status: **DONE v21.0.0** — SecurityProofsCode/qcmdpc_bike_differential.py builds BIKE's reference decoder (awslabs/bike-kem, pinned commit and file digest, portable path) beside copies of the shipped C decoder and runs the shipped Python one: thresholds agree at every syndrome weight 0..12323, and 1,200 inputs (367 failures, at r = 9700 and at the deployed r with t = 160) agree bit for bit, failures included; six negative controls fire, among them NbIter 5 -> 6, which matches every success and no failure; CI's findings shards fetch the reference; no rating moves.
 
 ---
+
+### #451: decide HYBRID-RNL-STERN's rating
+
+#445 (§11.8.11) found that the hybrid need not follow the KEM.  Its session key is
+`HFSCX-256-DS(0x05, K1 ‖ K2 ‖ transcript ‖ tag)`, and with a combiner that is a PRF in
+either key, every HPKE-Stern-KEM finding reaches only `K2`:
+
+- the sender-chosen-error mismatch;
+- the GJS reaction search;
+- the decode timing leak.
+
+So the hybrid can be rated on its HKEX-RNL half, which is "Production-track
+(conjectured PQ-resistant)".  SECURITY.md currently says "demo-only for the KEM half's
+reasons", which is the conservative reading.
+
+**This is a maintainer decision.**  The choice is between:
+
+- keeping demo-only until #447–#450 land;
+- re-rating it to match HKEX-RNL, with the row saying the KEM half contributes **no**
+  claim.
+
+Before a re-rating, two things need settling:
+
+- write the combiner argument down: the secret `K1 ‖ K2` blocks come first, so no
+  attacker-set chaining difference reaches HFSCX-256's semi-free-start characteristic;
+- analyse the reuse of a long-lived RNL key across hybrid sessions, which no document
+  covers yet (reconciliation-based RLWE has a signal-leakage literature on key reuse).
+
+The reconciliation hint stays unauthenticated either way.  `spec/check_security_md.py`
+holds the row and `spec/` together, so both move at once.
+
+**Outcome (v21.0.1).**  Decided: the rating STAYS demo-only and its stated reason is
+replaced (SecurityProofs-5.md §11.8.13, SECURITY.md's row).  Both prerequisites were
+settled first, and the second decided the question:
+
+- the combiner argument is written down (§11.8.13 item 1).  `K1 || K2` fill blocks 0 and
+  1 of HFSCX-256's 32-byte Merkle-Damgard chain apart from the leading `0x05` tag byte, so
+  the first attacker-controlled byte lands in block 2 over a chaining value that is a
+  function of both keys: an adversary knowing one key cannot set a chaining difference, and
+  §11.75.4 prices one at >= 384 trail-model bits.  At a fixed (n, r) every input has the
+  same length, so the secret-prefix construction is prefix-free and length extension does
+  not apply.
+- the key-reuse analysis found a key RECOVERY, not a leak (§11.8.13 item 2), which
+  **inverts the premise of this TODO**.  The hybrid cannot be rated on its RNL half,
+  because that is the half that collapses under key reuse; the KEM half is what survives,
+  since recovering `s_B` does not yield the QC-MDPC private key.  So #447 and #449 moved
+  the KEM half out of the binding position and key reuse took its place.
+
+The reconciliation hint stays unauthenticated, as the entry said it would either way.  The
+protocol-level question the recovery raises — whether a reusable long-lived HKEX-RNL key
+should be permitted at all — is NOT decided here: it is TODO #456, because it is about the
+shipped protocol rather than about this rating.
+
+Status: **DONE v21.0.1** — stays demo-only; reason replaced (key reuse on the RNL half, not the KEM half), combiner argument written down, #456 filed for the protocol question.

@@ -54,39 +54,6 @@ Status: **OPEN**
 
 ---
 
-### #451: decide HYBRID-RNL-STERN's rating
-
-#445 (§11.8.11) found that the hybrid need not follow the KEM.  Its session key is
-`HFSCX-256-DS(0x05, K1 ‖ K2 ‖ transcript ‖ tag)`, and with a combiner that is a PRF in
-either key, every HPKE-Stern-KEM finding reaches only `K2`:
-
-- the sender-chosen-error mismatch;
-- the GJS reaction search;
-- the decode timing leak.
-
-So the hybrid can be rated on its HKEX-RNL half, which is "Production-track
-(conjectured PQ-resistant)".  SECURITY.md currently says "demo-only for the KEM half's
-reasons", which is the conservative reading.
-
-**This is a maintainer decision.**  The choice is between:
-
-- keeping demo-only until #447–#450 land;
-- re-rating it to match HKEX-RNL, with the row saying the KEM half contributes **no**
-  claim.
-
-Before a re-rating, two things need settling:
-
-- write the combiner argument down: the secret `K1 ‖ K2` blocks come first, so no
-  attacker-set chaining difference reaches HFSCX-256's semi-free-start characteristic;
-- analyse the reuse of a long-lived RNL key across hybrid sessions, which no document
-  covers yet (reconciliation-based RLWE has a signal-leakage literature on key reuse).
-
-The reconciliation hint stays unauthenticated either way.  `spec/check_security_md.py`
-holds the row and `spec/` together, so both move at once.
-
-Status: **OPEN**
-
----
 
 ### #453: send HKEX-RNL's `m_blind` as a seed, not in full (low priority)
 
@@ -197,3 +164,59 @@ Answer in a short analysis before any code:
 Status: **OPEN**
 
 ---
+
+### #456: a reused long-lived HKEX-RNL key is recovered from the reconciliation hint
+
+Found while settling TODO #451's second prerequisite, and verified end-to-end:
+`SecurityProofsCode/rnl_key_reuse.py` recovers **every coefficient** of a long-lived
+HKEX-RNL private key in TWO handshakes, through the C, Go and Python CLIs on the real PEM
+wire, at `n = 256` and at the deployed `n = 1024`, for `--algo hkex-rnl` and (in C) for
+`--algo hybrid-rnl-stern`.  One handshake recovers exactly half.  The analysis is
+SecurityProofs-5.md §11.8.13 item 2; the mechanism:
+
+- the responder publishes `hint[i] = floor((8*K_poly[i] + q/4) / q) mod 4` for `n/2`
+  coefficients of `K_poly = s_B * lift(C_A)`, and `C_A` is PEER-SUPPLIED;
+- a `C_A` with one coefficient at `3p/8` — an odd eighth of `q`, so `+1` and `-1` land in
+  buckets differing mod 4 — and ones elsewhere turns each hint value into a direct readout
+  of one secret coefficient (`0 -> 0`, `3 -> +1`, `1 -> -1`), the fillers perturbing the
+  product by a few hundred against a bucket width of `q/8 = 8192`;
+- a second query moves the large coefficient to `x^(n/2)` and reads the rest through the
+  negacyclic wrap;
+- `rnl_validate_pub` and `rnl_validate_m_blind` both ACCEPT it: they bound non-sparseness
+  and range, which this `C_A` clears.
+
+**This is not a weakness in Ring-LWR and an ephemeral responder key is untouched.**  It is
+a protocol fact about publishing a reconciliation signal computed with a long-lived secret
+on attacker-chosen input, and the shipped usage is the vulnerable one: `genpkey --algo
+hkex-rnl` writes a key FILE, `kex` consumes it with `--our`, and no document requires it to
+be single-use.  SECURITY.md's HKEX-RNL row names the unauthenticated hint and `m_blind`'s
+dependence on the initiator's RNG, and says nothing about key lifetime.
+
+**This is a maintainer decision, and the rating hangs on it.**  TODO #451 left the HKEX-RNL
+row's "Production-track (conjectured PQ-resistant)" rating untouched on purpose, because
+the options are protocol changes rather than wording:
+
+- **document ephemerality only** — state that an HKEX-RNL private key is single-use and
+  that reuse is out of model.  Cheapest, and leaves a footgun the CLI does not prevent;
+- **enforce it** — make the responder refuse a key it has already answered with, or drop
+  long-lived RNL keys from `kex` entirely.  MAJOR: it removes a shipped usage;
+- **narrow the hint** — publish only the `key_bits/2 = 128` coefficients reconciliation
+  actually consumes instead of `n/2 = 512`.  Reduces the margin by 4x and is a wire-format
+  change (MAJOR), but does NOT fix the attack: 128 coefficients per query still recover the
+  key in eight.
+- **screen `C_A` for structure** — strengthen `rnl_validate_pub` beyond non-sparseness and
+  range.  Unproven: this `C_A` is easy to spot, but nothing bounds a stealthier one, and a
+  guard that must distinguish honest from adversarial ring elements is the hard shape.
+
+Two things are unresolved and should be settled before choosing, since they decide whether
+the first option is tenable:
+
+- whether an honest-looking UNIFORM `C_A` leaks recoverably over many sessions.  Each
+  session hands the attacker `1024` bits about `s_B` at the deployed `n` against a secret
+  of about `1536` bits of entropy, so the information is there; turning it into a recovery
+  needs lattice/belief-propagation work nobody has done here.  If it does, ephemerality is
+  not merely advisable but mandatory, and passive observation suffices;
+- whether the same shape reaches the other reconciliation users — `hpake_login_demo`'s
+  inline exchange, and any caller using the suite's `_rnl_agree` directly.
+
+Status: **OPEN**

@@ -65,7 +65,7 @@ SecurityProofs-1.md        — §1: Algebraic Foundations (300 math expressions)
 SecurityProofs-2.md        — §2–§8: Protocol, security and quantum analysis · summary tables (409 math expressions)
 SecurityProofs-3.md        — §9–§10: Non-Linear Proposals · v1.4.0 Migration (409 math expressions)
 SecurityProofs-4.md        — §11–§11.8.2: NL-FSCX v1/v2 · HKEX-RNL (683 math expressions)
-SecurityProofs-5.md        — §11.8.3–§11.8.12: PQ signature options · HPKE-Stern-KEM (693 math expressions)
+SecurityProofs-5.md        — §11.8.3–§11.8.13: PQ signature options · HPKE-Stern-KEM (693 math expressions)
 SecurityProofs-6.md        — §11.9: HFSCX-256-DM (131 math expressions)
 SecurityProofs-7.md        — §11.10–§11.13, §11.15–§11.33: ZKP extensions · research reviews (701 math expressions)
 SecurityProofs-8.md        — §11.34–§11.36: NL-FSCX v3 · asymptotic slopes (436 math expressions)
@@ -324,8 +324,8 @@ python3 SecurityProofsCode/hkex_gf_test.py
 python3 SecurityProofsCode/qcmdpc_bgf_variants.py --quick   # ~11 min; --full ~72 min
 python3 SecurityProofsCode/run_findings_gates.py --list     # the set, incl. NON_GATING
 python3 SecurityProofsCode/run_findings_gates.py            # all gates, --quick; ~120 min on an aarch64 SBC
-python3 SecurityProofsCode/run_findings_gates.py --shard 2/6  # one CI shard (TODO #391)
-python3 SecurityProofsCode/run_findings_gates.py --verify-shards 6  # the partition CI uses
+python3 SecurityProofsCode/run_findings_gates.py --shard 2/7  # one CI shard (TODO #391)
+python3 SecurityProofsCode/run_findings_gates.py --verify-shards 7  # the partition CI uses
 ```
 
 ## Core Cryptographic Architecture
