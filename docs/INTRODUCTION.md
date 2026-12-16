@@ -1066,13 +1066,17 @@ in the ciphertext -- so anyone holding the ciphertext and the public key could
 decrypt it, and v20.0.0 (TODO #413) removed its `enc`/`dec` (an `hpke-stern` key
 remains a Stern signing key) -- while `--algo hpke-stern-kem` ships a real Black-Gray-Flip (BGF) QC-MDPC decoder
 (`qcmdpc_keygen`/`qcmdpc_encap`/`qcmdpc_decap_bgf`) and needs no plaintext error
-vector at decapsulation.  The KEM tag is still demo-only, for a different reason:
+vector at decapsulation.  Since v21.0.0 (TODO #447) it uses BIKE's transform: the
+sender draws a random m, derives the error as e = H(m), and sends m masked by a hash
+of e alongside the syndrome, so decapsulation can check that the error it decoded is
+the one m generates.  The KEM tag is still demo-only, for a different reason:
 since v7.0.0 it runs at BIKE-128's parameters (r = 12323, d = 71, t = 134), which
 replaced a toy set whose decoding-failure rate was ~2^-8.6 where IND-CCA2 needs
 2^-128.  At the new parameters the DFR is not measurable here at all, so 2^-128 is
 inherited from BIKE's published analysis rather than established in this repo --
 and what ships is a reimplementation of BIKE's decoder, checked by testing rather
-than proof.  See `SECURITY.md` and SecurityProofs-5.md §11.8.7.
+than proof -- since v21.0.0 (TODO #449) bit for bit against BIKE's own reference
+decoder, on decoding failures as well as successes.  See `SECURITY.md` and SecurityProofs-5.md §11.8.7.
 
 → SP2 §8.2 for the formal Niederreiter description.
 → TUT for HPKE-Stern-F API usage.

@@ -2186,6 +2186,9 @@ class _QcMdpcPrf:
         self._buf = b""
         self._pos = 0
 
+    def _refill(self) -> bytes:
+        return _qcprf_refill(self._seed, self._ctr)
+
     def word(self, nbytes: int) -> int:
         """The next nbytes of keystream, big-endian.
 
@@ -2194,7 +2197,7 @@ class _QcMdpcPrf:
         every block divides evenly and nothing is discarded at all.
         """
         if self._pos + nbytes > len(self._buf):
-            self._buf = _qcprf_refill(self._seed, self._ctr)
+            self._buf = self._refill()
             self._ctr += 1
             self._pos = 0
         w = int.from_bytes(self._buf[self._pos:self._pos + nbytes], "big")
@@ -2302,11 +2305,14 @@ def _qcp_inv(h: int, r: int) -> int:
 
 # ── FO transform with implicit rejection + weak-key screen (TODO #235) ──
 # Domain-separation tags in hfscx_256_ds's namespace (0x01/0x02/0x03 taken).
-_QCMDPC_DS_K     = 0x10   # session key, success path
-_QCMDPC_DS_Z     = 0x11   # session key, implicit-rejection path
 _QCMDPC_DS_ZSEED = 0x12   # z, derived from the private polynomials
-# 0x13-0x15 are reserved for TODO #447's FO hashes H, L, K (TODO #450,
-# SecurityProofs-5.md §11.8.12); qcmdpc_fo_hash.py fails any other use.
+# BIKE's FO transform (TODO #447), with the hashes TODO #450 fixed
+# (SecurityProofs-5.md §11.8.12).  0x10 and 0x11, the pre-#447 session-key
+# tags, are retired; qcmdpc_fo_hash.py fails any other use of 0x13-0x15.
+_QCMDPC_DS_H     = 0x13   # H: m -> e, the sampler's keystream
+_QCMDPC_DS_L     = 0x14   # L: e -> the 32-byte mask on m
+_QCMDPC_DS_K     = 0x15   # K: (m or z, c0, c1) -> session key
+_QCMDPC_MBYTES   = 32     # m, c1 and z are 32 bytes
 
 # Weak-key screen bound.  5 was read off a MEASURED DFR cliff at the old r=523,
 # d=15 (TODO #218 §4).  TODO #276 believed that measurement could not be
@@ -2345,16 +2351,44 @@ def qcmdpc_key_is_strong(sup0, sup1) -> bool:
             _qcmdpc_max_multiplicity(sup1, r) <= _QCMDPC_MAX_MULT)
 
 
-def _qcmdpc_kem_key(e0: int, e1: int, syn: int) -> int:
-    """K = HFSCX-256-DS(0x10, e0 || e1 || syn), the success path.
+class _QcMdpcHStream(_QcMdpcPrf):
+    """H's keystream (TODO #447): block_i = HFSCX-256-DS(0x13, m || i_be32).
+
+    Only the refill differs from _QcMdpcPrf, so H is the shipped sampler --
+    word, uniform_idx and sparse_support unchanged -- over a different stream."""
+
+    def __init__(self, m: bytes):
+        super().__init__(0)
+        self._m = bytes(m)
+
+    def _refill(self) -> bytes:
+        return hfscx_256_ds(_QCMDPC_DS_H, self._m + self._ctr.to_bytes(4, 'big'))
+
+
+def _qcmdpc_fo_h(m: bytes):
+    """(e0, e1, e1's support) = H(m): weight exactly t over 2r positions."""
+    r, t = _QCMDPC_R, _QCMDPC_T
+    sup_e = _QcMdpcHStream(m).sparse_support(2 * r, t)
+    e0 = sum(1 << j for j in sup_e if j < r)
+    sup_e1 = {j - r for j in sup_e if j >= r}
+    e1 = sum(1 << j for j in sup_e1)
+    return e0, e1, sup_e1
+
+
+def _qcmdpc_fo_l(e0: int, e1: int) -> bytes:
+    """L(e0, e1) = HFSCX-256-DS(0x14, e0 || e1), r-bit little-endian each."""
+    rb = (_QCMDPC_R + 7) // 8
+    return hfscx_256_ds(_QCMDPC_DS_L, e0.to_bytes(rb, 'little') + e1.to_bytes(rb, 'little'))
+
+
+def _qcmdpc_fo_k(x: bytes, c0: int, c1: bytes) -> int:
+    """K(x, c0, c1) = HFSCX-256-DS(0x15, x || c0 || c1), x = m or z.
 
     Domain-separated because HFSCX-256 is Merkle-Damgard and FO re-encryption
-    hashes attacker-influenced data; the syndrome is bound in so a key is only
-    ever valid for the ciphertext it came from."""
+    hashes attacker-influenced data; the whole ciphertext is bound in so a key
+    is only ever valid for the ciphertext it came from."""
     rb = (_QCMDPC_R + 7) // 8
-    buf = (e0.to_bytes(rb, 'little') + e1.to_bytes(rb, 'little') +
-           syn.to_bytes(rb, 'little'))
-    return int.from_bytes(hfscx_256_ds(_QCMDPC_DS_K, buf), 'big')
+    return int.from_bytes(hfscx_256_ds(_QCMDPC_DS_K, x + c0.to_bytes(rb, 'little') + c1), 'big')
 
 
 def _qcmdpc_z_seed(sup0, sup1) -> bytes:
@@ -2401,27 +2435,26 @@ def qcmdpc_keygen(seed_int: int | None = None):
 
 
 def qcmdpc_encap(h_pub: int, seed_int: int | None = None):
-    """Encapsulate: sample error e=(e0,e1) of weight t; return (syndrome, K).
+    """Encapsulate with BIKE's transform (TODO #447): return (c0, c1, K).
 
-    K = hfscx_256(e0||e1).  No e' transmitted — BGF decoder recovers it.
+    m = the PRF's first 32 bytes; (e0, e1) = H(m);
+    c0 = e0 + e1·h_pub;  c1 = m XOR L(e0, e1);  K = K(m, c0, c1).
+    The sender chooses m, not e, which is what lets decapsulation check
+    H(m') = e' (TODO #445's finding).  No e' transmitted — BGF decodes it.
     """
     import os
     if seed_int is None:
         seed_int = int.from_bytes(os.urandom(KEYBITS // 8), 'big') & _QCMDPC_MASK
     prf = _QcMdpcPrf(seed_int)
-    r, t = _QCMDPC_R, _QCMDPC_T
-    sup_e = prf.sparse_support(2 * r, t)
-    e0 = sum(1 << j for j in sup_e if j < r)
-    sup_e1 = {j - r for j in sup_e if j >= r}
-    e1 = sum(1 << j for j in sup_e1)
+    m = b''.join(prf.word(4).to_bytes(4, 'big') for _ in range(_QCMDPC_MBYTES // 4))
+    e0, e1, sup_e1 = _qcmdpc_fo_h(m)
     # h_pub · e1 through the SPARSE helper.  _qcp_mul loops over its SECOND
     # argument, so _qcp_mul(e1, h_pub, r) walked the dense operand's ~r/2 set
     # bits where the support has ~t/2: measured 26.487 ms against 0.125 ms on
-    # one draw, 212x, bit-identical (convolution commutes).  Encapsulation goes
-    # 104.3 ms to 76.2 ms rather than 212x faster because what is left is the
-    # 4623-byte HFSCX-256 call, 70.7 ms of it (TODO #332).
-    syn = e0 ^ _qcp_mul_sparse(h_pub, sup_e1, r)
-    return syn, _qcmdpc_kem_key(e0, e1, syn)
+    # one draw, 212x, bit-identical (convolution commutes) (TODO #332).
+    c0 = e0 ^ _qcp_mul_sparse(h_pub, sup_e1, _QCMDPC_R)
+    c1 = bytes(a ^ b for a, b in zip(m, _qcmdpc_fo_l(e0, e1)))
+    return c0, c1, _qcmdpc_fo_k(m, c0, c1)
 
 
 def _qcmdpc_counters(s: int, sup, r: int, full: int, nb: int) -> list:
@@ -2528,31 +2561,38 @@ def qcmdpc_bgf_decode(syn_pub: int, h0: int, sup0: set, sup1: set) -> tuple | No
     return (e0, e1) if s == 0 else None
 
 
-def qcmdpc_decap_bgf(syn: int, sup0: set, sup1: set, h0: int) -> int:
-    """Decapsulate — FO with implicit rejection (TODO #235 Part 2).
+def qcmdpc_decap_bgf(syn: int, c1: bytes, sup0: set, sup1: set, h0: int) -> int:
+    """Decapsulate — BIKE's FO transform with implicit rejection (TODO #235
+    Part 2; transform since TODO #447).
 
-    Always returns a key.  On a decoding failure, a wrong-weight error, or any
-    other malformed ciphertext, the key is a pseudorandom function of the
-    private key and the ciphertext rather than None: the caller cannot tell the
-    two apart, which is what removes the GJS reaction oracle of TODO #218 §5.
-    A DFR event now surfaces as a shared secret the peer disagrees with.
+    Always returns a key.  The decoder recovers e' from c0 = syn,
+    m' = c1 XOR L(e'), and the key is K(m', c0, c1) only if the decoder
+    succeeded AND H(m') = e'; otherwise it is K(z, c0, c1), a pseudorandom
+    function of the private key and the ciphertext.  The caller cannot tell
+    the two apart, which is what removes the GJS reaction oracle of TODO #218
+    §5.  A DFR event surfaces as a shared secret the peer disagrees with.
 
-    Rigidity check.  "Re-encrypt and compare" reduces exactly to a weight check
-    here: qcmdpc_bgf_decode succeeds only when the running syndrome reaches
-    zero, i.e. e0·h0 + e1·h1 == syn·h0, and h0 is invertible by construction, so
-    that holds iff e0 + e1·h_pub == syn — the re-encryption identity.  Only the
-    weight of e' is left to check, so decapsulation needs no h_pub.
+    Rigidity check.  Decoder success is the re-encryption identity on c0:
+    qcmdpc_bgf_decode succeeds only when e0·h0 + e1·h1 == c0·h0, and h0 is
+    invertible by construction, so that holds iff e0 + e1·h_pub == c0.
+    H(m') = e' is the rest of FO's re-encryption: (c0, c1) is then exactly
+    what an honest sender holding m' sends.  Before TODO #447 only wt(e') = t
+    was checked, and a sender could pick any decodable e — including #445's,
+    which never decodes.  H(m') has weight t, so the weight check is subsumed.
 
     Callers that genuinely need the failure signal — the analysis scripts and
     the DFR measurements — must call qcmdpc_bgf_decode directly."""
+    c1 = bytes(c1)
+    if len(c1) != _QCMDPC_MBYTES:
+        raise ValueError(f"qcmdpc_decap_bgf: c1 is {len(c1)} bytes, expected {_QCMDPC_MBYTES}")
     result = qcmdpc_bgf_decode(syn, h0, sup0, sup1)
     if result is not None:
         e0, e1 = result
-        if bin(e0).count('1') + bin(e1).count('1') == _QCMDPC_T:
-            return _qcmdpc_kem_key(e0, e1, syn)
-    rb = (_QCMDPC_R + 7) // 8
-    buf = _qcmdpc_z_seed(sup0, sup1) + syn.to_bytes(rb, 'little')
-    return int.from_bytes(hfscx_256_ds(_QCMDPC_DS_Z, buf), 'big')
+        m2 = bytes(a ^ b for a, b in zip(c1, _qcmdpc_fo_l(e0, e1)))
+        g0, g1, _ = _qcmdpc_fo_h(m2)
+        if g0 == e0 and g1 == e1:
+            return _qcmdpc_fo_k(m2, syn, c1)
+    return _qcmdpc_fo_k(_qcmdpc_z_seed(sup0, sup1), syn, c1)
 
 
 def hpke_stern_f_encap_with_e(seed: 'BitArray', n: int = None):

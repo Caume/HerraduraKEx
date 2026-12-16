@@ -735,6 +735,8 @@ One detail the table makes visible and the retired-parameter version could not: 
 
 *Net effect on this subsection's verdict.*  Blockers 1 and 2 were measurements taken here — a `2^-8.6` DFR and an instance worth about `2^21` operations.  #276 removed the second outright and converted the first into an inherited claim, so the reason `HPKE-Stern-KEM` remains demo-only is now about **provenance** rather than parameters: what ships is a reimplementation of BIKE's decoder over a suite-specific FSCX-based PRF, whose equivalence to the analysed object rests on testing (§1 here, `CliTest/test_stern_kem.sh`, and `KAT/pem/` since TODO #284) rather than on proof.  That is a weaker claim than BIKE's and a much stronger one than the toy set supported.  Blockers 3 and 4 stay closed, and §4 upgrades 3 from inherited to measured.
 
+**Tested against the analysed object (TODO #449, v21.0.0).**  The testing this paragraph names compared the shipped decoder with copies of itself and with a per-position reference written here; none of it ran BIKE's code.  `SecurityProofsCode/qcmdpc_bike_differential.py` now does: it builds BIKE's reference decoder (awslabs/bike-kem at a pinned commit, portable path) beside the shipped C decoder, feeds both the same `(h0, h1, c0)`, and compares e' bit for bit, failures included.  The threshold rules agree at every syndrome weight 0..12323 (BIKE's fixed-point quotient never comes within `2.06e-5` of an integer, so no floating-point evaluation can disagree).  At the deployed `(r, d, t)` 200 of 200 decodes succeed identically; with `t = 160` at the deployed `r`, 161 of 400 fail, and with `r = 9700` at the deployed `(d, t)`, 206 of 600 fail; every one of the 1,200 outputs is identical, and the Python decoder matches every verdict and every success.  Four mutations of the shipped side fire — one extra iteration, which changes no success and every failure, is the case a success-only test could not see.  What this does NOT reach: the DFR itself, which is still inherited, and the Go and Java decoders, held to C and Python only on successful decapsulations by `KAT/operation_replay.json`.
+
 **The timing-out-of-scope sentence is WITHDRAWN, not re-pointed (TODO #330).**  Two paragraphs up, under *What did not change, and what it costs*, this subsection says that neither the decoder nor the rejection-key branch is constant time and that "at these parameters that is not the binding constraint, and it is not claimed to be closed."  That was written at v3.3.0 / TODO #235 and it is correct **about the instance it was written about**: at `r = 523`, `d = 15`, `t = 18` the KEM costs about `2^21` classical operations by §11.8.9's own estimate, so a timing channel is not the cheapest way in and the sentence is a true statement about a broken parameter set.  TODO #276 adopted BIKE-128 at `r = 12323`, `d = 71`, `t = 134`, and **that inverts the argument rather than weakening it**: at roughly `2^128` a channel separating decode success from decode failure becomes a candidate cheapest attack, and for QC-MDPC specifically the channel is the GJS reaction signal against the private key — the attack whose statistic the table in this very subsection measures.  The sentence survived four majors because it names the parameters in the lenient direction: it reads as a scope decision and is a fact about numbers that have since moved.  This is the shape TODO #286 found in `hkex_rnl_failure_rate.py` §6 and TODO #310 called *a reason exact about the wrong object* — and the remedy is the one #286 chose there, withdrawing the claim rather than re-anchoring it, because re-pointing it would mean asserting out-of-scope at a security level where the opposite holds.
 
 **And what replaced it, which is a measurement rather than a second argument (TODO #330).**  Three things are now recorded where there was previously only this sentence.  (1) The decoder is **bit-sliced in all four ports**, so the unsatisfied-parity pass no longer indexes memory on secret data at all: it is `QCMDPC_D` rotations and carry-save adds over whole `r`-bit registers, the same instruction sequence for every syndrome.  (2) What remains is the **iteration count**, which is still secret-dependent — `qcmdpc_bgf_decode` breaks out early once the running syndrome reaches zero, and the BIKE threshold rule is a function of the syndrome weight — so the decoder's wall time varies with the error pattern and, decisively, between success and failure.  (3) That is measured instead of described: `SecurityProofsCode/dudect_timing_audit.c` **Batch 10** registers the decoder, which appeared in none of its fourteen previous cases, and runs two axes — a fixed decodable syndrome against freshly drawn decodable ones, and a decodable syndrome against an undecodable one.  The second is the reaction channel itself and is **not a statistical finding**: the two classes differ by the whole iteration count, so the means separate and a single trace distinguishes them.  §11.11 Batch 10 carries the numbers and `SECURITY.md`'s C row now names the decoder rather than leaving its status to be inferred from silence.
@@ -1099,6 +1101,8 @@ At `t = 133` (a second parameter, run by lowering the suite constant) the same h
 
 **The fix is BIKE's transform, and it is a MAJOR change.**  Derive `e = H(m)` from a fresh `m`, and carry `m XOR L(e)` in the ciphertext.  Decapsulation re-derives `e` from the recovered `m'` and compares it with the decoded `e'`.  Then the average-case DFR is the applicable term, and the provenance question below becomes the right one to ask.  The ciphertext grows by 32 bytes and every `hpke-stern-kem` / `hybrid-rnl-stern` artifact changes, so this needs a `MIGRATING.md` entry.  `qcmdpc_chosen_error.py` §2 stops reproducing once it lands, which is intended: its failure is the signal to rewrite this section and `SECURITY.md`'s row.
 
+*Resolved by TODO #447 (v21.0.0):* the KEM now uses BIKE's transform, with §11.8.12's hashes; see the end of §11.8.12.  A sender-chosen `e` — #445's codeword error, and a random decodable one the old weight check accepted — is now rejected onto `K(z, c)`.  `qcmdpc_chosen_error.py` was rewritten to assert that, as planned above.
+
 **2. What would carry the inherited DFR over, once item 1 is fixed.**  Two pieces of evidence, both about the decoder.  Neither is about the PRF, which plays a different role under BIKE's transform (item 3).
 
 - *Decoder equivalence by structure.*  This is checked here, line by line against `herradura.h`'s `qcmdpc_bgf_decode` and the Python port.  The shipped decoder is BIKE's BGF:
@@ -1128,7 +1132,7 @@ That is NL-FSCX v1 at `n/4 = 64` rounds.  It is the round count TODO #347 found 
 
 **Recommendation for HPKE-Stern-KEM.**  Keep demo-only.  Ordered as the work would go:
 
-1. adopt BIKE's `e = H(m)` transform (MAJOR);
+1. adopt BIKE's `e = H(m)` transform (MAJOR; done in TODO #447, v21.0.0);
 2. make the decoder fixed-iteration (done in TODO #448, which also closed decapsulation's hash branch);
 3. run the bit-for-bit differential against BIKE's reference decoder, including failures;
 4. decide the hash question in item 3 (done in TODO #450, §11.8.12: HFSCX-256-DS under tags `0x13`–`0x15`).
@@ -1213,7 +1217,7 @@ Every input has a fixed length per tag, so Merkle–Damgård length extension do
    - So is TODO #445's chosen error inside `x^j·(h1, h0)`, 5/5.
    - **Control:** with the `H(m') = e'` check removed, the self-chosen error is accepted, 5/5.  The check is what rejects it.
 
-   This is the property `qcmdpc_chosen_error.py` §2 will be rewritten to assert once TODO #447 ships.
+   This is the property `qcmdpc_chosen_error.py` §2 was rewritten to assert when TODO #447 shipped.  Since #447, §4 runs against the shipped `qcmdpc_encap` / `qcmdpc_decap_bgf`, and the tag table reads `0x01, 0x05, 0x06, 0x12–0x15, 0x20–0x23, 0x30–0x33`: `0x10` and `0x11` retired.
 
 **Cost** (exact compression counts from the padding rule, not timings):
 
@@ -1238,7 +1242,16 @@ Both stay small beside the decoder.
 
 It is the HFSCX-256 row's conjecture, applied to a use that row already admits: the Schnorr challenge (`0x30`) and the Stern hash (`0x31`) hash attacker-chosen input under it since TODO #348.  It is not a bound on the real hash: the trail model is not exact for v1, and the linear hull is not measured.
 
-**What this changes.**  **No rating moves.**  HPKE-Stern-KEM stays demo-only until TODO #447 ships the transform and TODO #449 runs the differential.  Of §11.8.11's four steps, step 4 is now decided and step 2 is done.  When #447 lands, SECURITY.md's row would name two conjectures: BIKE's extrapolated DFR, and this one.  TODO #447 implements exactly the construction above, and it should re-point this gate's §4 at the shipped functions.
+**Shipped by TODO #447 (v21.0.0).**  All four ports implement exactly the construction above:
+
+- encapsulation sets `m` to the encapsulation PRF's first 32 bytes, `(e0, e1) = H(m)`, `c0 = e0 + e1·h_pub`, `c1 = m XOR L(e0, e1)` and `K = K(m, c0, c1)`;
+- decapsulation computes `L`, `H(m')` and one `K` over a masked select of `m'` and `z` (C, branch-free; the other ports branch, as they are variable-time anyway);
+- the ciphertext is `SEQUENCE(syn, E, c1, r)`, 32 bytes longer, and the hybrid response gains `c1` before its `r`;
+- the hybrid combiner binds `c1` and its tag moves to `HERRADURA-HYBRID-RNL-STERN-v2`.
+
+The four ports agree on a pinned encapsulation (`KAT/operation_replay.json`'s `qcmdpc_encap` row now pins `c1` too), and C matches Python byte for byte on fresh seeds.  `H(m')`'s draw count depends on `m'`; that is a function of hash output alone, distributed alike on both paths, and #448's timing audit does not cover it.
+
+**What this changes.**  **No rating moves.**  HPKE-Stern-KEM was to stay demo-only until TODO #447 shipped the transform and TODO #449 ran the differential; both have shipped (v21.0.0), and promotion is now a maintainer decision with the inherited DFR as the one remaining conjecture about the decoder.  Of §11.8.11's four steps, step 4 is now decided and step 2 is done.  When #447 lands, SECURITY.md's row would name two conjectures: BIKE's extrapolated DFR, and this one.  TODO #447 implements exactly the construction above, and it should re-point this gate's §4 at the shipped functions.
 
 ---
 

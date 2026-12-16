@@ -2860,3 +2860,52 @@ signatures above.
 **Why this is MAJOR.**  It changes what `--algo hpks-ring` produces and accepts, and it
 makes every existing ring signature file unreadable (CLAUDE.md's version policy).
 
+
+## 62. HPKE-Stern-KEM uses BIKE's transform; its ciphertexts and hybrid responses change (v21.0.0)
+
+**Who is affected:** anyone holding `hpke-stern-kem` ciphertexts or `hybrid-rnl-stern`
+responses made before v21.0.0, anyone mixing CLIs across that version, and code calling
+the QC-MDPC KEM functions of the suites directly.  **Keys are unaffected:** every
+`hpke-stern-kem` and `hkex-rnl` key keeps working.
+
+**What changed (TODO #447).** The sender used to choose the error vector, and
+decapsulation checked only its weight, so no IND-CCA2 proof covered the KEM (TODO #445,
+SecurityProofs-5.md §11.8.11).  It now uses BIKE's transform, with the hashes TODO #450
+chose (§11.8.12):
+
+| | before v21.0.0 | v21.0.0 |
+|---|---|---|
+| error | sampled by the sender | `e = H(m)` for a random 32-byte `m` |
+| ciphertext | `syn = e0 + e1·h_pub` | `(c0, c1) = (e0 + e1·h_pub, m XOR L(e))` |
+| key, success | `HFSCX-256-DS(0x10, e0 \|\| e1 \|\| syn)` | `HFSCX-256-DS(0x15, m \|\| c0 \|\| c1)` |
+| key, rejection | `HFSCX-256-DS(0x11, z \|\| syn)` | `HFSCX-256-DS(0x15, z \|\| c0 \|\| c1)` |
+| accepted when | the decoder succeeds and `wt(e') = t` | the decoder succeeds and `H(m') = e'` |
+
+- **Ciphertext PEM.**  `HERRADURA CIPHERTEXT` is `SEQUENCE(syn, E, c1, r)`, four items
+  where it was `SEQUENCE(syn, E, r)`; `c1` is exactly 32 bytes.  A three-item KEM
+  ciphertext is refused with a field-width message before decapsulation runs.
+- **Hybrid response PEM.**  `HERRADURA HYBRID-RNL-STERN RESPONSE` gains `c1` before
+  its trailing `r`: nine items where it had eight.  The combiner binds `c1` after
+  `syn` and its tag is now `HERRADURA-HYBRID-RNL-STERN-v2`, so a v21 session key
+  differs from a v20 one even on the same inputs.
+- **Library API.**
+  - Encapsulation returns `c1` as well: C `qcmdpc_encap(c0, c1[32], K, pub, prf)`, Go
+    `QcMdpcEncap` → `(syn, c1, K)`, Python `qcmdpc_encap` → `(syn, c1, K)`, Java
+    `QcMdpcEncapResult.c1`.
+  - Decapsulation takes it: C `qcmdpc_decap_bgf(K, c0, c1, priv)`, Go
+    `QcMdpcDecapBgf(syn, c1, sup0, sup1)`, Python
+    `qcmdpc_decap_bgf(syn, c1, sup0, sup1, h0)`, Java
+    `Stern.qcmdpcDecapBgf(syn, c1, sup0, sup1)`.
+  - The pre-#447 key function is gone (`qcmdpc_kem_key`, `_qcmdpc_kem_key`,
+    `qcMdpcKemKey`), and so are tags `0x10` and `0x11`.  `H`, `L` and `K` are
+    `qcmdpc_fo_h` / `qcmdpc_fo_l` / `qcmdpc_fo_k` in C (`_qcmdpc_fo_*` in Python,
+    `QcMdpcFoL` / `QcMdpcFoK` in Go, `Stern.qcmdpcFo*` in Java).
+
+**What to do.**  Decrypt any stored `hpke-stern-kem` ciphertext with a v20 build first,
+then re-encrypt it with this release.  Re-run any `hybrid-rnl-stern` exchange with both
+sides on v21.  Upgrade every CLI in a deployment together: a v20 CLI refuses a v21
+ciphertext and a v21 CLI refuses a v20 one, and the hybrid fails the same way.
+
+**Why this is MAJOR.**  It changes what `--algo hpke-stern-kem` and
+`--algo hybrid-rnl-stern` produce and accept, and makes every existing KEM ciphertext
+and hybrid response unreadable (CLAUDE.md's version policy).

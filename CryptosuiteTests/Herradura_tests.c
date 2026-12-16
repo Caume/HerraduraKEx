@@ -4116,8 +4116,8 @@ static void bench_qcmdpc_kem(void)
     QcMdpcPrf prf;
     QcPoly syn, rnd;
     BitArray K = BA_INIT, K2 = BA_INIT, K3 = BA_INIT;
-    uint8_t seed[KEYBYTES];
-    int i, ok_agree, ok_diff, ok_dec;
+    uint8_t seed[KEYBYTES], c1[QCMDPC_MBYTES], c1r[QCMDPC_MBYTES];
+    int i, ok_agree, ok_diff, ok_dec, ok_pick_rej, ok_pick_dec;
     QcPoly de0, de1;
 
     printf("[54] HPKE-Stern-KEM keygen/encap/decap throughput  [CODE-BASED PQC]\n");
@@ -4127,7 +4127,7 @@ static void bench_qcmdpc_kem(void)
     for (i = 0; i < KEYBYTES; i++) seed[i] = (uint8_t)(rand() & 0xFF);
     qcprf_init(&prf, seed);
     qcmdpc_keygen(&priv, &pub, &prf);
-    qcmdpc_encap(&syn, &K, &pub, &prf);
+    qcmdpc_encap(&syn, c1, &K, &pub, &prf);
 
     /* keygen: ~0.2 s per call, so batch 1 and no separate warm-up -- the pair
        above is the warm-up. */
@@ -4139,18 +4139,18 @@ static void bench_qcmdpc_kem(void)
     printf("    keygen (incl. weak-key screen + inversion)  ");
     print_rate(ops, secs);
 
-    { QcPoly s2; BitArray Kb = BA_INIT;
-      for (i = 0; i < 5; i++) qcmdpc_encap(&s2, &Kb, &pub, &prf);
+    { QcPoly s2; BitArray Kb = BA_INIT; uint8_t c1b[QCMDPC_MBYTES];
+      for (i = 0; i < 5; i++) qcmdpc_encap(&s2, c1b, &Kb, &pub, &prf);
       ops = 0; clock_gettime(CLOCK_MONOTONIC, &t0);
-      do { for (i = 0; i < 20; i++) qcmdpc_encap(&s2, &Kb, &pub, &prf);
+      do { for (i = 0; i < 20; i++) qcmdpc_encap(&s2, c1b, &Kb, &pub, &prf);
            ops += 20; clock_gettime(CLOCK_MONOTONIC, &t1);
       } while ((secs = elapsed_sec(&t0, &t1)) < g_bench_sec);
       printf("    encap                                      ");
       print_rate(ops, secs); }
 
-    for (i = 0; i < 5; i++) qcmdpc_decap_bgf(&K2, &syn, &priv);
+    for (i = 0; i < 5; i++) qcmdpc_decap_bgf(&K2, &syn, c1, &priv);
     ops = 0; clock_gettime(CLOCK_MONOTONIC, &t0);
-    do { for (i = 0; i < 10; i++) qcmdpc_decap_bgf(&K2, &syn, &priv);
+    do { for (i = 0; i < 10; i++) qcmdpc_decap_bgf(&K2, &syn, c1, &priv);
          ops += 10; clock_gettime(CLOCK_MONOTONIC, &t1);
     } while ((secs = elapsed_sec(&t0, &t1)) < g_bench_sec);
     printf("    decap  SUCCESS path (decoder converges)    ");
@@ -4168,26 +4168,55 @@ static void bench_qcmdpc_kem(void)
               for (k = 0; k < 8; k++)
                   rnd.w[w] |= (uint64_t)chunk.b[got + k] << (k * 8);
       }
-      qcp_trim(&rnd); }
+      qcp_trim(&rnd);
+      ba_rand(&chunk, urnd_fp);
+      memcpy(c1r, chunk.b, QCMDPC_MBYTES); }
 
-    for (i = 0; i < 5; i++) qcmdpc_decap_bgf(&K3, &rnd, &priv);
+    for (i = 0; i < 5; i++) qcmdpc_decap_bgf(&K3, &rnd, c1r, &priv);
     ops = 0; clock_gettime(CLOCK_MONOTONIC, &t0);
-    do { for (i = 0; i < 10; i++) qcmdpc_decap_bgf(&K3, &rnd, &priv);
+    do { for (i = 0; i < 10; i++) qcmdpc_decap_bgf(&K3, &rnd, c1r, &priv);
          ops += 10; clock_gettime(CLOCK_MONOTONIC, &t1);
     } while ((secs = elapsed_sec(&t0, &t1)) < g_bench_sec);
     printf("    decap  IMPLICIT-REJECTION path (TODO #235) ");
     print_rate(ops, secs);
 
     /* The control.  Fresh key, fresh ciphertext, both paths. */
-    qcmdpc_decap_bgf(&K2, &syn, &priv);
-    qcmdpc_decap_bgf(&K3, &rnd, &priv);
+    qcmdpc_decap_bgf(&K2, &syn, c1, &priv);
+    qcmdpc_decap_bgf(&K3, &rnd, c1r, &priv);
     ok_agree = ba_equal(&K, &K2);
     ok_diff  = !ba_equal(&K, &K3);
     ok_dec   = qcmdpc_bgf_decode(&de0, &de1, &rnd, &priv);
+
+    /* BIKE's transform (TODO #447): a sender who picks e itself -- weight t,
+       decodable, but not H(m) -- is rejected.  Its c0 DECODES (ok_pick_dec, the
+       half that shows the H(m') = e' check, not the decoder, is what rejects
+       it), and the key it gets is not K(m, c), the one it would have derived. */
+    { QcPoly f0, f1, f1h, g;
+      uint16_t sup[QCMDPC_T], s1[QCMDPC_T];
+      uint8_t m[QCMDPC_MBYTES], l[QCMDPC_MBYTES], c1p[QCMDPC_MBYTES];
+      BitArray Km = BA_INIT, Kr = BA_INIT;
+      int n1 = 0;
+      qcprf_sparse_support(&prf, 2u * QCMDPC_R, QCMDPC_T, sup);
+      qcp_zero(&f0); qcp_zero(&f1);
+      for (i = 0; i < QCMDPC_T; i++) {
+          if (sup[i] < QCMDPC_R) qcp_set(&f0, sup[i]);
+          else { qcp_set(&f1, sup[i] - QCMDPC_R); s1[n1++] = (uint16_t)(sup[i] - QCMDPC_R); }
+      }
+      qcp_mul_sparse(&f1h, &pub.h_pub, s1, n1);
+      qcp_copy(&g, &f0); qcp_xor(&g, &f1h);
+      for (i = 0; i < QCMDPC_MBYTES; i++) m[i] = (uint8_t)qcprf_word(&prf, 1);
+      qcmdpc_fo_l(l, &f0, &f1);
+      for (i = 0; i < QCMDPC_MBYTES; i++) c1p[i] = (uint8_t)(m[i] ^ l[i]);
+      qcmdpc_decap_bgf(&Kr, &g, c1p, &priv);
+      qcmdpc_fo_k(&Km, m, &g, c1p);
+      ok_pick_rej = !ba_equal(&Kr, &Km);
+      ok_pick_dec = qcmdpc_bgf_decode(&de0, &de1, &g, &priv); }
+
     printf("    control: encap/decap agree=%d  rejection key differs=%d  "
-           "uniform syndrome decoded=%d  [%s]\n\n",
-           ok_agree, ok_diff, ok_dec,
-           (ok_agree && ok_diff) ? "PASS" : "FAIL");
+           "uniform syndrome decoded=%d\n"
+           "             sender-picked e decodes=%d  and is rejected=%d  [%s]\n\n",
+           ok_agree, ok_diff, ok_dec, ok_pick_dec, ok_pick_rej,
+           (ok_agree && ok_diff && ok_pick_dec && ok_pick_rej) ? "PASS" : "FAIL");
 }
 
 /* ------------------------------------------------------------------ */

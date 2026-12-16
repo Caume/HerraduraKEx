@@ -1590,7 +1590,7 @@ def gen_operation_replay() -> dict:
     # able to masquerade as an encapsulation one.
     qe_stream = det_bytes(b"op-qcmdpc-encap", 32)
     with _replay(qe_stream) as st:
-        qe_syn, qe_k = suite.qcmdpc_encap(qk_hpub)
+        qe_syn, qe_c1, qe_k = suite.qcmdpc_encap(qk_hpub)
     rows.append({
         "name": "qcmdpc_encap",
         "calls": {"c": "qcmdpc_encap", "go": "QcMdpcEncap",
@@ -1603,7 +1603,11 @@ def gen_operation_replay() -> dict:
         # loop is the shape #296 found carrying three different consumption
         # orders across four ports, twice -- so the syndrome alone would not say
         # which draw diverged.  K is the KEM key the whole protocol rests on.
+        # Since TODO #447 the PRF's first 32 bytes are m, the support is H(m)
+        # (HFSCX-256-DS(0x13, ...)'s stream, not this one), and c1 = m XOR L(e)
+        # pins L; the syndrome pins H and K pins K.
         "expect": {"syndrome": _nbit_hex(qe_syn, qr),
+                   "c1": qe_c1.hex(),
                    "k": _nbit_hex(qe_k, KEYBITS)},
         "consumed": st.pos,
     })
@@ -2007,8 +2011,9 @@ def emit_operation_header(vec: dict) -> str:
     emitted.add("qcmdpc_keygen")
 
     r = rows["qcmdpc_encap"]
-    L += ["/* QC-MDPC encapsulation: one 32-byte seed, then the weight-t",
-          " * support drawn modulo 2r by the rejection sampler.",
+    L += ["/* QC-MDPC encapsulation: one 32-byte seed, whose PRF's first 32",
+          " * bytes are m; the weight-t support is H(m), drawn modulo 2r by the",
+          " * rejection sampler over HFSCX-256-DS(0x13, m || i) (TODO #447).",
           " */",
           f"#define OPR_QEN_R         {r['params']['r']}",
           f"#define OPR_QEN_T         {r['params']['t']}",
@@ -2023,6 +2028,7 @@ def emit_operation_header(vec: dict) -> str:
           # K is a BitArray in C, whose ba_to_bytes order is the big-endian one
           # the JSON already holds -- no transposition, unlike the polynomials
           # two lines up, and the difference is worth the comment.
+          _c_bytes("opr_qen_c1", hx(r["expect"]["c1"])),
           _c_bytes("opr_qen_k", hx(r["expect"]["k"])),
           ""]
     emitted.add("qcmdpc_encap")

@@ -626,16 +626,20 @@ static void op_qcmdpc_encap(void)
     QcMdpcPub pub;
     QcPoly syn;
     BitArray K = BA_INIT;
-    uint8_t buf[QCMDPC_RBYTES];
+    uint8_t buf[QCMDPC_RBYTES], c1[QCMDPC_MBYTES];
 
     qcp_from_bytes(&pub.h_pub, opr_qen_h_pub);
     qcprf_init(&prf, opr_qen_stream);
-    qcmdpc_encap(&syn, &K, &pub, &prf);
+    qcmdpc_encap(&syn, c1, &K, &pub, &prf);
     qcp_to_bytes(buf, &syn);
     if (memcmp(buf, opr_qen_syndrome, QCMDPC_RBYTES) != 0)
         bad("op qcmdpc_encap syndrome");
     else
         ok("op qcmdpc_encap syndrome");
+    if (memcmp(c1, opr_qen_c1, QCMDPC_MBYTES) != 0)
+        bad("op qcmdpc_encap c1");
+    else
+        ok("op qcmdpc_encap c1");
     /* K is a BitArray, whose byte order is the vector's big-endian one --
      * unlike the polynomials above.  See opr_qen_k. */
     if (cmp_ba(&K, opr_qen_k, "op qcmdpc_encap k"))

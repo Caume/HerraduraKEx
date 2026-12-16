@@ -126,13 +126,18 @@ BOUNDS=(
     "rnl_resp.pem|3|512|HERRADURA HKEX-RNL RESPONSE|response ring n=512 (not ours)|strict"
     "rnl_resp.pem|4|2147483647|HERRADURA HKEX-RNL RESPONSE|response hint length 2^31-1|safe"
     "hyb_resp.pem|3|7|HERRADURA HYBRID-RNL-STERN RESPONSE|hybrid response ring n=7|strict"
-    "hyb_resp.pem|7|7|HERRADURA HYBRID-RNL-STERN RESPONSE|hybrid response QC-MDPC r=7|strict"
+    # TODO #447 put c1 before r in both QC-MDPC layouts: r moved from item 7 to 8
+    # (hybrid) and from 2 to 3 (KEM ciphertext), and c1 -- exactly 32 bytes --
+    # has its own rows, so neither check stands in for the other.
+    "hyb_resp.pem|8|7|HERRADURA HYBRID-RNL-STERN RESPONSE|hybrid response QC-MDPC r=7|strict"
+    "hyb_resp.pem|7|7|HERRADURA HYBRID-RNL-STERN RESPONSE|hybrid response c1 shorter than 32 bytes|strict"
     "hpks-stern.pem|2|7|HERRADURA HPKS-STERN PRIVATE KEY|Stern key n=7|strict"
     "hpks-stern.pem|2|2147483647|HERRADURA HPKS-STERN PRIVATE KEY|Stern key n=2^31-1|strict"
     "hpke-stern_pub.pem|2|7|HERRADURA HPKE-STERN PUBLIC KEY|HPKE-Stern public key n=7|strict"
     "hpke-stern-kem.pem|2|$HUGE|HERRADURA HPKE-STERN-KEM PRIVATE KEY|QC-MDPC support wider than its field|safe"
     "hpke-stern-kem_pub.pem|1|7|HERRADURA HPKE-STERN-KEM PUBLIC KEY|QC-MDPC public key r=7|strict"
-    "ct_hpke-stern-kem.pem|2|7|HPKE-STERN-KEM CT|QC-MDPC ciphertext r=7|strict"
+    "ct_hpke-stern-kem.pem|3|7|HPKE-STERN-KEM CT|QC-MDPC ciphertext r=7|strict"
+    "ct_hpke-stern-kem.pem|2|7|HPKE-STERN-KEM CT|QC-MDPC ciphertext c1 shorter than 32 bytes|strict"
     "hkex-gf.pem|2|7|HERRADURA HKEX-GF PRIVATE KEY|GF key n=7|strict"
     "hkex-gf.pem|2|65536|HERRADURA HKEX-GF PRIVATE KEY|GF key n=65536|strict"
     "hpke_pub.pem|1|7|HERRADURA HPKE PUBLIC KEY|GF public key n=7|strict"

@@ -8779,11 +8779,15 @@ static int hcred_proof_deserialize(HcredProof *proof, const uint8_t *data,
  *
  * Domain-separation tags live in hfscx_256_ds's namespace, where 0x01 (generic
  * digest), 0x02 (sign pre-hash) and 0x03 (AEAD-MAC) are already allocated. */
-#define QCMDPC_DS_K      0x10   /* session key, success path        */
-#define QCMDPC_DS_Z      0x11   /* session key, implicit-rejection path */
 #define QCMDPC_DS_ZSEED  0x12   /* z, derived from the private polynomials */
-/* 0x13-0x15 are reserved for TODO #447's FO hashes H, L, K (TODO #450, SecurityProofs-5.md
-   §11.8.12); SecurityProofsCode/qcmdpc_fo_hash.py fails any other use. */
+/* BIKE's FO transform (TODO #447), with the hashes TODO #450 fixed
+   (SecurityProofs-5.md §11.8.12).  0x10 and 0x11, the pre-#447 session-key tags,
+   are retired; SecurityProofsCode/qcmdpc_fo_hash.py fails any other use of
+   0x13-0x15. */
+#define QCMDPC_DS_H      0x13   /* H: m -> e, the sampler's keystream   */
+#define QCMDPC_DS_L      0x14   /* L: e -> the 32-byte mask on m        */
+#define QCMDPC_DS_K      0x15   /* K: (m or z, c0, c1) -> session key   */
+#define QCMDPC_MBYTES    32     /* m, c1 and z are 32 bytes             */
 
 /* Weak-key screen: reject a private polynomial whose cyclic distance spectrum
  * contains a distance of multiplicity above this bound.
@@ -9127,6 +9131,12 @@ typedef struct {
     uint32_t ctr;
     uint8_t  buf[KEYBYTES];
     int      pos;
+    /* H mode (TODO #447): when set, block_i = HFSCX-256-DS(0x13, hm || i_be32)
+     * instead of the NL-FSCX block, and everything above the refill -- the
+     * word, uniform-index and sparse-support draws -- is unchanged, so H is the
+     * shipped sampler over a different keystream. */
+    int      hmode;
+    uint8_t  hm[QCMDPC_MBYTES];
 } QcMdpcPrf;
 
 /* Widest uniform draw the sampler serves.  Raising it needs the index types of
@@ -9138,10 +9148,34 @@ static void qcprf_init(QcMdpcPrf *prf, const uint8_t seed[KEYBYTES]) {
     memcpy(prf->seed.b, seed, KEYBYTES);
     prf->ctr = 0;
     prf->pos = KEYBYTES;
+    prf->hmode = 0;
+}
+
+/* The H stream for a 32-byte m (TODO #447). */
+static void qcprf_init_h(QcMdpcPrf *prf, const uint8_t m[QCMDPC_MBYTES]) {
+    ba_set_width(&prf->seed, KEYBITS);
+    memset(prf->seed.b, 0, KEYBYTES);
+    memcpy(prf->hm, m, QCMDPC_MBYTES);
+    prf->ctr = 0;
+    prf->pos = KEYBYTES;
+    prf->hmode = 1;
 }
 
 static void qcprf_refill(QcMdpcPrf *prf) {
     BitArray x = BA_INIT, rolx = BA_INIT, block = BA_INIT;
+    if (prf->hmode) {
+        uint8_t in[QCMDPC_MBYTES + 4];
+        memcpy(in, prf->hm, QCMDPC_MBYTES);
+        in[QCMDPC_MBYTES]     = (uint8_t)(prf->ctr >> 24);
+        in[QCMDPC_MBYTES + 1] = (uint8_t)(prf->ctr >> 16);
+        in[QCMDPC_MBYTES + 2] = (uint8_t)(prf->ctr >>  8);
+        in[QCMDPC_MBYTES + 3] = (uint8_t) prf->ctr;
+        prf->ctr++;
+        hfscx_256_ds(QCMDPC_DS_H, in, sizeof in, NULL, prf->buf);
+        prf->pos = 0;
+        explicit_bzero(in, sizeof in);
+        return;
+    }
     /* x = seed XOR ctr, the counter in the LOW four bytes.
      * This was the top four bytes until TODO #277.  Python, Go and Java all
      * XOR the counter into the low bits of the seed integer, so C alone
@@ -9276,20 +9310,57 @@ static void qcmdpc_keygen(QcMdpcPriv *priv, QcMdpcPub *pub, QcMdpcPrf *prf) {
     }
 }
 
-/* ── FO hashes (TODO #235 Part 2) ── */
+/* ── FO hashes: BIKE's transform (TODO #447; hashes fixed by TODO #450) ── */
 /* Every hash on this path is domain-separated: HFSCX-256 is Merkle-Damgard, so
    length extension applies, and FO re-encryption hashes attacker-influenced
-   data.  The ciphertext is bound into the session key on both paths, so a key
-   is only ever valid for the syndrome it was derived from. */
+   data.  Byte layouts are SecurityProofs-5.md §11.8.12's: e0, e1 and c0 are r-bit
+   little-endian strings of QCMDPC_RBYTES, and m, z and c1 are 32 bytes.
 
-/* K = HFSCX-256-DS(0x10, e0 || e1 || syn) — the success path. */
-static void qcmdpc_kem_key(BitArray *K_out, const QcPoly *e0, const QcPoly *e1,
-                            const QcPoly *syn) {
-    uint8_t buf[3 * QCMDPC_RBYTES];
-    qcp_to_bytes(buf,                      e0);
-    qcp_to_bytes(buf +     QCMDPC_RBYTES,  e1);
-    qcp_to_bytes(buf + 2 * QCMDPC_RBYTES,  syn);
+     H(m)       = the shipped weight-t sampler over 2r positions, fed by
+                  HFSCX-256-DS(0x13, m || i_be32), i = 0, 1, ...
+     L(e0, e1)  = HFSCX-256-DS(0x14, e0 || e1)
+     K(x, c)    = HFSCX-256-DS(0x15, x || c0 || c1), x = m on success, z on
+                  rejection */
+
+/* (e0, e1) = H(m); sup_e1 receives e1's support (n_e1 entries) for the sparse
+   product.  Always weight QCMDPC_T. */
+static void qcmdpc_fo_h(QcPoly *e0, QcPoly *e1, uint16_t sup_e1[QCMDPC_T], int *n_e1,
+                        const uint8_t m[QCMDPC_MBYTES]) {
+    QcMdpcPrf hp;
+    uint16_t sup_e[QCMDPC_T];
+    int k, n = 0;
+    qcprf_init_h(&hp, m);
+    qcprf_sparse_support(&hp, 2u * QCMDPC_R, QCMDPC_T, sup_e);
+    qcp_zero(e0); qcp_zero(e1);
+    for (k = 0; k < QCMDPC_T; k++) {
+        if (sup_e[k] < QCMDPC_R) qcp_set(e0, sup_e[k]);
+        else { qcp_set(e1, sup_e[k] - QCMDPC_R);
+               sup_e1[n++] = (uint16_t)(sup_e[k] - QCMDPC_R); }
+    }
+    *n_e1 = n;
+    explicit_bzero(&hp, sizeof hp);
+    explicit_bzero(sup_e, sizeof sup_e);
+}
+
+/* L(e0, e1) = HFSCX-256-DS(0x14, e0 || e1). */
+static void qcmdpc_fo_l(uint8_t out[QCMDPC_MBYTES], const QcPoly *e0, const QcPoly *e1) {
+    uint8_t buf[2 * QCMDPC_RBYTES];
+    qcp_to_bytes(buf,                  e0);
+    qcp_to_bytes(buf + QCMDPC_RBYTES,  e1);
+    hfscx_256_ds(QCMDPC_DS_L, buf, sizeof buf, NULL, out);
+    explicit_bzero(buf, sizeof buf);
+}
+
+/* K(x, c0, c1) = HFSCX-256-DS(0x15, x || c0 || c1). */
+static void qcmdpc_fo_k(BitArray *K_out, const uint8_t x[QCMDPC_MBYTES],
+                        const QcPoly *c0, const uint8_t c1[QCMDPC_MBYTES]) {
+    uint8_t buf[QCMDPC_MBYTES + QCMDPC_RBYTES + QCMDPC_MBYTES];
+    memcpy(buf, x, QCMDPC_MBYTES);
+    qcp_to_bytes(buf + QCMDPC_MBYTES, c0);
+    memcpy(buf + QCMDPC_MBYTES + QCMDPC_RBYTES, c1, QCMDPC_MBYTES);
+    ba_set_width(K_out, KEYBITS);
     hfscx_256_ds(QCMDPC_DS_K, buf, sizeof buf, NULL, K_out->b);
+    explicit_bzero(buf, sizeof buf);
 }
 
 /* z = HFSCX-256-DS(0x12, h0 || h1) — the implicit-rejection secret.
@@ -9306,33 +9377,39 @@ static void qcmdpc_z_seed(const QcMdpcPriv *priv, uint8_t z[32]) {
     hfscx_256_ds(QCMDPC_DS_ZSEED, buf, sizeof buf, NULL, z);
 }
 
-/* ── QC-MDPC encapsulate ── */
-/* syn_out = e0 + e1·h_pub;  K_out = qcmdpc_kem_key(e0, e1, syn);
-   no e' in ciphertext. */
+/* ── QC-MDPC encapsulate — BIKE's transform (TODO #447) ── */
+/* m = the PRF's first 32 bytes; (e0, e1) = H(m);
+   c0 = e0 + e1·h_pub;  c1 = m XOR L(e0, e1);  K = K(m, c0, c1).
+   The sender no longer chooses e: it chooses m, and e follows from it, which is
+   what lets decapsulation check H(m') = e' (TODO #445's finding). */
 
-static void qcmdpc_encap(QcPoly *syn_out, BitArray *K_out,
+static void qcmdpc_encap(QcPoly *c0_out, uint8_t c1_out[QCMDPC_MBYTES], BitArray *K_out,
                           const QcMdpcPub *pub, QcMdpcPrf *prf) {
-    uint16_t sup_e[QCMDPC_T], sup_e1[QCMDPC_T];
+    uint16_t sup_e1[QCMDPC_T];
+    uint8_t m[QCMDPC_MBYTES], l[QCMDPC_MBYTES];
     QcPoly e0, e1, e1h;
     int k, n_e1 = 0;
-    qcprf_sparse_support(prf, 2u * QCMDPC_R, QCMDPC_T, sup_e);
-    qcp_zero(&e0); qcp_zero(&e1);
-    for (k = 0; k < QCMDPC_T; k++) {
-        if (sup_e[k] < QCMDPC_R) qcp_set(&e0, sup_e[k]);
-        else { qcp_set(&e1, sup_e[k] - QCMDPC_R);
-               sup_e1[n_e1++] = (uint16_t)(sup_e[k] - QCMDPC_R); }
+    for (k = 0; k < QCMDPC_MBYTES; k += 4) {
+        uint32_t w = qcprf_word(prf, 4);
+        m[k] = (uint8_t)(w >> 24); m[k + 1] = (uint8_t)(w >> 16);
+        m[k + 2] = (uint8_t)(w >> 8); m[k + 3] = (uint8_t)w;
     }
+    qcmdpc_fo_h(&e0, &e1, sup_e1, &n_e1, m);
     /* h_pub · e1, and the operand order is load-bearing: qcp_mul loops over its
        SECOND argument, so qcp_mul(&e1, &pub->h_pub) walked h_pub's ~6162 set
        bits where e1 has ~t/2 = 67.  qcp_mul_sparse takes the support directly
        and is the function #276 and #330 built for exactly this shape
-       (TODO #332).  Bit-identical — cyclic convolution commutes — and the
-       whole of C's encapsulation goes 7.410 ms to 2.041 ms, measured
-       ABBA-interleaved in one process on one key. */
+       (TODO #332).  Bit-identical — cyclic convolution commutes. */
     qcp_mul_sparse(&e1h, &pub->h_pub, sup_e1, n_e1);
-    qcp_copy(syn_out, &e0);
-    qcp_xor(syn_out, &e1h);
-    qcmdpc_kem_key(K_out, &e0, &e1, syn_out);
+    qcp_copy(c0_out, &e0);
+    qcp_xor(c0_out, &e1h);
+    qcmdpc_fo_l(l, &e0, &e1);
+    for (k = 0; k < QCMDPC_MBYTES; k++) c1_out[k] = (uint8_t)(m[k] ^ l[k]);
+    qcmdpc_fo_k(K_out, m, c0_out, c1_out);
+    explicit_bzero(m, sizeof m);
+    explicit_bzero(l, sizeof l);
+    explicit_bzero(&e0, sizeof e0);
+    explicit_bzero(&e1, sizeof e1);
 }
 
 /* ── Bit-sliced unsatisfied-parity counters (TODO #330) ── */
@@ -9519,22 +9596,24 @@ static int qcmdpc_bgf_decode(QcPoly *e0_out, QcPoly *e1_out,
     }
 }
 
-/* ── QC-MDPC decapsulate — FO with implicit rejection (TODO #235 Part 2) ── */
-/* Always produces a key.  On a decoding failure, on a wrong-weight error, or on
-   any other malformed ciphertext, the key is a pseudorandom function of the
-   private key and the ciphertext instead of an error: the caller cannot tell
-   the two apart, which is what removes the GJS reaction oracle TODO #218 §5
-   measured.  A DFR event now surfaces as a shared secret the peer disagrees
-   with, not as a failure signal — see CliTest/lib_dfr.sh.
+/* ── QC-MDPC decapsulate — BIKE's FO transform with implicit rejection ── */
+/* (TODO #235 Part 2; transform since TODO #447.)  Always produces a key.  The
+   decoder recovers e' from c0, m' = c1 XOR L(e'), and the key is K(m', c) only if
+   the decoder succeeded AND H(m') = e'; otherwise it is K(z, c), a pseudorandom
+   function of the private key and the ciphertext.  The caller cannot tell the two
+   apart, which is what removes the GJS reaction oracle TODO #218 §5 measured.  A
+   DFR event surfaces as a shared secret the peer disagrees with, not as a
+   failure signal — see CliTest/lib_dfr.sh.
 
-   Rigidity check.  The textbook check is "re-encrypt e' and compare to C".
-   Here that reduces to a weight check, and the reduction is exact rather than
-   an approximation: qcmdpc_bgf_decode returns 1 only when the running syndrome
-   reaches zero, i.e. only when e0·h0 + e1·h1 == C·h0, and h0 is invertible mod
-   x^r - 1 by construction, so that equality holds iff e0 + e1·h_pub == C — the
-   re-encryption identity itself.  What decoder success does NOT establish is
-   that e' has the weight an honest encapsulation samples, so that is the half
-   checked explicitly here.  Decap therefore needs no access to h_pub.
+   Rigidity check.  Decoder success is the re-encryption identity on c0:
+   qcmdpc_bgf_decode returns 1 only when e0·h0 + e1·h1 == c0·h0, and h0 is
+   invertible by construction, so that holds iff e0 + e1·h_pub == c0.  H(m') = e'
+   is the rest of FO's re-encryption: it holds iff c1 is m' masked by L(e') for the
+   m' that generates e', so (c0, c1) is exactly what an honest sender holding m'
+   sends.  Before TODO #447 only the weight of e' was checked, and a sender could
+   pick any decodable e — including #445's, which never decodes for any key.
+   H(m') always has weight t, so the weight check is subsumed.  Decapsulation
+   still needs no h_pub.
 
    Timing (TODO #448): the decoder and this function do the same work on the
    success and the failure path, in C.  Implicit rejection closes the
@@ -9559,38 +9638,47 @@ static int qcmdpc_bgf_decode(QcPoly *e0_out, QcPoly *e1_out,
        every counter is then 0, below QCMDPC_TH_MIN);
      - every carry plane in qcp_upc_planes, with no stop when the carry dies;
      - a branch-free qcp_mask_ge, whose threshold follows the syndrome weight;
-     - an OR-accumulated success flag, and here both keys and a masked select.
+     - an OR-accumulated success flag, and here both candidate inputs to K
+       (m' and z) and a masked select.
    #330 deferred the fixed iteration count on the ground that it would change
    the DFR.  It does not: the extra iterations flip nothing, so no output
    changes.  SecurityProofsCode/dudect_timing_audit.c Batch 10 measures the
    decoder on two axes and this function on a third; SecurityProofs-7.md §11.11
    Batch 10 records the numbers.  Go, Python and Java are NOT covered: their
-   big-integer arithmetic is variable-time regardless (SECURITY.md). */
+   big-integer arithmetic is variable-time regardless (SECURITY.md).
 
-static void qcmdpc_decap_bgf(BitArray *K_out, const QcPoly *syn,
-                              const QcMdpcPriv *priv) {
-    QcPoly e0, e1;
-    uint8_t zbuf[32 + QCMDPC_RBYTES], k_rej[32];
-    uint64_t ok, wdiff, m;
-    int i;
-    /* BOTH keys, then a masked select (TODO #448).  This branched on the
-     * decoder's verdict, and the two arms hash different inputs -- one
-     * HFSCX-256 call over e0 || e1 || syn against two over z's inputs -- so
-     * the decapsulation's time told success from failure even once the
-     * decoder itself stopped doing so.  The weight check is folded in the same
-     * way: ok is 1 iff the decoder succeeded AND wt(e') = QCMDPC_T. */
-    ok = (uint64_t)qcmdpc_bgf_decode(&e0, &e1, syn, priv);
-    wdiff = (uint64_t)(uint32_t)((qcp_popcount(&e0) + qcp_popcount(&e1)) ^ QCMDPC_T);
-    ok &= ((wdiff | (0 - wdiff)) >> 63) ^ 1;
+   Since TODO #447, H(m') is a rejection sampler, so its draw count depends on m'.  That
+   is a function of hash output alone, distributed the same on the success and
+   the failure path, and it is what BIKE's own sampler does.  #448's audit does
+   not cover it. */
+
+static void qcmdpc_decap_bgf(BitArray *K_out, const QcPoly *c0,
+                              const uint8_t c1[QCMDPC_MBYTES], const QcMdpcPriv *priv) {
+    QcPoly e0, e1, g0, g1;
+    uint16_t sup_g1[QCMDPC_T];
+    uint8_t m2[QCMDPC_MBYTES], l[QCMDPC_MBYTES], z[QCMDPC_MBYTES];
+    uint64_t ok, diff = 0, m;
+    int i, n_g1;
+    /* One K call over a masked-selected x (TODO #448's rule): both candidate
+     * inputs are computed on every path, and nothing branches on the verdict. */
+    ok = (uint64_t)qcmdpc_bgf_decode(&e0, &e1, c0, priv);
+    qcmdpc_fo_l(l, &e0, &e1);
+    for (i = 0; i < QCMDPC_MBYTES; i++) m2[i] = (uint8_t)(c1[i] ^ l[i]);
+    qcmdpc_fo_h(&g0, &g1, sup_g1, &n_g1, m2);
+    for (i = 0; i < QCMDPC_RWORDS; i++)
+        diff |= (g0.w[i] ^ e0.w[i]) | (g1.w[i] ^ e1.w[i]);
+    ok &= ((diff | (0 - diff)) >> 63) ^ 1;
     m = 0 - ok;
-    qcmdpc_kem_key(K_out, &e0, &e1, syn);              /* success-path key  */
-    qcmdpc_z_seed(priv, zbuf);                         /* K = HFSCX-256-DS(0x11, z || syn) */
-    qcp_to_bytes(zbuf + 32, syn);
-    hfscx_256_ds(QCMDPC_DS_Z, zbuf, sizeof zbuf, NULL, k_rej);
-    for (i = 0; i < 32; i++)
-        K_out->b[i] = (uint8_t)((K_out->b[i] & (uint8_t)m) | (k_rej[i] & (uint8_t)~m));
-    explicit_bzero(zbuf, sizeof zbuf);
-    explicit_bzero(k_rej, sizeof k_rej);
+    qcmdpc_z_seed(priv, z);
+    for (i = 0; i < QCMDPC_MBYTES; i++)
+        z[i] = (uint8_t)((m2[i] & (uint8_t)m) | (z[i] & (uint8_t)~m));
+    qcmdpc_fo_k(K_out, z, c0, c1);
+    explicit_bzero(z, sizeof z);
+    explicit_bzero(m2, sizeof m2);
+    explicit_bzero(l, sizeof l);
+    explicit_bzero(&e0, sizeof e0); explicit_bzero(&e1, sizeof e1);
+    explicit_bzero(&g0, sizeof g0); explicit_bzero(&g1, sizeof g1);
+    explicit_bzero(sup_g1, sizeof sup_g1);
 }
 
 #endif /* HERRADURA_H */

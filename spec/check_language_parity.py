@@ -293,37 +293,42 @@ _TEST_DRAWS = {
 # a schema -- [53] was the same code at two parameter sets, failing one run in
 # 16 in Python and Go and one in 65536 in C and Java.
 _SAMPLED_TESTS = {
-    ("java", 36): ("negligible", 2.9387358770557188e-39,
+    ("java", 36): ("negligible", 5.877471754111438e-39,
         "JAVA'S COUNTERPART OF THE SHARED [54] ROW (TODO #333), at the same "
         "parameters and so at the same rate.  Its accept-control is the "
         "sampled half: a FRESH key and a FRESH ciphertext must decapsulate to "
         "the encapsulated secret, which fails exactly on a DECODER FAILURE, "
         "and the rejection half -- a uniform syndrome must give a DIFFERENT "
-        "key -- needs two differently-domain-separated HFSCX-256 calls to "
-        "collide, so it is 2^-256 and the basis names the weaker one (#322).  "
+        "key -- needs HFSCX-256-DS(0x15, z || c) to equal K(m, c), so it is "
+        "2^-256 and the basis names the weaker one (#322).  "
         "THE RATE IS INHERITED AND NOT MEASURED, which is #285's honest "
         "statement about BIKE-128: the DFR is not observable at any sample "
         "size, so it cannot be a function of QCMDPC_R/D/T and is read off "
         "BIKE's own analysis.  It is a SEPARATE row rather than folded into "
         "the `shared` key because `shared` means C/Go/Python by construction "
         "and Java's numbering is its own -- the same reason ('java', 30) sits "
-        "beside ('shared', 21).  Exactly ONE (key, ciphertext) pair reaches "
-        "the verdict; the four benchmark rungs discard theirs"),
-    ("shared", 54): ("negligible", 2.9387358770557188e-39,
+        "beside ('shared', 21).  TWO DECODES reach the verdict, so the rate "
+        "is 2 x 2^-128: the honest pair, and since TODO #447 a sender-picked "
+        "uniformly random weight-t error that must DECODE (it shows the "
+        "H(m') = e' check, not the decoder, rejects it) -- a fresh uniform "
+        "error, so its failure rate is the same DFR; that it is then "
+        "rejected is exact.  The four benchmark rungs discard theirs"),
+    ("shared", 54): ("negligible", 5.877471754111438e-39,
         "[54]'s ACCEPT-CONTROL is the sampled half, and the half that is not "
         "exact: a FRESH key and a FRESH ciphertext must decapsulate to the "
         "encapsulated secret, which fails exactly on a DECODER FAILURE.  The "
         "rejection half -- a uniform syndrome must give a DIFFERENT key -- "
-        "needs HFSCX-256-DS(0x11, z||syn) to collide with "
-        "HFSCX-256-DS(0x10, e0||e1||syn) and is 2^-256, so the basis names the "
-        "weaker one, which is #322's rule that a cell's basis is its weakest "
-        "assertion.  THE RATE IS INHERITED AND NOT MEASURED, which is the "
+        "needs HFSCX-256-DS(0x15, z||c) to equal HFSCX-256-DS(0x15, m||c) "
+        "and is 2^-256, so the basis names the weaker one, which is #322's "
+        "rule that a cell's basis is its weakest assertion.  THE RATE IS INHERITED AND NOT MEASURED, which is the "
         "honest statement #285 made about this parameter set: at BIKE-128 the "
         "DFR is not observable at any sample size, qcmdpc_bgf_failure_rate.py "
         "reports a one-sided bound rather than a count, and the 2^-128 comes "
-        "from BIKE's own analysis.  Exactly ONE (key, ciphertext) pair reaches "
-        "the verdict -- the benchmark rungs discard theirs -- so the term is "
-        "one DFR event per run, three ports over"),
+        "from BIKE's own analysis.  TWO DECODES reach the verdict -- the "
+        "honest pair, and since TODO #447 a sender-picked uniformly random "
+        "weight-t error that must DECODE so the control shows H(m') = e' is "
+        "what rejects it -- and the benchmark rungs discard theirs, so the "
+        "term is two DFR events per run, 2 x 2^-128, three ports over"),
     ("shared", 2): ("exact", None,
         "'2.9 <= mean <= 3.1' looks like the worst row in the file and is the "
         "safest: FSCX is LINEAR, so flipping one input bit moves the output by "
@@ -2260,7 +2265,7 @@ _VERDICT_FINGERPRINTS = {
     ("c", 47): "3bed54b9b9", ("c", 48): "41b6f1ab99",
     ("c", 49): "60f6315c3a", ("c", 50): "9aa82856a7",
     ("c", 51): "1de8b648fe", ("c", 52): "71897dda69",
-    ("c", 53): "92157824af", ("c", 54): "c7edfe295a",
+    ("c", 53): "92157824af", ("c", 54): "79394d4766",
     # go
     ("go", 1): "10a9b5fc23", ("go", 2): "4ce634b424",
     ("go", 3): "f64d30ce54", ("go", 4): "48457c0dad",
@@ -2288,7 +2293,7 @@ _VERDICT_FINGERPRINTS = {
     ("go", 47): "48457c0dad", ("go", 48): "48457c0dad",
     ("go", 49): "01eca4540f", ("go", 50): "785c8baf28",
     ("go", 51): "01eca4540f", ("go", 52): "none",
-    ("go", 53): "6c1ccbfd37", ("go", 54): "58a2bcf2b3",
+    ("go", 53): "6c1ccbfd37", ("go", 54): "7f6e9178dc",
     # python
     ("python", 1): "db6ea492b7", ("python", 2): "8d558e9edf",
     ("python", 3): "4659f77207", ("python", 4): "e9725e3831",
@@ -2316,7 +2321,7 @@ _VERDICT_FINGERPRINTS = {
     ("python", 47): "a9d13b319a", ("python", 48): "9ee4fb2c2e",
     ("python", 49): "a9d13b319a", ("python", 50): "4f6ccba4ce",
     ("python", 51): "9ee4fb2c2e", ("python", 52): "dfe56e60f6",
-    ("python", 53): "ef00553191", ("python", 54): "255edfc9c2",
+    ("python", 53): "ef00553191", ("python", 54): "2a6ff16e31",
     # java
     ("java", 1): "41d245afc5", ("java", 2): "2755b3f41c",
     ("java", 3): "1d765f8693", ("java", 4): "d21830647b",
@@ -2335,7 +2340,7 @@ _VERDICT_FINGERPRINTS = {
     ("java", 29): "f64b2ee4ae", ("java", 30): "06382cbade",
     ("java", 31): "04dd85e615", ("java", 32): "b3eefc3e48",
     ("java", 33): "d333f1c82b", ("java", 34): "f548811911",
-    ("java", 35): "ff38ed8c50", ("java", 36): "5ad1db3856",
+    ("java", 35): "ff38ed8c50", ("java", 36): "b9a6532175",
 }
 
 
@@ -4793,11 +4798,33 @@ PRIMITIVES = {
         "python": r"^def _qcmdpc_max_multiplicity\(",
         "java": r"Stern.java::static int qcmdpcMaxMultiplicity\(",
     },
-    "qcmdpc-kem-key": {
-        "c": r"static void qcmdpc_kem_key\(",
-        "go": r"^func qcMdpcKemKey\(",
-        "python": r"^def _qcmdpc_kem_key\(",
-        "java": r"Stern.java::private static BigInteger qcmdpcKemKey\(",
+    # BIKE's FO hashes H, L, K (TODO #447; tags fixed by #450).  They replaced
+    # qcmdpc-kem-key, the pre-#447 HFSCX-256-DS(0x10, e0||e1||syn).
+    "qcmdpc-fo-h": {
+        "c": r"static void qcmdpc_fo_h\(",
+        "go": r"^func qcMdpcFoH\(",
+        "python": r"^def _qcmdpc_fo_h\(",
+        "java": r"Stern.java::static Object\[\] qcmdpcFoH\(",
+    },
+    "qcmdpc-fo-l": {
+        "c": r"static void qcmdpc_fo_l\(",
+        "go": r"^func QcMdpcFoL\(",
+        "python": r"^def _qcmdpc_fo_l\(",
+        "java": r"Stern.java::static byte\[\] qcmdpcFoL\(",
+    },
+    "qcmdpc-fo-k": {
+        "c": r"static void qcmdpc_fo_k\(",
+        "go": r"^func QcMdpcFoK\(",
+        "python": r"^def _qcmdpc_fo_k\(",
+        "java": r"Stern.java::static BigInteger qcmdpcFoK\(",
+    },
+    "qcmdpc-fo-xor": {
+        "acknowledged":
+            "c1 = m XOR L(e) and m' = c1 XOR L(e') over 32 bytes (TODO #447).  "
+            "C and Python write the loop inline; Go and Java name a helper.  "
+            "KAT/operation_replay.json's qcmdpc_encap row pins c1 in all four",
+        "go": r"^func xorBytes32\(",
+        "java": r"Stern.java::private static byte\[\] xor32\(",
     },
     "qcmdpc-z-seed": {
         "c": r"static void qcmdpc_z_seed\(",
@@ -6575,10 +6602,17 @@ PARAMETERS = {
                     "three carry big integers and have no limb count to name"),
     "qcmdpc-rwords": (["QCMDPC_RWORDS", None, None, None], "local",
                       "ceil(r/64), C's limb count for the fixed-width QcPoly"),
+    "qcmdpc-ds-h": (["QCMDPC_DS_H", "qcMdpcDsH", "_QCMDPC_DS_H", "Stern.QCMDPC_DS_H"],
+                    "wire", "domain separator for H, BIKE's m -> e (TODO #447)"),
+    "qcmdpc-ds-l": (["QCMDPC_DS_L", "qcMdpcDsL", "_QCMDPC_DS_L", "Stern.QCMDPC_DS_L"],
+                    "wire", "domain separator for L, the mask on m (TODO #447)"),
     "qcmdpc-ds-k": (["QCMDPC_DS_K", "qcMdpcDsK", "_QCMDPC_DS_K", "Stern.QCMDPC_DS_K"],
-                    "wire", "domain separator for the KEM session key"),
-    "qcmdpc-ds-z": (["QCMDPC_DS_Z", "qcMdpcDsZ", "_QCMDPC_DS_Z", "Stern.QCMDPC_DS_Z"],
-                    "wire", "domain separator for the implicit-rejection key"),
+                    "wire", "domain separator for K, the session key on both the "
+                    "success and the implicit-rejection path (0x15 since TODO "
+                    "#447; 0x10 and the rejection tag 0x11 retired)"),
+    "qcmdpc-mbytes": (["QCMDPC_MBYTES", "QcMdpcMBytes", "_QCMDPC_MBYTES",
+                       "Stern.QCMDPC_MBYTES"], "wire",
+                      "width of m, c1 and z, BIKE's 32 bytes (TODO #447)"),
     "qcmdpc-ds-zseed": (["QCMDPC_DS_ZSEED", "qcMdpcDsZSeed", "_QCMDPC_DS_ZSEED",
                          "Stern.QCMDPC_DS_ZSEED"], "wire",
                         "domain separator for the z seed derived from the private key"),

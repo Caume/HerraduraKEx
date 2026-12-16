@@ -253,8 +253,8 @@ def build_kem() -> dict:
     _o0, _o1, _oh0, _oh1, other_pub = suite.qcmdpc_keygen(KEM_OTHER_SEED)
 
     # (a) the decodable case.
-    syn, k_int = suite.qcmdpc_encap(h_pub, KEM_ENC_SEED)
-    k_back = suite.qcmdpc_decap_bgf(syn, sup0, sup1, h0)
+    syn, c1, k_int = suite.qcmdpc_encap(h_pub, KEM_ENC_SEED)
+    k_back = suite.qcmdpc_decap_bgf(syn, c1, sup0, sup1, h0)
     assert k_back == k_int, "TODO #284: the pinned encapsulation does not decode"
     ct = suite.fscx_revolve(pt_ba, suite.BitArray(suite.KEYBITS, k_int),
                             suite.I_VALUE)
@@ -262,11 +262,11 @@ def build_kem() -> dict:
     # (b) the implicit-rejection case: a well-formed ciphertext addressed to
     # other_pub, decapsulated with OUR key.  It must not decode, and the key it
     # yields must be the FO transform's pseudorandom one.
-    rej_syn, rej_k_sender = suite.qcmdpc_encap(other_pub, KEM_REJECT_ENC_SEED)
+    rej_syn, rej_c1, rej_k_sender = suite.qcmdpc_encap(other_pub, KEM_REJECT_ENC_SEED)
     assert suite.qcmdpc_bgf_decode(rej_syn, h0, sup0, sup1) is None or \
-        suite.qcmdpc_decap_bgf(rej_syn, sup0, sup1, h0) != rej_k_sender, \
+        suite.qcmdpc_decap_bgf(rej_syn, rej_c1, sup0, sup1, h0) != rej_k_sender, \
         "TODO #284: the rejection ciphertext decoded under the wrong key"
-    rej_k = suite.qcmdpc_decap_bgf(rej_syn, sup0, sup1, h0)
+    rej_k = suite.qcmdpc_decap_bgf(rej_syn, rej_c1, sup0, sup1, h0)
     assert rej_k != rej_k_sender, "TODO #284: rejection case agreed with the sender"
     rej_ct = suite.fscx_revolve(pt_ba, suite.BitArray(suite.KEYBITS, rej_k_sender),
                                 suite.I_VALUE)
@@ -278,8 +278,8 @@ def build_kem() -> dict:
     return {
         "kem_priv.pem": cli._encode_kem_privkey(sup0, sup1, h0, h1),
         "kem_pub.pem": cli._encode_kem_pubkey(h_pub),
-        "kem_ct.pem": cli._encode_kem_ct(syn, ct.uint),
-        "kem_reject_ct.pem": cli._encode_kem_ct(rej_syn, rej_ct.uint),
+        "kem_ct.pem": cli._encode_kem_ct(syn, c1, ct.uint),
+        "kem_reject_ct.pem": cli._encode_kem_ct(rej_syn, rej_c1, rej_ct.uint),
         "message_kem.bin": pt,
         "message_kem_reject.bin": rej_out.uint.to_bytes(kb, "big"),
     }

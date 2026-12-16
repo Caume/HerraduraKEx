@@ -64,14 +64,35 @@ for tu in "${TUS[@]}"; do
     # subcommand to do anything at all.  A TU with no knob runs whole, and its
     # elapsed time is printed so a slow newcomer is visible rather than quietly
     # doubling this step.
+    stdin=/dev/null; want=""
     case "$tu" in
       CryptosuiteTests/*)                   args=(-r 2 -t 0.05) ;;
       SecurityProofsCode/dudect_timing_audit.c) args=(10) ;;
       HerraduraCli/herradura_cli.c)         args=(--help) ;;
+      SecurityProofsCode/qcmdpc_bike_differential.c)
+        # Reads its instances from stdin (TODO #449), so a bare run exits 2.  Give
+        # it one real decode with a known answer: c0 = e0, e1 = 0 needs no ring
+        # inversion, and the output is compared below.  Its `thr` mode would also
+        # exit 0, but never calls the decoder.
+        args=(); stdin="$TMP/bike.in"; want="$TMP/bike.want"
+        python3 - "$stdin" "$want" <<'PY' || { note "$tu" "INPUT GENERATION FAILED"; fail=1; continue; }
+import random, sys
+R, D, T = 12323, 71, 134
+rng = random.Random(449)
+hx = lambda sup: sum(1 << i for i in sup).to_bytes((R + 7) // 8, 'little').hex()
+s0, s1, e0 = (sorted(rng.sample(range(R), k)) for k in (D, D, T))
+open(sys.argv[1], 'w').write('1\n%s\n%s %s %s %s\n' % (
+    ' '.join(map(str, s0 + s1)), hx(s0), hx(s1), hx([]), hx(e0)))
+open(sys.argv[2], 'w').write('%s %s 1\n' % (hx(e0), hx([])))
+PY
+        ;;
       *)                                    args=() ;;
     esac
     t_start=$SECONDS
-    if timeout 600 "$bin" "${args[@]}" >"$TMP/run.log" 2>&1; then
+    if timeout 600 "$bin" "${args[@]}" <"$stdin" >"$TMP/run.log" 2>&1; then
+        if [ -n "$want" ] && ! cmp -s "$want" "$TMP/run.log"; then
+            note "$tu" "RAN, WRONG OUTPUT"; fail=1; continue
+        fi
         note "$tu" "ok (built + ran, $((SECONDS-t_start))s)"; ran=$((ran+1))
     else
         rc=$?

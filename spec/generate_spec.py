@@ -529,12 +529,18 @@ SECURITY = {
                               "puts it at multiplicity 31-32, leaving the bound "
                               "conservative by about 5x: what is unmeasurable at these "
                               "parameters is a DFR DIFFERENCE among ORDINARY keys, and a "
-                              "weak key fails near 100% of the time), and decapsulation "
-                              "applies a Fujisaki-Okamoto transform with implicit rejection: "
-                              "it checks rigidity -- which at an invertible h0 reduces exactly "
-                              "to wt(e)=t -- and returns HFSCX-256-DS(0x11, z || C) on any "
-                              "failure instead of reporting one, so the GJS reaction attack "
-                              "no longer has an oracle. STILL DEMO-ONLY, and the reason has "
+                              "weak key fails near 100% of the time). Since TODO #447 (v21.0.0) "
+                              "it uses BIKE's Fujisaki-Okamoto transform with implicit "
+                              "rejection: the sender draws m, derives e = H(m), and sends "
+                              "(c0, c1) = (e0 + e1*h_pub, m XOR L(e)) with K = K(m, c0, c1); "
+                              "decapsulation accepts only if the decoder succeeds AND "
+                              "H(m') = e', and otherwise returns K(z, c0, c1) instead of "
+                              "reporting a failure, so the GJS reaction attack has no oracle. "
+                              "H, L and K are HFSCX-256-DS under tags 0x13, 0x14 and 0x15 "
+                              "(TODO #450, SecurityProofs-5.md 11.8.12). Before #447 the "
+                              "sender chose e and only wt(e)=t was checked, so a sender could "
+                              "pick an error that fails to decode for every key (TODO #445). "
+                              "STILL DEMO-ONLY, and the reason has "
                               "changed rather than gone: the DFR at these parameters is not "
                               "measurable here -- that is precisely what the change bought -- "
                               "so 2^-128 is INHERITED from BIKE's published analysis of "
@@ -546,13 +552,13 @@ SECURITY = {
                               "source CliTest/lib_dfr.sh (TODO #221); at these parameters its "
                               "retries are expected never to fire, which is the desired end "
                               "state rather than evidence the policy is unneeded. "
-                              "Two consequences for callers: a decoding failure is now "
+                              "Two consequences for callers: a decoding failure is "
                               "silent (it surfaces as a shared secret the peer disagrees "
-                              "with, never an error), and the success-path session key "
-                              "changed from HFSCX-256(e0||e1) to "
-                              "HFSCX-256-DS(0x10, e0||e1||C), so pre-#235 builds do not "
-                              "interoperate -- see MIGRATING.md. An imported private key is "
-                              "still unscreened.",
+                              "with, never an error), and the ciphertext and session key "
+                              "changed at TODO #447 -- the ciphertext gained the 32-byte c1 "
+                              "and the key is HFSCX-256-DS(0x15, m || c0 || c1) -- so pre-v21 "
+                              "builds do not interoperate; see MIGRATING.md. An imported "
+                              "private key is still unscreened.",
                         source=["herradura.h QCMDPC_* / qcmdpc_decap_bgf",
                                 "herradura/herradura.go QcMdpcDecapBgf",
                                 "CliTest/test_stern_kem.sh",
@@ -1972,7 +1978,7 @@ PEM_DER_ITEMS = {
     "HERRADURA HKEX-RNL PRIVATE KEY": (3, 4),
     "HERRADURA HKEX-RNL PUBLIC KEY": (3, 4),
     "HERRADURA HKEX-RNL RESPONSE": (5, 6),
-    "HERRADURA HYBRID-RNL-STERN RESPONSE": (8, 8),
+    "HERRADURA HYBRID-RNL-STERN RESPONSE": (9, 9),
     "HERRADURA HPKS-STERN PRIVATE KEY": (3, 3),
     "HERRADURA HPKS-STERN PUBLIC KEY": (3, 3),
     "HERRADURA HPKE-STERN PRIVATE KEY": (3, 3),
@@ -2437,9 +2443,10 @@ PEM_DER_FIELD_CAPS = [
     # (K_B, C_B, hint, n, hint length[, n_B]): 2 hint bits for each of n/2
     # coefficients, so n/8 bytes; the hint length is n/2 (Go wrote n, #373).
     ("HERRADURA HKEX-RNL RESPONSE", (5, 6), None, _RNL_RESP, _RNL_RESP_RULES),
-    ("HERRADURA HYBRID-RNL-STERN RESPONSE", (8, 8), None,
-     {**_RNL_RESP, 6: "=(f7+7)/8", 7: "2"},
-     _RNL_RESP_RULES + [("bits", 6, "f7")]),
+    # ... then (syn, c1, r): c1 is the 32-byte mask BIKE's transform adds (TODO #447).
+    ("HERRADURA HYBRID-RNL-STERN RESPONSE", (9, 9), None,
+     {**_RNL_RESP, 6: "=(f8+7)/8", 7: "=32", 8: "2"},
+     _RNL_RESP_RULES + [("bits", 6, "f8")]),
     ("HERRADURA HPKS-STERN PRIVATE KEY", (3, 3), None, _STERN_KEY),
     ("HERRADURA HPKS-STERN PUBLIC KEY", (3, 3), None, _STERN_KEY),
     ("HERRADURA HPKE-STERN PRIVATE KEY", (3, 3), None, _STERN_KEY),
@@ -2487,13 +2494,15 @@ PEM_DER_FIELD_CAPS = [
     # (salt, iterations, nonce, ciphertext of plaintext-length bytes, tag, length)
     ("HERRADURA ENCRYPTED PRIVATE KEY", (6, 6), None,
      {0: "=16", 1: "4", 2: "=32", 3: "=f5", 4: "=32", 5: "4"}),
-    # Three items: the QC-MDPC KEM (syndrome, E, r), whose r makes (r+7)/8 the
-    # syndrome width and whose E is a 32-byte key hash; hske format 0
-    # (0, E, n); else HPKE (R, E, n).
-    ("HERRADURA CIPHERTEXT", (3, 3), "f2 == %d" % _QCMDPC_R,
-     {0: "=(f2+7)/8", 1: "=32", 2: "2"}, [("le_bits", 0, "f2")]),
+    # Three items: hske format 0 (0, E, n); else HPKE (R, E, n).
     ("HERRADURA CIPHERTEXT", (3, 3), "f0 == 0", {0: "1", 1: "=(f2+7)/8", 2: "2"}),
     ("HERRADURA CIPHERTEXT", (3, 3), None, {0: "=(f2+7)/8", 1: "=(f2+7)/8", 2: "2"}),
+    # Four items: the QC-MDPC KEM (syndrome, E, c1, r), whose r makes (r+7)/8 the
+    # syndrome width, whose E is a 32-byte key hash and whose c1 is BIKE's
+    # 32-byte mask (TODO #447; it was (syndrome, E, r) before); else hske
+    # format 1 (1, nonce, E, n).
+    ("HERRADURA CIPHERTEXT", (4, 4), "f3 == %d" % _QCMDPC_R,
+     {0: "=(f3+7)/8", 1: "=32", 2: "=32", 3: "2"}, [("le_bits", 0, "f3")]),
     ("HERRADURA CIPHERTEXT", (4, 4), None, {0: "1", 1: "=(f3+7)/8", 2: "=(f3+7)/8", 3: "2"}),
     # Five: hske-nla1 format 2 (2, nonce, E, tag, n).  The HPKE-Stern demo
     # layout (ct, e', K, E, n) shared this count until TODO #413 retired it.

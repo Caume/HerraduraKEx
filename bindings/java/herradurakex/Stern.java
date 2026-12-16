@@ -488,11 +488,18 @@ public final class Stern {
         static final int MAX_IDX_BYTES = 4;
 
         private final BigInteger seed;
+        /** H's input (TODO #447): when non-null, block_i =
+         * HFSCX-256-DS(0x13, hm || i_be32) instead of the NL-FSCX block, and
+         * the word, uniform-index and sparse-support draws are unchanged. */
+        private final byte[] hm;
         private long ctr = 0;
         private byte[] buf = new byte[0];
         private int pos = 0;
 
-        QcMdpcPrf(BigInteger seedInt) { this.seed = seedInt.and(MASK); }
+        QcMdpcPrf(BigInteger seedInt) { this.seed = seedInt.and(MASK); this.hm = null; }
+
+        /** The H stream for a 32-byte m (TODO #447). */
+        QcMdpcPrf(byte[] m) { this.seed = BigInteger.ZERO; this.hm = m.clone(); }
 
         private static byte[] refill(BigInteger seedInt, long ctr) {
             BitArray x = BitArray.fromBigInteger(seedInt, N).xorUint(ctr);
@@ -507,7 +514,16 @@ public final class Stern {
          * evenly and nothing is discarded at all. */
         long word(int nbytes) {
             if (pos + nbytes > buf.length) {
-                buf = refill(seed, ctr);
+                if (hm != null) {
+                    byte[] in = java.util.Arrays.copyOf(hm, hm.length + 4);
+                    in[hm.length]     = (byte) (ctr >>> 24);
+                    in[hm.length + 1] = (byte) (ctr >>> 16);
+                    in[hm.length + 2] = (byte) (ctr >>> 8);
+                    in[hm.length + 3] = (byte) ctr;
+                    buf = Hfscx256.hashDs(QCMDPC_DS_H, in);
+                } else {
+                    buf = refill(seed, ctr);
+                }
                 ctr++;
                 pos = 0;
             }
@@ -579,11 +595,16 @@ public final class Stern {
     // FO transform with implicit rejection + weak-key screen (TODO #235).
     // Domain-separation tags in Hfscx256.hashDs's namespace (0x01/0x02/0x03
     // are already allocated).
-    static final int QCMDPC_DS_K      = 0x10; // session key, success path
-    static final int QCMDPC_DS_Z      = 0x11; // session key, implicit-rejection path
     static final int QCMDPC_DS_ZSEED  = 0x12; // z, derived from the private polynomials
-    // 0x13-0x15 are reserved for TODO #447's FO hashes H, L, K (TODO #450,
-    // SecurityProofs-5.md §11.8.12); qcmdpc_fo_hash.py fails any other use.
+    // BIKE's FO transform (TODO #447), with the hashes TODO #450 fixed
+    // (SecurityProofs-5.md §11.8.12).  0x10 and 0x11, the pre-#447
+    // session-key tags, are retired; qcmdpc_fo_hash.py fails any other use
+    // of 0x13-0x15.
+    static final int QCMDPC_DS_H      = 0x13; // H: m -> e, the sampler's keystream
+    static final int QCMDPC_DS_L      = 0x14; // L: e -> the 32-byte mask on m
+    static final int QCMDPC_DS_K      = 0x15; // K: (m or z, c0, c1) -> session key
+    /** Width of m, c1 and z. */
+    public static final int QCMDPC_MBYTES = 32;
 
     /** Weak-key screen bound.  5 was read off a MEASURED DFR cliff at the old
      * r=523, d=15 (TODO #218 §4).  TODO #276 believed that measurement could
@@ -624,17 +645,47 @@ public final class Stern {
             && qcmdpcMaxMultiplicity(sup1, QCMDPC_R) <= QCMDPC_MAX_MULT;
     }
 
-    /** K = HFSCX-256-DS(0x10, e0 || e1 || syn), the success path.  Domain-
-     * separated because HFSCX-256 is Merkle-Damgard and FO re-encryption
-     * hashes attacker-influenced data; the syndrome is bound in so a key is
-     * only ever valid for the ciphertext it came from. */
-    private static BigInteger qcmdpcKemKey(BigInteger e0, BigInteger e1, BigInteger syn) {
+    /** (e0, e1, e1's support) = H(m) (TODO #447): the shipped weight-t
+     * sampler over 2r positions, fed by HFSCX-256-DS(0x13, m || i_be32). */
+    static Object[] qcmdpcFoH(byte[] m) {
+        int r = QCMDPC_R;
+        int[] supE = new QcMdpcPrf(m).sparseSupport(2 * r, QCMDPC_T);
+        BigInteger e0 = BigInteger.ZERO, e1 = BigInteger.ZERO;
+        int[] supE1 = new int[supE.length];
+        int nE1 = 0;
+        for (int j : supE) {
+            if (j < r) e0 = e0.setBit(j);
+            else { e1 = e1.setBit(j - r); supE1[nE1++] = j - r; }
+        }
+        return new Object[] { e0, e1, java.util.Arrays.copyOf(supE1, nE1) };
+    }
+
+    /** L(e0, e1) = HFSCX-256-DS(0x14, e0 || e1), r-bit little-endian each. */
+    static byte[] qcmdpcFoL(BigInteger e0, BigInteger e1) {
         int rb = (QCMDPC_R + 7) / 8;
-        byte[] buf = new byte[3 * rb];
-        System.arraycopy(toFixedBytesLE(e0,  rb), 0, buf, 0,      rb);
-        System.arraycopy(toFixedBytesLE(e1,  rb), 0, buf, rb,     rb);
-        System.arraycopy(toFixedBytesLE(syn, rb), 0, buf, 2 * rb, rb);
+        byte[] buf = new byte[2 * rb];
+        System.arraycopy(toFixedBytesLE(e0, rb), 0, buf, 0,  rb);
+        System.arraycopy(toFixedBytesLE(e1, rb), 0, buf, rb, rb);
+        return Hfscx256.hashDs(QCMDPC_DS_L, buf);
+    }
+
+    /** K(x, c0, c1) = HFSCX-256-DS(0x15, x || c0 || c1), x = m or z.  Domain-
+     * separated because HFSCX-256 is Merkle-Damgard and FO re-encryption
+     * hashes attacker-influenced data; the whole ciphertext is bound in so a
+     * key is only ever valid for the ciphertext it came from. */
+    static BigInteger qcmdpcFoK(byte[] x, BigInteger c0, byte[] c1) {
+        int rb = (QCMDPC_R + 7) / 8;
+        byte[] buf = new byte[QCMDPC_MBYTES + rb + QCMDPC_MBYTES];
+        System.arraycopy(x, 0, buf, 0, QCMDPC_MBYTES);
+        System.arraycopy(toFixedBytesLE(c0, rb), 0, buf, QCMDPC_MBYTES, rb);
+        System.arraycopy(c1, 0, buf, QCMDPC_MBYTES + rb, QCMDPC_MBYTES);
         return new BigInteger(1, Hfscx256.hashDs(QCMDPC_DS_K, buf));
+    }
+
+    private static byte[] xor32(byte[] a, byte[] b) {
+        byte[] out = new byte[QCMDPC_MBYTES];
+        for (int i = 0; i < QCMDPC_MBYTES; i++) out[i] = (byte) (a[i] ^ b[i]);
+        return out;
     }
 
     /** z = HFSCX-256-DS(0x12, h0 || h1), the implicit-rejection secret.
@@ -683,29 +734,36 @@ public final class Stern {
 
     public static final class QcMdpcEncapResult {
         public final BigInteger syn;
+        /** BIKE's 32-byte mask on m (TODO #447). */
+        public final byte[] c1;
         public final BigInteger k;
-        QcMdpcEncapResult(BigInteger syn, BigInteger k) { this.syn = syn; this.k = k; }
+        QcMdpcEncapResult(BigInteger syn, byte[] c1, BigInteger k) {
+            this.syn = syn; this.c1 = c1; this.k = k;
+        }
     }
 
+    /** Encapsulate with BIKE's transform (TODO #447):
+     * m = the PRF's first 32 bytes; (e0, e1) = H(m);
+     * c0 = e0 + e1·h_pub;  c1 = m XOR L(e0, e1);  K = K(m, c0, c1).
+     * The sender chooses m, not e, which is what lets decapsulation check
+     * H(m') = e' (TODO #445's finding). */
     static QcMdpcEncapResult qcmdpcEncap(BigInteger hPub, BigInteger seedInt) {
         QcMdpcPrf prf = new QcMdpcPrf(seedInt);
-        int r = QCMDPC_R, t = QCMDPC_T;
-        int[] supE = prf.sparseSupport(2 * r, t);
-        BigInteger e0 = BigInteger.ZERO, e1 = BigInteger.ZERO;
-        int[] supE1 = new int[supE.length];
-        int nE1 = 0;
-        for (int j : supE) {
-            if (j < r) e0 = e0.setBit(j);
-            else { e1 = e1.setBit(j - r); supE1[nE1++] = j - r; }
+        byte[] m = new byte[QCMDPC_MBYTES];
+        for (int k = 0; k < QCMDPC_MBYTES; k += 4) {
+            long w = prf.word(4);
+            m[k] = (byte) (w >>> 24); m[k + 1] = (byte) (w >>> 16);
+            m[k + 2] = (byte) (w >>> 8); m[k + 3] = (byte) w;
         }
+        Object[] h = qcmdpcFoH(m);
+        BigInteger e0 = (BigInteger) h[0], e1 = (BigInteger) h[1];
         // hPub . e1 through the SPARSE helper: qcpMul loops over its second
-        // argument, so qcpMul(e1, hPub, r) walked the dense operand -- 74.427 ms
-        // against qcpMulSparse's 0.759 ms on one draw, 98x -- where the support
-        // has ~t/2 = 67 entries.  Bit-identical, convolution commuting;
-        // encapsulation goes 85.0 ms to 11.3 ms, both legs in one JIT-warmed
-        // process, ABBA-interleaved (TODO #332).
-        BigInteger syn = e0.xor(qcpMulSparse(hPub, java.util.Arrays.copyOf(supE1, nE1), r));
-        return new QcMdpcEncapResult(syn, qcmdpcKemKey(e0, e1, syn));
+        // argument, so qcpMul(e1, hPub, r) walked the dense operand where the
+        // support has ~t/2 = 67 entries.  Bit-identical, convolution commuting
+        // (TODO #332).
+        BigInteger syn = e0.xor(qcpMulSparse(hPub, (int[]) h[2], QCMDPC_R));
+        byte[] c1 = xor32(m, qcmdpcFoL(e0, e1));
+        return new QcMdpcEncapResult(syn, c1, qcmdpcFoK(m, syn, c1));
     }
 
     public static QcMdpcEncapResult qcmdpcEncap(BigInteger hPub, SecureRandom rng) {
@@ -843,35 +901,37 @@ public final class Stern {
         return (s.signum() == 0) ? new BigInteger[] { e0, e1 } : null;
     }
 
-    /** Decapsulate — FO with implicit rejection (TODO #235 Part 2).
+    /** Decapsulate — BIKE's FO transform with implicit rejection (TODO #235
+     * Part 2; transform since TODO #447).
      *
-     * <p>Always returns a key, never null.  On a decoding failure, a
-     * wrong-weight error, or any other malformed ciphertext, the key is a
-     * pseudorandom function of the private key and the ciphertext rather than
-     * an error: the caller cannot tell the two apart, which is what removes
-     * the GJS reaction oracle of TODO #218 §5.  A DFR event now surfaces as a
-     * shared secret the peer disagrees with.
+     * <p>Always returns a key, never null.  The decoder recovers e' from
+     * c0 = syn, m' = c1 XOR L(e'), and the key is K(m', c0, c1) only if the
+     * decoder succeeded AND H(m') = e'; otherwise it is K(z, c0, c1), a
+     * pseudorandom function of the private key and the ciphertext.  The
+     * caller cannot tell the two apart, which is what removes the GJS
+     * reaction oracle of TODO #218 §5.
      *
-     * <p>Rigidity check.  "Re-encrypt and compare" reduces exactly to a weight
-     * check here: qcmdpcBgfDecode succeeds only when the running syndrome
-     * reaches zero, i.e. e0·h0 + e1·h1 == syn·h0, and h0 is invertible by
-     * construction, so that holds iff e0 + e1·hPub == syn — the re-encryption
-     * identity.  Only the weight of e' is left to check, so decapsulation
-     * needs no hPub.
+     * <p>Rigidity check.  Decoder success is the re-encryption identity on
+     * c0: qcmdpcBgfDecode succeeds only when e0·h0 + e1·h1 == c0·h0, and h0
+     * is invertible by construction, so that holds iff e0 + e1·hPub == c0.
+     * H(m') = e' is the rest of FO's re-encryption.  Before TODO #447 only
+     * wt(e') = t was checked, and a sender could pick any decodable e.
+     * H(m') has weight t, so the weight check is subsumed.
      *
      * <p>Callers that genuinely need the failure signal — the analysis scripts
      * and the DFR measurements — must call qcmdpcBgfDecode directly. */
-    public static BigInteger qcmdpcDecapBgf(BigInteger syn, int[] sup0, int[] sup1) {
+    public static BigInteger qcmdpcDecapBgf(BigInteger syn, byte[] c1, int[] sup0, int[] sup1) {
+        if (c1.length != QCMDPC_MBYTES)
+            throw new IllegalArgumentException("qcmdpcDecapBgf: c1 is " + c1.length
+                + " bytes, expected " + QCMDPC_MBYTES);
         BigInteger[] result = qcmdpcBgfDecode(syn, sup0, sup1);
-        if (result != null
-                && result[0].bitCount() + result[1].bitCount() == QCMDPC_T) {
-            return qcmdpcKemKey(result[0], result[1], syn);
+        if (result != null) {
+            byte[] m2 = xor32(c1, qcmdpcFoL(result[0], result[1]));
+            Object[] g = qcmdpcFoH(m2);
+            if (((BigInteger) g[0]).equals(result[0]) && ((BigInteger) g[1]).equals(result[1]))
+                return qcmdpcFoK(m2, syn, c1);
         }
-        int rb = (QCMDPC_R + 7) / 8;
-        byte[] buf = new byte[32 + rb];
-        System.arraycopy(qcmdpcZSeed(sup0, sup1), 0, buf, 0, 32);
-        System.arraycopy(toFixedBytesLE(syn, rb), 0, buf, 32, rb);
-        return new BigInteger(1, Hfscx256.hashDs(QCMDPC_DS_Z, buf));
+        return qcmdpcFoK(qcmdpcZSeed(sup0, sup1), syn, c1);
     }
 
     // -----------------------------------------------------------------

@@ -4280,26 +4280,43 @@ def bench_qcmdpc_kem():
     print(f"    r={r}  d={d}  t={t}  (BIKE-128)")
 
     sup0, sup1, h0, h1, h_pub = suite.qcmdpc_keygen()
-    syn, K = suite.qcmdpc_encap(h_pub)
+    syn, c1, K = suite.qcmdpc_encap(h_pub)
     rnd = int.from_bytes(os.urandom((r + 7) // 8), 'big') & ((1 << r) - 1)
+    c1r = os.urandom(32)
 
     _bench("keygen (incl. weak-key screen + inversion)",
            lambda: suite.qcmdpc_keygen())
     _bench("encap", lambda: suite.qcmdpc_encap(h_pub))
     _bench("decap  SUCCESS path (decoder converges)",
-           lambda: suite.qcmdpc_decap_bgf(syn, sup0, sup1, h0))
+           lambda: suite.qcmdpc_decap_bgf(syn, c1, sup0, sup1, h0))
     _bench("decap  IMPLICIT-REJECTION path (TODO #235)",
-           lambda: suite.qcmdpc_decap_bgf(rnd, sup0, sup1, h0))
+           lambda: suite.qcmdpc_decap_bgf(rnd, c1r, sup0, sup1, h0))
 
     # The control.  Fresh key, fresh ciphertext, both paths.
-    ok_agree = suite.qcmdpc_decap_bgf(syn, sup0, sup1, h0) == K
-    K_rej    = suite.qcmdpc_decap_bgf(rnd, sup0, sup1, h0)
+    ok_agree = suite.qcmdpc_decap_bgf(syn, c1, sup0, sup1, h0) == K
+    K_rej    = suite.qcmdpc_decap_bgf(rnd, c1r, sup0, sup1, h0)
     ok_diff  = K_rej != K
     ok_dec = suite.qcmdpc_bgf_decode(rnd, h0, sup0, sup1) is not None
+
+    # BIKE's transform (TODO #447): a sender who picks e itself -- weight t,
+    # decodable, but not H(m) -- is rejected.  Its c0 DECODES, so the
+    # H(m') = e' check and not the decoder is what rejects it, and the key it
+    # gets is not K(m, c), the one it would have derived.
+    pick = suite._QcMdpcPrf(int.from_bytes(os.urandom(32), 'big')).sparse_support(2 * r, t)
+    f0 = sum(1 << j for j in pick if j < r)
+    sf1 = {j - r for j in pick if j >= r}
+    f1 = sum(1 << j for j in sf1)
+    g = f0 ^ suite._qcp_mul_sparse(h_pub, sf1, r)
+    m = os.urandom(32)
+    c1p = bytes(a ^ b for a, b in zip(m, suite._qcmdpc_fo_l(f0, f1)))
+    ok_pick_rej = suite.qcmdpc_decap_bgf(g, c1p, sup0, sup1, h0) != suite._qcmdpc_fo_k(m, g, c1p)
+    ok_pick_dec = suite.qcmdpc_bgf_decode(g, h0, sup0, sup1) is not None
     print(f"    control: encap/decap agree={ok_agree}  "
           f"rejection key differs={ok_diff}  "
-          f"uniform syndrome decoded={ok_dec}  "
-          f"[{'PASS' if (ok_agree and ok_diff) else 'FAIL'}]")
+          f"uniform syndrome decoded={ok_dec}")
+    print(f"             sender-picked e decodes={ok_pick_dec}  "
+          f"and is rejected={ok_pick_rej}  "
+          f"[{'PASS' if (ok_agree and ok_diff and ok_pick_dec and ok_pick_rej) else 'FAIL'}]")
     print()
 
 

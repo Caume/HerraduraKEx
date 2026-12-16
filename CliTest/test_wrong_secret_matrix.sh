@@ -269,7 +269,7 @@ done
 integ() { python3 -c "import json,sys
 for r in json.load(open('spec/herradura-protocol-spec.json'))['enc_integrity']:
     if r['algo'] == sys.argv[1]: print(r[sys.argv[2]] or '')" "$1" "$2"; }
-flipE() { python3 - "$1" "$2" "$3" <<'PYEOF'
+flipE() { python3 - "$1" "$2" "$3" "$4" <<'PYEOF'
 import sys, base64
 t = open(sys.argv[1]).read().split('\n')
 b = bytearray(base64.b64decode(''.join(l for l in t[1:] if l and not l.startswith('-----'))))
@@ -279,7 +279,11 @@ def ln(p):
 _, p = ln(1); items = []
 while p < len(b):
     l, q = ln(p + 1); items.append((q, l)); p = q + l
-q, l = items[-2]                  # E: the item before n (or r) in every untagged layout
+# E: the item before n (or r) in every untagged layout, except hpke-stern-kem's
+# SEQUENCE(syn, E, c1, r) since TODO #447, where c1 sits between them.  Flipping
+# c1 instead changes m', so H(m') != e' and decapsulation REJECTS -- a diffuse
+# result that says nothing about E's malleability.
+q, l = items[-3] if sys.argv[4] == 'hpke-stern-kem' else items[-2]
 byte, off = divmod(int(sys.argv[3]), 8)
 assert byte < l - 1               # never the leading byte, so the DER stays minimal
 b[q + l - 1 - byte] ^= 1 << off
@@ -315,7 +319,7 @@ unauth() {
             dfr_retryable "$attempt" || { fail "fixture: $a pair $x does not round-trip"; return; }
             dfr_report_retry "unauth $a" "$attempt"; attempt=$((attempt + 1))
         done
-        flipE "$TMP/u_$x" "$TMP/u_${x}x" 77 || { fail "fixture: flip E of $a"; return; }
+        flipE "$TMP/u_$x" "$TMP/u_${x}x" 77 "$a" || { fail "fixture: flip E of $a"; return; }
     done
     for l in "${LANGS[@]}"; do
         P="${CLI[$l]}"

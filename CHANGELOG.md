@@ -2,6 +2,93 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [21.0.0] - 2026-12-15
+
+**TODO #447: HPKE-Stern-KEM uses BIKE's `e = H(m)` transform.  MAJOR: ciphertexts,
+hybrid responses and session keys change** (MIGRATING.md §62).  TODO #445 found that
+the sender chose the error and decapsulation checked only its weight, so no IND-CCA2
+proof covered the KEM.  All four ports now implement the construction TODO #450 fixed
+(SecurityProofs-5.md §11.8.12):
+- **Encapsulation.**  `m` is the encapsulation PRF's first 32 bytes; `(e0, e1) = H(m)`,
+  the shipped weight-t sampler over `HFSCX-256-DS(0x13, m || i_be32)`;
+  `c0 = e0 + e1·h_pub`; `c1 = m XOR L(e0, e1)` with `L = HFSCX-256-DS(0x14, e0 || e1)`;
+  `K = HFSCX-256-DS(0x15, m || c0 || c1)`.
+- **Decapsulation.**  Accepts only if the decoder succeeds AND `H(m') = e'` for
+  `m' = c1 XOR L(e')`; otherwise the key is `HFSCX-256-DS(0x15, z || c0 || c1)`.  In C
+  it computes `L`, `H` and one `K` over a masked select of `m'` and `z`, so nothing
+  branches on the verdict (TODO #448's rule).  `H(m')`'s draw count depends on `m'`, a
+  function of hash output alone; #448's timing audit does not cover it, and
+  `dudect_timing_audit.c`'s fixed class now runs the full accept path.
+- **Tags.**  `0x10` and `0x11` retire with the old key derivation; `0x12` (`z`) is
+  unchanged.
+- **Wire format.**  The KEM ciphertext is `SEQUENCE(syn, E, c1, r)`, 32 bytes longer.
+  The hybrid response gains `c1` before its `r` (nine items), and the hybrid combiner
+  binds `c1` under the tag `HERRADURA-HYBRID-RNL-STERN-v2`.  The spec's item-count and
+  field-cap tables (`spec/generate_spec.py`) move with them, and a v20 KEM ciphertext
+  is refused by every CLI with the same field-width message.  Keys are unchanged.
+- **API.**  Encapsulation returns `c1` and decapsulation takes it, in all four ports.
+  Go exports `QcMdpcFoL` / `QcMdpcFoK` so its harness can build a sender-chosen
+  ciphertext.
+
+**Checks.**
+- **Cross-port.**  `KAT/operation_replay.json`'s `qcmdpc_encap` row now pins `c1`, and
+  all four verifiers pass it; C matches Python byte for byte on fresh seeds.  The KEM
+  PEM fixtures are regenerated.
+- **Per port.**  C/Go/Python `[54]` and Java `[36]` gain a control: a sender-picked
+  decodable error is rejected, though the decoder recovers it.
+- **Gates.**  `SecurityProofsCode/qcmdpc_chosen_error.py` is rewritten as TODO #447
+  planned: #445's codeword error and a random decodable error are both rejected onto
+  `K(z, c)`, and its control shows the pre-#447 weight rule would still accept the
+  second.  Run against a copy of the suite with the `H(m') = e'` comparison removed,
+  §2a and §2b fail.  `qcmdpc_fo_hash.py` §4 now runs the shipped functions and checks
+  them against its reference construction, and §2's tag table drops `0x10`/`0x11` and
+  adds `0x13`–`0x15`.
+- **CLI.**  Two matrices assumed the old layout and are re-pointed.
+  `test_wrong_secret_matrix.sh` flipped "the item before `r`" as E, which is now `c1`;
+  flipping `c1` makes decapsulation reject, which read as a diffuse result and failed
+  the malleability cell.  It now flips E, which is still predictable as
+  `enc_integrity` says.  `test_der_items_matrix.sh`'s `r = 7` rows for the KEM
+  ciphertext and the hybrid response hit `c1` instead and passed on `c1`'s width
+  check; they now hit `r`, and `c1` gets its own row in each layout, refused by all
+  four CLIs.
+
+**No rating moves.**  SECURITY.md's HPKE-Stern-KEM row records that #445's reason is
+removed, and (below) that #449's differential found no divergence; what remains is the
+inherited DFR.  The hybrid row notes the wire change.  SecurityProofs-5.md §11.8.11–12
+and Part 7's combiner formula are updated.
+
+**TODO #449: the shipped BGF decoder, tested against BIKE's own.**  New gate
+`SecurityProofsCode/qcmdpc_bike_differential.py` (driver `qcmdpc_bike_differential.c`).
+It builds BIKE's reference decoder from awslabs/bike-kem beside the shipped C decoder,
+gives both the same `(h0, h1, c0)`, and compares e' bit for bit.  Failures are compared
+too: the shipped C decoder has written e' on both paths since TODO #448.  The shipped
+Python decoder is held to every verdict and every success.
+- **Threshold.**  BIKE's fixed-point `get_threshold` and the shipped `double`
+  expression agree at every syndrome weight 0..12323.  BIKE's exact quotient never
+  comes within 2.06e-5 of an integer, so FMA or rounding cannot split them.
+- **Decodes** (full run; `--quick` is a third of it):
+
+  | inputs | n | failures | BIKE vs shipped C |
+  |---|---|---|---|
+  | deployed (r, d, t) | 200 | 0 | identical, true e |
+  | deployed r, t = 160 | 400 | 161 | identical |
+  | waterfall r = 9700 | 600 | 206 | identical |
+
+  Neither decoder's code is changed to reach r = 9700: the gate compiles a copy of
+  each with only the line that defines r replaced.
+- **Controls, all FIRE.**  Each mutates the shipped side.  NbIter 5 -> 6 matches every
+  success and no failure, which is the divergence a success-only test cannot see; a
+  threshold offset off by one, tau 3 -> 2 and the transposed index convention all
+  diverge.  The threshold comparison and the Python comparison each catch the offset
+  on their own.
+- **The reference is pinned.**  Commit `f150a1c`, and a SHA-256 over the 25 files the
+  build uses.  A missing or different checkout FAILS the gate, which has nothing left
+  to test without it.  CI's findings shards fetch it by SHA; `SecurityProofsCode/
+  CLAUDE.md` lists it beside the solver packages.  It is analysis-only: nothing that
+  ships links it.
+- **Not reached.**  The DFR itself, still inherited; and the Go and Java decoders,
+  which `KAT/operation_replay.json` holds to C and Python on successes only.
+
 ## [20.1.6] - 2026-12-15
 
 **TODO #446: HKEX-RNL benchmarked against ML-KEM (Kyber).**  New

@@ -143,7 +143,7 @@ static const HkxDerItems HKX_DER_ITEMS[] = {
     {"HERRADURA HPKST NONCE", 2, 2},
     {"HERRADURA HPKST PARTIAL", 2, 2},
     {"HERRADURA HPKST SIGNATURE", 4, 4},
-    {"HERRADURA HYBRID-RNL-STERN RESPONSE", 8, 8},
+    {"HERRADURA HYBRID-RNL-STERN RESPONSE", 9, 9},
     {"HERRADURA OPRF CLIENT STATE", 3, 3},
     {"HERRADURA OPRF EVALUATION", 2, 2},
     {"HERRADURA OPRF PRIVATE KEY", 2, 2},
@@ -463,26 +463,28 @@ static int hkx_der_field_check(const char *label, int n, const uint8_t *const *v
         return 0;
     }
     if (strcmp(label, "HERRADURA HYBRID-RNL-STERN RESPONSE") == 0) {
-        if (n >= 8 && n <= 8) {
+        if (n >= 9 && n <= 9) {
             if (n > 0) HKX_WIDE(0, 32LL);
             if (n > 3) HKX_WIDE(3, 2LL);
             if (n > 4) HKX_WIDE(4, 2LL);
             if (n > 5) HKX_WIDE(5, 32LL);
-            if (n > 7) HKX_WIDE(7, 2LL);
+            if (n > 7) HKX_WIDE(7, 32LL);
+            if (n > 8) HKX_WIDE(8, 2LL);
             if (n > 1) HKX_WIDE(1, F(3) * 2LL);
             if (n > 2) HKX_WIDE(2, F(3)/8LL);
-            if (n > 6) HKX_WIDE(6, (F(7) + 7LL)/8LL);
+            if (n > 6) HKX_WIDE(6, (F(8) + 7LL)/8LL);
             if (n > 0) HKX_MINIMAL(0);
             if (n > 3) HKX_MINIMAL(3);
             if (n > 4) HKX_MINIMAL(4);
             if (n > 5) HKX_EXACT(5, 32LL);
-            if (n > 7) HKX_MINIMAL(7);
+            if (n > 7) HKX_EXACT(7, 32LL);
+            if (n > 8) HKX_MINIMAL(8);
             if (n > 1) HKX_EXACT(1, F(3) * 2LL);
             if (n > 2) HKX_EXACT(2, F(3)/8LL);
-            if (n > 6) HKX_EXACT(6, (F(7) + 7LL)/8LL);
+            if (n > 6) HKX_EXACT(6, (F(8) + 7LL)/8LL);
             if (hkx_rule_coef(m, ms, label, 1, vals[1], lens[1], 2, F(3), 4096LL, 0)) return 1;
             if (hkx_rule_equals(m, ms, label, 4, F(4), F(3)/2LL)) return 1;
-            if (hkx_rule_bits(m, ms, label, 6, vals[6], lens[6], F(7), 0)) return 1;
+            if (hkx_rule_bits(m, ms, label, 6, vals[6], lens[6], F(8), 0)) return 1;
             return 0;
         }
         return 0;
@@ -821,16 +823,6 @@ static int hkx_der_field_check(const char *label, int n, const uint8_t *const *v
         return 0;
     }
     if (strcmp(label, "HERRADURA CIPHERTEXT") == 0) {
-        if (n >= 3 && n <= 3 && (F(2) == 12323LL)) {
-            if (n > 1) HKX_WIDE(1, 32LL);
-            if (n > 2) HKX_WIDE(2, 2LL);
-            if (n > 0) HKX_WIDE(0, (F(2) + 7LL)/8LL);
-            if (n > 1) HKX_EXACT(1, 32LL);
-            if (n > 2) HKX_MINIMAL(2);
-            if (n > 0) HKX_EXACT(0, (F(2) + 7LL)/8LL);
-            if (hkx_rule_bits(m, ms, label, 0, vals[0], lens[0], F(2), 1)) return 1;
-            return 0;
-        }
         if (n >= 3 && n <= 3 && (F(0) == 0LL)) {
             if (n > 0) HKX_WIDE(0, 1LL);
             if (n > 2) HKX_WIDE(2, 2LL);
@@ -847,6 +839,18 @@ static int hkx_der_field_check(const char *label, int n, const uint8_t *const *v
             if (n > 2) HKX_MINIMAL(2);
             if (n > 0) HKX_EXACT(0, (F(2) + 7LL)/8LL);
             if (n > 1) HKX_EXACT(1, (F(2) + 7LL)/8LL);
+            return 0;
+        }
+        if (n >= 4 && n <= 4 && (F(3) == 12323LL)) {
+            if (n > 1) HKX_WIDE(1, 32LL);
+            if (n > 2) HKX_WIDE(2, 32LL);
+            if (n > 3) HKX_WIDE(3, 2LL);
+            if (n > 0) HKX_WIDE(0, (F(3) + 7LL)/8LL);
+            if (n > 1) HKX_EXACT(1, 32LL);
+            if (n > 2) HKX_EXACT(2, 32LL);
+            if (n > 3) HKX_MINIMAL(3);
+            if (n > 0) HKX_EXACT(0, (F(3) + 7LL)/8LL);
+            if (hkx_rule_bits(m, ms, label, 0, vals[0], lens[0], F(3), 1)) return 1;
             return 0;
         }
         if (n >= 4 && n <= 4) {

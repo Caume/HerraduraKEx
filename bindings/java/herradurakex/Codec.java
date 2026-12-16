@@ -1322,12 +1322,14 @@ public final class Codec {
 
 
     // ── hybrid-rnl-stern response (TODO #261) ───────────────────────
-    //   DER SEQUENCE(K, C_B_packed, hint_packed, n, hint_len, n_B, syn, r_qc)
-    //   Eight fields, all mandatory — unlike the plain HKEX-RNL response,
-    //   whose n_B is optional for pre-TODO-#89 compatibility.
+    //   DER SEQUENCE(K, C_B_packed, hint_packed, n, hint_len, n_B, syn, c1, r_qc)
+    //   Nine fields, all mandatory — unlike the plain HKEX-RNL response,
+    //   whose n_B is optional for pre-TODO-#89 compatibility.  c1, BIKE's
+    //   32-byte mask on m, since TODO #447.
 
     public static String encodeHybridResponse(BigInteger k, int[] cB, int[] hintUsed,
-                                               int n, byte[] nB, BigInteger syn, int rQc) {
+                                               int n, byte[] nB, BigInteger syn, byte[] c1,
+                                               int rQc) {
         byte[] cPacked = packPoly(cB, 2);
         BigInteger hintInt = BigInteger.ZERO;
         for (int i = 0; i < hintUsed.length; i++) {
@@ -1342,6 +1344,7 @@ public final class Codec {
             derInt(BigInteger.valueOf(hintUsed.length), -1),
             derInt(new BigInteger(1, nB), nB.length),
             derInt(syn, rb),
+            derInt(new BigInteger(1, c1), Stern.QCMDPC_MBYTES),
             derInt(BigInteger.valueOf(rQc), -1));
         return pemWrap(PEM_HYBRID_RESPONSE, der);
     }
@@ -1351,11 +1354,11 @@ public final class Codec {
         public final BigInteger k, syn;
         public final int[] cB, hint;
         public final int n, rQc;
-        public final byte[] nB;
+        public final byte[] nB, c1;
         HybridResponse(BigInteger k, int[] cB, int[] hint, int n, byte[] nB,
-                       BigInteger syn, int rQc) {
+                       BigInteger syn, byte[] c1, int rQc) {
             this.k = k; this.cB = cB; this.hint = hint; this.n = n;
-            this.nB = nB; this.syn = syn; this.rQc = rQc;
+            this.nB = nB; this.syn = syn; this.c1 = c1; this.rQc = rQc;
         }
     }
 
@@ -1365,12 +1368,12 @@ public final class Codec {
             throw new IllegalArgumentException("Expected " + PEM_HYBRID_RESPONSE + ", got " + b.label);
         }
         List<BigInteger> ints = derParseSeq(b);
-        if (ints.size() < 8) {
-            throw new IllegalArgumentException("HYBRID-RNL-STERN RESPONSE: expected 8 fields, got " + ints.size());
+        if (ints.size() < 9) {
+            throw new IllegalArgumentException("HYBRID-RNL-STERN RESPONSE: expected 9 fields, got " + ints.size());
         }
         int n = rnlN(ints.get(3), "kex");
         int hintLen = bounded(ints.get(4), 0, n, "hint length", "kex");   // n, not n/2: Go writes n (TODO #367)
-        int rQc = runWidth(ints.get(7), Stern.QCMDPC_R, "r", b.label);   // TODO #371
+        int rQc = runWidth(ints.get(8), Stern.QCMDPC_R, "r", b.label);   // TODO #371
         // Bound every field that sizes an allocation before it is used (TODO #240).
         if (n <= 0 || n > 1 << 16) throw new IllegalArgumentException("HYBRID response: bad n " + n);
         if (hintLen < 0 || hintLen > n) {
@@ -1384,7 +1387,8 @@ public final class Codec {
             hint[i] = hintInt.shiftRight(2 * i).and(BigInteger.valueOf(3)).intValueExact();
         }
         byte[] nB = toFixedBytes(ints.get(5), RNL_NA_BYTES);
-        return new HybridResponse(ints.get(0), cB, hint, n, nB, ints.get(6), rQc);
+        byte[] c1 = toFixedBytes(ints.get(7), Stern.QCMDPC_MBYTES);
+        return new HybridResponse(ints.get(0), cB, hint, n, nB, ints.get(6), c1, rQc);
     }
 
     public static String encodeDigest(BigInteger digest) {
@@ -1634,9 +1638,11 @@ public final class Codec {
         return new KemPubKey(hPub, r);
     }
 
-    /** Encodes an HPKE-Stern-KEM ciphertext: SEQUENCE(syn, E, r). */
-    public static String encodeKemCt(BigInteger syn, BigInteger e) {
+    /** Encodes an HPKE-Stern-KEM ciphertext: SEQUENCE(syn, E, c1, r); c1, BIKE's
+     * 32-byte mask on m, since TODO #447. */
+    public static String encodeKemCt(BigInteger syn, byte[] c1, BigInteger e) {
         byte[] der = derSeq(derInt(Stern.toFixedBytesLE(syn, QCMDPC_RB)), derInt(e, NBYTES),
+                             derInt(new BigInteger(1, c1), Stern.QCMDPC_MBYTES),
                              derInt(BigInteger.valueOf(Stern.QCMDPC_R), -1));
         return pemWrap(PEM_CIPHERTEXT, der);
     }
@@ -1644,8 +1650,11 @@ public final class Codec {
     public static final class KemCt {
         public final BigInteger syn;
         public final BigInteger e;
+        public final byte[] c1;
         public final int r;
-        KemCt(BigInteger syn, BigInteger e, int r) { this.syn = syn; this.e = e; this.r = r; }
+        KemCt(BigInteger syn, BigInteger e, byte[] c1, int r) {
+            this.syn = syn; this.e = e; this.c1 = c1; this.r = r;
+        }
     }
 
     public static KemCt decodeKemCt(String pem) {
@@ -1654,10 +1663,14 @@ public final class Codec {
             throw new IllegalArgumentException("Expected " + PEM_CIPHERTEXT + ", got " + b.label);
         }
         List<BigInteger> ints = derParseSeq(b);
-        int r = runWidth(ints.get(2), Stern.QCMDPC_R, "r", b.label);
+        if (ints.size() != 4) {
+            throw new IllegalArgumentException("malformed PEM '" + b.label + "': " + ints.size()
+                + " DER items, expected 4");
+        }
+        int r = runWidth(ints.get(3), Stern.QCMDPC_R, "r", b.label);
         int rb = (r + 7) / 8;
         BigInteger syn = leReverseToInt(toFixedBytes(ints.get(0), rb));
-        return new KemCt(syn, ints.get(1), r);
+        return new KemCt(syn, ints.get(1), toFixedBytes(ints.get(2), Stern.QCMDPC_MBYTES), r);
     }
 
     private static byte[] encodeSupportSet(int[] sup) {

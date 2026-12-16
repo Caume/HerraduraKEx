@@ -1301,7 +1301,8 @@ func benchQcMdpcKem() {
 	fmt.Printf("    r=%d  d=%d  t=%d  (BIKE-128)\n", QcMdpcR, QcMdpcD, QcMdpcT)
 
 	sup0, sup1, _, _, hPub := QcMdpcKeygen(nil)
-	syn, K := QcMdpcEncap(hPub, nil)
+	syn, c1, K := QcMdpcEncap(hPub, nil)
+	c1r := NewRandBitArray(256).Bytes()
 
 	// A uniform r-bit syndrome, drawn through the suite's own CSPRNG wrapper
 	// so this adds no new spelling of "read the entropy source" to #316's draw
@@ -1321,14 +1322,37 @@ func benchQcMdpcKem() {
 	row("keygen (incl. weak-key screen + inversion)", func() { QcMdpcKeygen(nil) })
 	row("encap", func() { QcMdpcEncap(hPub, nil) })
 	row("decap  SUCCESS path (decoder converges)",
-		func() { QcMdpcDecapBgf(syn, sup0, sup1) })
+		func() { QcMdpcDecapBgf(syn, c1, sup0, sup1) })
 	row("decap  IMPLICIT-REJECTION path (TODO #235)",
-		func() { QcMdpcDecapBgf(rnd, sup0, sup1) })
+		func() { QcMdpcDecapBgf(rnd, c1r, sup0, sup1) })
 
 	// The control.  Fresh key, fresh ciphertext, both paths.
-	okAgree := bytes.Equal(QcMdpcDecapBgf(syn, sup0, sup1), K)
-	okDiff := !bytes.Equal(QcMdpcDecapBgf(rnd, sup0, sup1), K)
+	okAgree := bytes.Equal(QcMdpcDecapBgf(syn, c1, sup0, sup1), K)
+	okDiff := !bytes.Equal(QcMdpcDecapBgf(rnd, c1r, sup0, sup1), K)
 	_, _, okDec := QcMdpcBgfDecode(rnd, sup0, sup1)
+
+	// BIKE's transform (TODO #447): a sender who picks e itself -- weight t,
+	// decodable, but not H(m) -- is rejected.  Its c0 DECODES, so the
+	// H(m') = e' check and not the decoder is what rejects it, and the key it
+	// gets is not K(m, c), the one it would have derived.
+	pick, _ := QcMdpcPrfDraw(new(big.Int).SetBytes(NewRandBitArray(256).Bytes()), 2*QcMdpcR, QcMdpcT)
+	f0, f1 := new(big.Int), new(big.Int)
+	for _, j := range pick {
+		if j < QcMdpcR {
+			f0.SetBit(f0, j, 1)
+		} else {
+			f1.SetBit(f1, j-QcMdpcR, 1)
+		}
+	}
+	g := new(big.Int).Xor(f0, QcMdpcMul(f1, hPub))
+	mPick := NewRandBitArray(256).Bytes()
+	lPick := QcMdpcFoL(f0, f1)
+	c1p := make([]byte, QcMdpcMBytes)
+	for i := range c1p {
+		c1p[i] = mPick[i] ^ lPick[i]
+	}
+	okPickRej := !bytes.Equal(QcMdpcDecapBgf(g, c1p, sup0, sup1), QcMdpcFoK(mPick, g, c1p))
+	_, _, okPickDec := QcMdpcBgfDecode(g, sup0, sup1)
 	verdict := "FAIL"
 	// ONE LINE ON PURPOSE, and do not let gofmt split it (TODO #333).  #318
 	// fingerprints a test's PASS/FAIL-BEARING LINES, so with the assignment
@@ -1340,9 +1364,10 @@ func benchQcMdpcKem() {
 	// same row #328 found it the outlier of.  Extracting a passFail() helper
 	// is strictly worse: the words leave the body and the fingerprint
 	// becomes "none", which is Go's own [52].
-	if okAgree && okDiff { verdict = "PASS" }
+	if okAgree && okDiff && okPickDec && okPickRej { verdict = "PASS" }
 	fmt.Printf("    control: encap/decap agree=%v  rejection key differs=%v  "+
-		"uniform syndrome decoded=%v  [%s]\n", okAgree, okDiff, okDec, verdict)
+		"uniform syndrome decoded=%v\n             sender-picked e decodes=%v  "+
+		"and is rejected=%v  [%s]\n", okAgree, okDiff, okDec, okPickDec, okPickRej, verdict)
 	fmt.Println()
 }
 

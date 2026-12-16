@@ -1279,6 +1279,22 @@ jobs:
           python3 -c 'import z3; print("z3", z3.get_version_string())'
           python3 -c 'import highspy, numpy; print("highspy ok, numpy", numpy.__version__)'
 
+      # TODO #449.  qcmdpc_bike_differential.py runs the shipped BGF decoder and
+      # BIKE's reference decoder (awslabs/bike-kem) on the same inputs and compares
+      # e' bit for bit, failures included.  BIKE's code is the gate's SUBJECT, so
+      # it is not optional: without it the gate fails, on z3's reasoning above.  It
+      # is fetched at one pinned commit, and the gate also hashes the 25 files it
+      # builds against its own pin, so a moved branch cannot change the reference.
+      # Analysis-only: nothing that ships links it.  Every shard fetches it,
+      # because the partition is computed and may put the gate in any of them.
+      - name: Fetch BIKE's reference decoder (TODO #449)
+        timeout-minutes: 20
+        run: |
+          git init -q ~/.cache/herradura/bike-kem
+          git -C ~/.cache/herradura/bike-kem fetch -q --depth 1 \
+            https://github.com/awslabs/bike-kem f150a1c50105dabcb8be2ce9dca26c37937a5c13
+          git -C ~/.cache/herradura/bike-kem checkout -q FETCH_HEAD
+
       # TODO #289. About three dozen SecurityProofsCode/ scripts advertise
       # "exits non-zero if a finding stops reproducing". TODO #285 found that
       # NO job collected that status, and the three items that followed each

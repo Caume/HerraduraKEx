@@ -7064,6 +7064,10 @@ type qcMdpcPrf struct {
 	ctr  uint64
 	buf  []byte
 	pos  int
+	// hm is H's input (TODO #447): when non-nil, block_i =
+	// HFSCX-256-DS(0x13, hm || i_be32) instead of the NL-FSCX block, and the
+	// word, uniformIdx and sparseSupport draws above the refill are unchanged.
+	hm []byte
 }
 
 // qcprfMaxIdxBytes is the widest uniform draw the sampler serves.  Raising it
@@ -7081,10 +7085,17 @@ func newQcMdpcPrf(seed *big.Int) *qcMdpcPrf {
 // nothing is discarded at all.
 func (p *qcMdpcPrf) word(nbytes int) uint64 {
 	if p.pos+nbytes > len(p.buf) {
-		x := NewBitArray(256, new(big.Int).Xor(p.seed, new(big.Int).SetUint64(p.ctr)))
-		rolx := x.RotateLeft(256 / 8)            // 32
-		block := NlFscxRevolveV1(rolx, x, 256/4) // 64
-		p.buf = block.Bytes()
+		if p.hm != nil {
+			in := make([]byte, len(p.hm)+4)
+			copy(in, p.hm)
+			binary.BigEndian.PutUint32(in[len(p.hm):], uint32(p.ctr))
+			p.buf = Hfscx256DS(qcMdpcDsH, in, nil)
+		} else {
+			x := NewBitArray(256, new(big.Int).Xor(p.seed, new(big.Int).SetUint64(p.ctr)))
+			rolx := x.RotateLeft(256 / 8)            // 32
+			block := NlFscxRevolveV1(rolx, x, 256/4) // 64
+			p.buf = block.Bytes()
+		}
 		p.pos = 0
 		p.ctr++
 	}
@@ -7270,11 +7281,16 @@ func QcMdpcInv(h *big.Int) (*big.Int, bool) {
 // FO transform with implicit rejection + weak-key screen (TODO #235).
 // Domain-separation tags in Hfscx256DS's namespace (0x01/0x02/0x03 taken).
 const (
-	qcMdpcDsK     = 0x10 // session key, success path
-	qcMdpcDsZ     = 0x11 // session key, implicit-rejection path
 	qcMdpcDsZSeed = 0x12 // z, derived from the private polynomials
-	// 0x13-0x15 are reserved for TODO #447's FO hashes H, L, K (TODO #450,
-	// SecurityProofs-5.md §11.8.12); qcmdpc_fo_hash.py fails any other use.
+	// BIKE's FO transform (TODO #447), with the hashes TODO #450 fixed
+	// (SecurityProofs-5.md §11.8.12).  0x10 and 0x11, the pre-#447
+	// session-key tags, are retired; qcmdpc_fo_hash.py fails any other use
+	// of 0x13-0x15.
+	qcMdpcDsH = 0x13 // H: m -> e, the sampler's keystream
+	qcMdpcDsL = 0x14 // L: e -> the 32-byte mask on m
+	qcMdpcDsK = 0x15 // K: (m or z, c0, c1) -> session key
+	// QcMdpcMBytes is the width of m, c1 and z.
+	QcMdpcMBytes = 32
 
 	// Weak-key screen bound.  5 was read off a MEASURED DFR cliff at the old
 	// r=523, d=15 (TODO #218 §4).  TODO #276 believed that measurement could
@@ -7325,17 +7341,55 @@ func QcMdpcKeyIsStrong(sup0, sup1 []int) bool {
 		qcMdpcMaxMultiplicity(sup1, QcMdpcR) <= qcMdpcMaxMult
 }
 
-// qcMdpcKemKey is K = HFSCX-256-DS(0x10, e0 || e1 || syn), the success path.
-// Domain-separated because HFSCX-256 is Merkle-Damgard and FO re-encryption
-// hashes attacker-influenced data; the syndrome is bound in so a key is only
-// ever valid for the ciphertext it came from.
-func qcMdpcKemKey(e0, e1, syn *big.Int) []byte {
+// qcMdpcFoH is (e0, e1, e1's support) = H(m) (TODO #447): the shipped
+// weight-t sampler over 2r positions, fed by HFSCX-256-DS(0x13, m || i_be32).
+func qcMdpcFoH(m []byte) (e0, e1 *big.Int, supE1 []int) {
+	r := QcMdpcR
+	hp := &qcMdpcPrf{seed: new(big.Int), hm: append([]byte(nil), m...)}
+	supE := hp.sparseSupport(2*r, QcMdpcT, nil)
+	e0, e1 = new(big.Int), new(big.Int)
+	supE1 = make([]int, 0, QcMdpcT)
+	for _, j := range supE {
+		if j < r {
+			e0.SetBit(e0, j, 1)
+		} else {
+			e1.SetBit(e1, j-r, 1)
+			supE1 = append(supE1, j-r)
+		}
+	}
+	return e0, e1, supE1
+}
+
+// QcMdpcFoL is L(e0, e1) = HFSCX-256-DS(0x14, e0 || e1), r-bit little-endian each.
+// Exported, with QcMdpcFoK, so a test can build a sender-chosen-error
+// ciphertext and assert that decapsulation rejects it (TODO #447).
+func QcMdpcFoL(e0, e1 *big.Int) []byte {
 	rb := QcMdpcRBytes
-	buf := make([]byte, 3*rb)
+	buf := make([]byte, 2*rb)
 	putLE(buf[:rb], e0)
-	putLE(buf[rb:2*rb], e1)
-	putLE(buf[2*rb:], syn)
+	putLE(buf[rb:], e1)
+	return Hfscx256DS(qcMdpcDsL, buf, nil)
+}
+
+// QcMdpcFoK is K(x, c0, c1) = HFSCX-256-DS(0x15, x || c0 || c1), x = m or z.
+// Domain-separated because HFSCX-256 is Merkle-Damgard and FO re-encryption
+// hashes attacker-influenced data; the whole ciphertext is bound in so a key is
+// only ever valid for the ciphertext it came from.
+func QcMdpcFoK(x []byte, c0 *big.Int, c1 []byte) []byte {
+	rb := QcMdpcRBytes
+	buf := make([]byte, QcMdpcMBytes+rb+QcMdpcMBytes)
+	copy(buf, x)
+	putLE(buf[QcMdpcMBytes:QcMdpcMBytes+rb], c0)
+	copy(buf[QcMdpcMBytes+rb:], c1)
 	return Hfscx256DS(qcMdpcDsK, buf, nil)
+}
+
+func xorBytes32(a, b []byte) []byte {
+	out := make([]byte, QcMdpcMBytes)
+	for i := range out {
+		out[i] = a[i] ^ b[i]
+	}
+	return out
 }
 
 // qcMdpcZSeed is z = HFSCX-256-DS(0x12, h0 || h1), the implicit-rejection
@@ -7392,9 +7446,12 @@ func supportToPoly(sup []int) *big.Int {
 	return p
 }
 
-// QcMdpcEncap samples a weight-t error and returns (syndrome, K).
-func QcMdpcEncap(hPub *big.Int, seed []byte) (syn *big.Int, K []byte) {
-	r, t := QcMdpcR, QcMdpcT
+// QcMdpcEncap encapsulates with BIKE's transform (TODO #447) and returns
+// (c0, c1, K):  m = the PRF's first 32 bytes; (e0, e1) = H(m);
+// c0 = e0 + e1·h_pub;  c1 = m XOR L(e0, e1);  K = K(m, c0, c1).
+// The sender chooses m, not e, which is what lets decapsulation check
+// H(m') = e' (TODO #445's finding).
+func QcMdpcEncap(hPub *big.Int, seed []byte) (syn *big.Int, c1 []byte, K []byte) {
 	var seedInt *big.Int
 	if seed == nil {
 		buf := make([]byte, 32)
@@ -7406,27 +7463,19 @@ func QcMdpcEncap(hPub *big.Int, seed []byte) (syn *big.Int, K []byte) {
 		seedInt = new(big.Int).SetBytes(seed)
 	}
 	prf := newQcMdpcPrf(seedInt)
-	supE := prf.sparseSupport(2*r, t, nil)
-	e0 := new(big.Int)
-	e1 := new(big.Int)
-	supE1 := make([]int, 0, t)
-	for _, j := range supE {
-		if j < r {
-			e0.SetBit(e0, j, 1)
-		} else {
-			e1.SetBit(e1, j-r, 1)
-			supE1 = append(supE1, j-r)
-		}
+	m := make([]byte, QcMdpcMBytes)
+	for k := 0; k < QcMdpcMBytes; k += 4 {
+		binary.BigEndian.PutUint32(m[k:], uint32(prf.word(4)))
 	}
+	e0, e1, supE1 := qcMdpcFoH(m)
 	// hPub * e1 through the SPARSE helper: QcMdpcMul loops over its second
-	// argument, so QcMdpcMul(e1, hPub) walked hPub's ~6162 set bits -- 230.9 ms
-	// against 3.752 ms for the same shipped function with its arguments swapped,
-	// 62x -- where the support has ~t/2 = 67 entries.  Bit-identical, convolution
-	// commuting; encapsulation goes 298.7 ms to 48.0 ms ABBA-interleaved, what
-	// remains being the 4623-byte HFSCX-256 call at 40.6 ms (TODO #332).
+	// argument, so QcMdpcMul(e1, hPub) walked hPub's ~6162 set bits where the
+	// support has ~t/2 = 67 entries.  Bit-identical, convolution commuting
+	// (TODO #332).
 	syn = new(big.Int).Xor(e0, qcpMulSparse(hPub, supE1, QcMdpcR))
-	K = qcMdpcKemKey(e0, e1, syn)
-	return syn, K
+	c1 = xorBytes32(m, QcMdpcFoL(e0, e1))
+	K = QcMdpcFoK(m, syn, c1)
+	return syn, c1, K
 }
 
 // putLE writes v as little-endian into buf (len(buf) bytes).
@@ -7593,33 +7642,37 @@ func QcMdpcBgfDecode(synPub *big.Int, sup0, sup1 []int) (*big.Int, *big.Int, boo
 	return e0, e1, true
 }
 
-// QcMdpcDecapBgf decapsulates — FO with implicit rejection (TODO #235 Part 2).
+// QcMdpcDecapBgf decapsulates — BIKE's FO transform with implicit rejection
+// (TODO #235 Part 2; transform since TODO #447).
 //
-// It always returns a key.  On a decoding failure, a wrong-weight error, or any
-// other malformed ciphertext, the key is a pseudorandom function of the private
-// key and the ciphertext rather than an error: the caller cannot tell the two
-// apart, which is what removes the GJS reaction oracle of TODO #218 §5.  A DFR
-// event now surfaces as a shared secret the peer disagrees with.
+// It always returns a key.  The decoder recovers e' from c0 = syn,
+// m' = c1 XOR L(e'), and the key is K(m', c0, c1) only if the decoder succeeded
+// AND H(m') = e'; otherwise it is K(z, c0, c1), a pseudorandom function of the
+// private key and the ciphertext.  The caller cannot tell the two apart, which
+// is what removes the GJS reaction oracle of TODO #218 §5.  A DFR event
+// surfaces as a shared secret the peer disagrees with.
 //
-// Rigidity check.  "Re-encrypt and compare" reduces exactly to a weight check
-// here: QcMdpcBgfDecode succeeds only when the running syndrome reaches zero,
-// i.e. e0·h0 + e1·h1 == syn·h0, and h0 is invertible by construction, so that
-// holds iff e0 + e1·hPub == syn — the re-encryption identity.  Only the weight
-// of e' is left to check, so decapsulation needs no hPub.
+// Rigidity check.  Decoder success is the re-encryption identity on c0:
+// QcMdpcBgfDecode succeeds only when e0·h0 + e1·h1 == c0·h0, and h0 is
+// invertible by construction, so that holds iff e0 + e1·hPub == c0.
+// H(m') = e' is the rest of FO's re-encryption.  Before TODO #447 only
+// wt(e') = t was checked, and a sender could pick any decodable e.  H(m') has
+// weight t, so the weight check is subsumed.
 //
 // Callers that genuinely need the failure signal — the analysis scripts and the
 // DFR measurements — must call QcMdpcBgfDecode directly.
-func QcMdpcDecapBgf(syn *big.Int, sup0, sup1 []int) []byte {
+func QcMdpcDecapBgf(syn *big.Int, c1 []byte, sup0, sup1 []int) []byte {
+	if len(c1) != QcMdpcMBytes {
+		log.Fatalf("QcMdpcDecapBgf: c1 is %d bytes, expected %d", len(c1), QcMdpcMBytes)
+	}
 	if e0, e1, ok := QcMdpcBgfDecode(syn, sup0, sup1); ok {
-		if bitCount(e0)+bitCount(e1) == QcMdpcT {
-			return qcMdpcKemKey(e0, e1, syn)
+		m2 := xorBytes32(c1, QcMdpcFoL(e0, e1))
+		g0, g1, _ := qcMdpcFoH(m2)
+		if g0.Cmp(e0) == 0 && g1.Cmp(e1) == 0 {
+			return QcMdpcFoK(m2, syn, c1)
 		}
 	}
-	rb := QcMdpcRBytes
-	buf := make([]byte, 32+rb)
-	copy(buf, qcMdpcZSeed(sup0, sup1))
-	putLE(buf[32:], syn)
-	return Hfscx256DS(qcMdpcDsZ, buf, nil)
+	return QcMdpcFoK(qcMdpcZSeed(sup0, sup1), syn, c1)
 }
 
 // bitCount is the Hamming weight of a non-negative big.Int.

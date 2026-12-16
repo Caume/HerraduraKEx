@@ -88,7 +88,7 @@ def main():
         if sup0 is None or i % args.fresh_key_every == 0:
             sup0, sup1, h0, h1, h_pub = m.qcmdpc_keygen()
 
-        syn, K_enc = m.qcmdpc_encap(h_pub)
+        syn, c1, K_enc = m.qcmdpc_encap(h_pub)
         # Recover the same (e0, e1) qcmdpc_encap used, to compare the decoder's
         # output against ground truth rather than only checking K equality
         # (a colliding-but-wrong e would also give the wrong K, but we want
@@ -104,7 +104,7 @@ def main():
         if dec is None:
             failures += 1
             none_decode += 1
-        elif m.qcmdpc_decap_bgf(syn, sup0, sup1, h0) != K_enc:
+        elif m.qcmdpc_decap_bgf(syn, c1, sup0, sup1, h0) != K_enc:
             failures += 1
             wrong_decode += 1
 
