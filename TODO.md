@@ -208,15 +208,28 @@ the options are protocol changes rather than wording:
   range.  Unproven: this `C_A` is easy to spot, but nothing bounds a stealthier one, and a
   guard that must distinguish honest from adversarial ring elements is the hard shape.
 
-Two things are unresolved and should be settled before choosing, since they decide whether
+One thing is unresolved and should be settled before choosing, since it decides whether
 the first option is tenable:
 
 - whether an honest-looking UNIFORM `C_A` leaks recoverably over many sessions.  Each
   session hands the attacker `1024` bits about `s_B` at the deployed `n` against a secret
   of about `1536` bits of entropy, so the information is there; turning it into a recovery
   needs lattice/belief-propagation work nobody has done here.  If it does, ephemerality is
-  not merely advisable but mandatory, and passive observation suffices;
-- whether the same shape reaches the other reconciliation users — `hpake_login_demo`'s
-  inline exchange, and any caller using the suite's `_rnl_agree` directly.
+  not merely advisable but mandatory, and passive observation suffices.
+
+SETTLED (v21.0.2):
+
+- The second question — which callers reuse a key — is answered: ONLY `kex --our <key
+  file>` does, in all four CLIs and therefore through the MCP server.  `hpake_login_demo`
+  and the suite's `kex` demo both draw a fresh RNL keypair per call (`_rnl_keygen` on a
+  freshly sampled `m_blind`), so the inline reconciliation users are ephemeral and
+  untouched.  The exposure is exactly the long-lived key FILE.
+- The failure rate was re-derived exactly, replacing TODO #451's Hoeffding bound (loose by
+  17 orders of magnitude).  A read fails only if the filler sum `T` reaches `+-128`; `T` is
+  exactly `CBD(n/4)`, giving **0 at `n = 256`**, `2^-258` at `n = 512`, `2^-101.7` at the
+  deployed `n = 1024`.  `rnl_key_reuse.py` now computes it (`misread_probability`), attacks
+  the deployed `n = 1024` under `--quick` (CI never did), and adds a §8 per-read model
+  check with a stressed-filler case and a sign-dropped control.  Gate rate corrected to
+  5.1e-28.  None of this changes the remediation decision, which stays open below.
 
 Status: **OPEN**

@@ -2,6 +2,38 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [21.0.2] - 2026-12-16
+
+**TODO #456 (continued): the key-reuse failure rate, re-derived exactly, and a stronger
+test.**  `SecurityProofsCode/rnl_key_reuse.py` recovers a reused long-lived HKEX-RNL key
+from the reconciliation hint; this pass tightened the analysis behind it without changing
+the finding (TODO #456 stays OPEN — the remediation decision waits on the uniform-`C_A`
+leakage question).
+
+- **Exact per-read failure rate.**  A read is wrong only if the filler sum `T` reaches
+  `+-128`.  `T` is exactly `CBD(n/4) = Bin(n/2, 1/2) - n/4` and independent of the read
+  coefficient, so `misread_probability` sums it to an exact rational: **0 at `n = 256`**
+  (its `|T|` never exceeds `64`), `2^-258` at `n = 512`, and `2^-101.7` (2.5e-31) at the
+  deployed `n = 1024`.  TODO #451's Hoeffding bound (2.6e-14 at `n = 1024`, a non-zero
+  5.4e-56 at `n = 256`) was loose by 17 orders of magnitude and wrongly implied the
+  `n = 256` readout could fail; the `run_findings_gates.py` rate is corrected from 5.2e-11
+  to 5.1e-28, and SecurityProofs-5.md §11.8.13 drops the "noise-free" wording.
+- **The deployed ring is now attacked under `--quick`.**  The script ran `n = 256` and
+  `512` under `--quick`, so CI never exercised the attack at the deployed `n = 1024`; it
+  now runs `256` and `1024` at both settings.  The whole script runs in under 1 s, so the
+  old "~1 min" budget was spurious.
+- **New §8, a per-read model check.**  For every coefficient read it rebuilds the hint
+  product from `s_B` directly — the large term, the fillers, and the negacyclic sign
+  written out, not through `_rnl_poly_mul` — and requires the predicted readout to equal
+  the recovered one, right or wrong.  At the real filler every read is predicted correct;
+  at a stressed filler (lift 192) the model predicts hundreds of genuine misreads, which
+  is what makes the agreement non-vacuous.  Its control drops the negacyclic sign and is
+  shown to disagree.
+- **Second unresolved question settled.**  Only `kex --our <key file>` reuses a key (all
+  four CLIs, and the MCP server through them).  `hpake_login_demo` and the suite's `kex`
+  demo draw a fresh RNL keypair per call, so the inline reconciliation users are ephemeral
+  and untouched.
+
 ## [21.0.1] - 2026-12-15
 
 **TODO #451: HYBRID-RNL-STERN stays demo-only, and the reason is replaced — the two

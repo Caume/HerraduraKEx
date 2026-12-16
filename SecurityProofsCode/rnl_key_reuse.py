@@ -12,12 +12,26 @@ hint is a 2-bit readout of each product coefficient.
 
 Pick `C_A` with one coefficient at 3p/8 — lifting to A ≈ 3q/8, an ODD eighth of
 q, so that A·(+1) and A·(-1) land in buckets that differ mod 4 — and ones
-elsewhere.  Then hint[i] is a direct, noise-free readout of s_B's coefficient:
-the 256 filler coefficients lift to 16 each and perturb the product by a few
-hundred against a bucket width of q/8 = 8192.  One handshake reads the n/2
-coefficients the hint covers; a second, with the large coefficient moved to
-x^(n/2), reads the rest through the negacyclic wrap.  No lattice work, no
-statistics, no failed handshakes: the recovery is exact.
+elsewhere.  Then hint[i] is a direct readout of s_B's coefficient: the n/4
+filler coefficients lift to 16 each and perturb the product by 16*T, T a sum of
+n/4 coefficients of s_B (standard deviation 181 at n = 1024), against a margin
+of about q/32 = 2048 to the nearest bucket boundary.  One handshake reads the
+n/2 coefficients the hint covers; a second, with the large coefficient moved to
+x^(n/2), reads the rest through the negacyclic wrap.  No lattice work and no
+failed handshakes.
+
+HOW OFTEN A READ IS WRONG (TODO #456).  The n/4 terms of T are distinct
+coefficients of s_B, none of them the one being read, so over the key draw T is
+EXACTLY CBD(n/4) = Bin(n/2, 1/2) - n/4 and independent of the read coefficient.
+`misread_probability` sums that distribution over the T for which some value of
+the read coefficient lands in the wrong bucket, as an exact rational:
+    n = 256    0          (|T| <= 64 cannot reach the threshold of 128)
+    n = 512    2^-258.0
+    n = 1024   2^-101.7   (2.5e-31 per read)
+so the readouts at n = 256, which include every CLI run in §7, cannot fail at
+all.  TODO #451 first bounded this with Hoeffding (2.6e-14 per read at n = 1024,
+and a non-zero 5.4e-56 at n = 256); that was loose by 17 orders of magnitude.
+§8 tests the model the figure rests on, read by read.
 
 Both of the responder's guards pass.  `rnl_validate_pub` and
 `rnl_validate_m_blind` test non-sparseness (>= n/4 non-zero) and coefficient
@@ -52,14 +66,27 @@ Sections, each gating (exit status 1 if its finding stops reproducing):
       C_A.  It must drop to the chance level of the 3-value table, which is what
       shows §3/§4 come from the crafted structure and not from the mapping.
   §6  the deployed n = 1024 and a second width n = 256, so the finding is not a
-      property of one ring size.
+      property of one ring size.  `--quick` runs both; until TODO #456 it ran
+      256 and 512, so CI never attacked the deployed ring.
   §7  the shipped CLI wire: a crafted PUBLIC KEY PEM through `kex`, reading the
       hint back out of the RESPONSE PEM.  Reported n/a when no CLI is built.
+  §8  the readout MODEL, per read (TODO #456): for every coefficient read,
+      rebuild K_poly[i] from s_B directly -- A*s_B[i-j] plus the fillers, with
+      the negacyclic sign written out, not through `_rnl_poly_mul` -- and
+      require the predicted readout to equal the recovered one, right or wrong.
+      At the real filler (lift 16) every read is predicted correct.  At a
+      STRESSED filler (lift 192) misreads are common and every one must be
+      predicted, which is what makes the agreement non-vacuous.  CONTROL,
+      shown to fire: the same model with the negacyclic sign dropped must
+      disagree on some read.  The stressed misread rate is printed beside the
+      exact figure for information only: reads under one key share s_B and
+      are strongly correlated, so one key's rate is not a binomial sample.
 
-Runtime: ~1 min (--quick ~20 s), dominated by keygen at n = 1024.
+Runtime: under 1 s at either setting.
 """
 import argparse
 import importlib.util
+import math
 import os
 import random
 import subprocess
@@ -85,7 +112,7 @@ def _load_cli():
 
 
 # ── the attacker's two pieces: a crafted C_A, and the hint -> s table ───────
-def craft_C(S, n, j, seed=0):
+def craft_C(S, n, j, seed=0, filler=1):
     """C_A over Z_p: one coefficient at 3p/8 at position j, ones elsewhere.
 
     3p/8 rather than p/2 or p/4 because the hint is read mod 4: the bucket of
@@ -96,7 +123,7 @@ def craft_C(S, n, j, seed=0):
     rng = random.Random(seed)
     c = [0] * n
     for k in rng.sample([x for x in range(n) if x != j], max(1, n // 4)):
-        c[k] = 1
+        c[k] = filler
     c[j] = 3 * S.RNLP // 8
     return c
 
@@ -129,6 +156,94 @@ def _agree_hint(S, s_B, C_A, n):
     key_bits = min(S.KEYBITS, n)
     _, hint = S._rnl_agree(s_B, C_A, S.RNLQ, S.RNLP, S.RNLPP, n, key_bits)
     return hint[:n // 2]
+
+
+# ── the failure rate, exactly ──────────────────────────────────────────────
+def _lift1(S, c):
+    q, p = S.RNLQ, S.RNLP
+    return (c * q + p // 2) // p % q
+
+
+def _bucket(S, c):
+    q = S.RNLQ
+    return ((8 * (c % q) + q // 4) // q) % 4
+
+
+def _misreads(S, n, filler, t):
+    """The values v of the read coefficient that a filler sum T = t misreads."""
+    A, L, tbl = _lift1(S, 3 * S.RNLP // 8), _lift1(S, filler), readout_table(S)
+    return [v for v in (0, 1, -1) if tbl.get(_bucket(S, A * v + L * t)) != v]
+
+
+def misread_probability(S, n, filler=1):
+    """Exact P(one read is wrong) over the key draw, as (numerator, denominator).
+
+    T = sum of m = n/4 CBD(1) coefficients = a - m with a ~ Bin(2m, 1/2); the
+    read coefficient v is CBD(1) too, P(0) = 2/4 and P(+1) = P(-1) = 1/4, and
+    independent of T because the fillers never sit at the read position.
+    """
+    m = max(1, n // 4)
+    weight = {0: 2, 1: 1, -1: 1}
+    bad = 0
+    for a in range(2 * m + 1):
+        bad += math.comb(2 * m, a) * sum(weight[v] for v in _misreads(S, n, filler, a - m))
+    return bad, 4 * 2 ** (2 * m)
+
+
+def misread_threshold(S, n, filler=1):
+    """Smallest |T| that misreads some value, or None if no reachable T does."""
+    m = max(1, n // 4)
+    hits = [abs(t) for t in range(-m, m + 1) if _misreads(S, n, filler, t)]
+    return min(hits) if hits else None
+
+
+def _log2_frac(num, den):
+    return math.log2(num) - math.log2(den) if num else float('-inf')
+
+
+# ── §8 the readout model, read by read ─────────────────────────────────────
+def _centered(S, x):
+    q = S.RNLQ
+    x %= q
+    return x - q if x > q // 2 else x
+
+
+def model_check(S, n, filler, negacyclic=True):
+    """Predict every read from s_B directly; return (agree, total, misreads).
+
+    K_poly[i] = sum_k lift(C_A)[k] * s_B[i-k], with the wrapped terms negated
+    (x^n = -1).  `negacyclic=False` drops that sign: the §8 control.
+    """
+    q, p, eta = S.RNLQ, S.RNLP, S.RNLB
+    tbl = readout_table(S)
+    m_blind = S._rnl_rand_poly(n, q)
+    s_B, _ = S._rnl_keygen(m_blind, n, q, p, eta)
+    sc = [_centered(S, x) for x in s_B]
+    agree = total = misreads = 0
+    for qi, j in enumerate((0, n // 2)):
+        C_A = craft_C(S, n, j, seed=qi, filler=filler)
+        lifted = S._rnl_lift(C_A, p, q)
+        nz = [k for k in range(n) if lifted[k]]
+        got = recover(S, n, _agree_hint(S, s_B, C_A, n), j, tbl)
+        for i in range(n // 2):
+            K = 0
+            for k in nz:
+                d = i - k
+                sg = 1
+                if d < 0:
+                    d += n
+                    sg = -1 if negacyclic else 1
+                K += sg * lifted[k] * sc[d]
+            idx = (i - j) % n
+            pred = recover(S, n, [_bucket(S, K)], 0, tbl).get(0)
+            sign = -1 if (i - j) % (2 * n) >= n else 1
+            pred = None if pred is None else (sign * _centered(S, pred)) % q
+            pred_ok = pred == s_B[idx]
+            got_ok = got.get(idx) == s_B[idx]
+            agree += pred_ok == got_ok
+            misreads += not got_ok
+            total += 1
+    return agree, total, misreads
 
 
 # ── §1 accept-control ──────────────────────────────────────────────────────
@@ -269,6 +384,13 @@ def run(S, widths, seed, do_cli, tmpdir):
               "recovers %d/%d of the coefficients it reads -- chance level, so "
               "§3/§4 come from the crafted structure  [%s]"
               % (hit, read, "OK" if ok5 else "FAIL"))
+        num, den = misread_probability(S, n)
+        thr = misread_threshold(S, n)
+        rate = ("2^%.1f" % _log2_frac(num, den)) if num else "0 (exact)"
+        reach = ("a read fails only if |T| >= %d" % thr) if thr is not None else (
+                "no reachable filler sum |T| <= n/4 = %d misreads" % (n // 4))
+        print("  §5 exact P(a read is wrong) over the key draw: %s per read; %s"
+              % (rate, reach))
         oks += [guards, ok3, ok4, ok5]
 
     print("\n§6 widths exercised: %s  [%s]"
@@ -290,18 +412,39 @@ def run(S, widths, seed, do_cli, tmpdir):
     else:
         print("\n§7 the shipped CLI wire: n/a (--no-cli); not scored as a pass")
 
+    print("\n§8 readout model, per read (TODO #456):")
+    n8 = S.RNLN
+    ag, tot, mis = model_check(S, n8, filler=1)
+    ok8a = ag == tot and mis == 0
+    print("  real filler (lift 16): %d/%d reads match the model, %d misreads -- "
+          "the recovery is exact  [%s]" % (ag, tot, mis, "OK" if ok8a else "FAIL"))
+    num, den = misread_probability(S, n8, filler=12)
+    ags, tots, miss = model_check(S, n8, filler=12)
+    ok8b = ags == tots and miss > 0
+    print("  stressed filler (lift 192): %d/%d reads match the model, %d of them "
+          "misreads the model predicted; exact P=2^%.1f (one-key rate %.1f%%, "
+          "correlated, informational)  [%s]"
+          % (ags, tots, miss, _log2_frac(num, den), 100.0 * miss / tots,
+             "OK" if ok8b else "FAIL"))
+    agc, totc, _ = model_check(S, n8, filler=12, negacyclic=False)
+    ok8c = agc < totc
+    print("  CONTROL fires: dropping the negacyclic sign makes the model disagree "
+          "on %d/%d reads  [%s]" % (totc - agc, totc, "OK" if ok8c else "FAIL"))
+    oks += [ok8a, ok8b, ok8c]
+
     return all(oks)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--quick', action='store_true',
-                    help='n = 256 only for the suite-level sections')
+                    help='no effect on widths (both run under 1 s); kept for the '
+                         'findings runner')
     ap.add_argument('--seed', type=int, default=456)
     ap.add_argument('--no-cli', action='store_true', help='skip §7')
     a = ap.parse_args()
     S = _load_suite()
-    widths = [256, S.RNLN] if not a.quick else [256, 512]
+    widths = [256, S.RNLN]
     import tempfile
     with tempfile.TemporaryDirectory() as td:
         ok = run(S, widths, a.seed, not a.no_cli, td)
