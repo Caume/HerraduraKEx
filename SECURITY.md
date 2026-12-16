@@ -1,5 +1,22 @@
 # Security Policy
 
+## Scope and purpose of this document
+
+This file, and the analyses in `SecurityProofs-*.md` that its rows link to, exist to make
+this suite's own weaknesses visible so they can be fixed or fenced off. Every rating below
+is written for someone deciding whether to deploy a protocol, so it states the strongest
+known result against that protocol plainly rather than minimising it.
+
+The vocabulary is the cryptographic literature's and is used in its technical sense: an
+*adversary* is the party quantified over in a security definition (IND-CPA, IND-CCA,
+EUF-CMA), an *attack* is a published or measured algorithm with a stated cost, and a
+*forgery* is a specific win condition in a signature game. None of it describes an activity
+this project carries out against anyone. The analysis scripts in `SecurityProofsCode/` are
+regression tests: each reproduces a known finding on this suite's own parameters and exits
+non-zero if it stops reproducing, so a fix cannot silently regress
+(`SecurityProofsCode/run_findings_gates.py` runs the set). Nothing here targets third-party
+software or systems.
+
 ## Protocol Status
 
 HerraduraKEx implements several protocols that span a wide range of maturity, from

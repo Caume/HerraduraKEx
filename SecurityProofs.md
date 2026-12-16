@@ -7,6 +7,17 @@
 > titles below are unfamiliar; `docs/INTRODUCTION.md` links back into these same
 > Part files at the point where each concept is introduced.
 
+> **What these analyses are for.** Every section here measures this suite against the best
+> known technique and records the result, including where that result is bad. The
+> vocabulary — adversary, attack, forgery, key recovery — is used in its formal sense from
+> the cryptographic literature, where an adversary is the party quantified over in a
+> security definition and an attack is an algorithm with a stated cost; it does not
+> describe anything this project does to third-party software or systems. Each finding is
+> backed by a script in `SecurityProofsCode/` that re-derives it on the deployed parameters
+> and exits non-zero if it stops reproducing, so these documents and the code behind them
+> are defensive: they are what keeps the fixes fixed. The deployment ratings that follow
+> from them are in [`SECURITY.md`](SECURITY.md).
+
 **This document has been split into ten parts to avoid GitHub's per-page math rendering limit (~750 expressions):**
 
 - **Part 1 — §1** (SecurityProofs-1.md): Algebraic Foundations (300 math expressions)

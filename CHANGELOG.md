@@ -2,6 +2,65 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [21.0.2] - 2026-12-16
+
+**TODO #456 (continued): the key-reuse failure rate, re-derived exactly, and a stronger
+test.**  `SecurityProofsCode/rnl_key_reuse.py` recovers a reused long-lived HKEX-RNL key
+from the reconciliation hint; this pass tightened the analysis behind it without changing
+the finding (TODO #456 stays OPEN — the remediation decision waits on the uniform-`C_A`
+leakage question).
+
+- **Exact per-read failure rate.**  A read is wrong only if the filler sum `T` reaches
+  `+-128`.  `T` is exactly `CBD(n/4) = Bin(n/2, 1/2) - n/4` and independent of the read
+  coefficient, so `misread_probability` sums it to an exact rational: **0 at `n = 256`**
+  (its `|T|` never exceeds `64`), `2^-258` at `n = 512`, and `2^-101.7` (2.5e-31) at the
+  deployed `n = 1024`.  TODO #451's Hoeffding bound (2.6e-14 at `n = 1024`, a non-zero
+  5.4e-56 at `n = 256`) was loose by 17 orders of magnitude and wrongly implied the
+  `n = 256` readout could fail; the `run_findings_gates.py` rate is corrected from 5.2e-11
+  to 5.1e-28, and SecurityProofs-5.md §11.8.13 drops the "noise-free" wording.
+- **The deployed ring is now attacked under `--quick`.**  The script ran `n = 256` and
+  `512` under `--quick`, so CI never exercised the attack at the deployed `n = 1024`; it
+  now runs `256` and `1024` at both settings.  The whole script runs in under 1 s, so the
+  old "~1 min" budget was spurious.
+- **New §8, a per-read model check.**  For every coefficient read it rebuilds the hint
+  product from `s_B` directly — the large term, the fillers, and the negacyclic sign
+  written out, not through `_rnl_poly_mul` — and requires the predicted readout to equal
+  the recovered one, right or wrong.  At the real filler every read is predicted correct;
+  at a stressed filler (lift 192) the model predicts hundreds of genuine misreads, which
+  is what makes the agreement non-vacuous.  Its control drops the negacyclic sign and is
+  shown to disagree.
+- **Second unresolved question settled.**  Only `kex --our <key file>` reuses a key (all
+  four CLIs, and the MCP server through them).  `hpake_login_demo` and the suite's `kex`
+  demo draw a fresh RNL keypair per call, so the inline reconciliation users are ephemeral
+  and untouched.
+
+**TODO #457: the defensive purpose of the security analyses is now stated, and the terms
+of art are left alone.**  A sweep for wording that reads as offensive security found
+nothing informal — zero occurrences of `hack`, `crack`, `breach`, `weapon`, `0day`,
+`trojan`, `spoof`, `hijack`, `red team` or `offensive`, and no filename containing any of
+them.  What it found was 1028 occurrences of `attack*` and 638 of `forge`/`forgery`,
+essentially all of it defined terminology from the cited literature (`IND-CCA`, `EUF-CMA`,
+`MITM`, `known-plaintext`, `decoding attack`, `ISD`, Grover, Shor, Pohlig–Hellman).  Those
+stay: *adversary* is the party quantified over in a security definition and *forgery* is a
+win condition defined against *verification*, so renaming either would destroy the
+definition rather than soften it, and 246 of the hits are in `CHANGELOG.md` and
+`TODO_DONE.md`, which are history.
+
+- **`SECURITY.md`** gains a *Scope and purpose of this document* section ahead of the
+  protocol table: the ratings exist to make this suite's own weaknesses visible to someone
+  deciding whether to deploy, the vocabulary is the literature's technical sense, the
+  `SecurityProofsCode/` scripts are regression tests over this suite's own parameters, and
+  nothing here targets third-party software or systems.
+- **`SecurityProofs.md`** gains a *What these analyses are for* note beside the existing
+  prerequisites note, pointing at `SECURITY.md` for the deployment ratings.
+- **`run_findings_gates.py`'s docstring** — the set's index, via `--list` — now leads with
+  what the gates are: each reproduces a finding about this suite and exits non-zero if it
+  stops reproducing, so a script that recovers a key is how a fix is kept honest.  It also
+  records the one piece of external code any gate touches, the pinned BIKE reference
+  decoder `qcmdpc_bike_differential.py` compares the shipped decoder AGAINST (TODO #449).
+
+No identifier, section title, protocol name or rating changed.
+
 ## [21.0.1] - 2026-12-15
 
 **TODO #451: HYBRID-RNL-STERN stays demo-only, and the reason is replaced — the two

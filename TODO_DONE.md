@@ -30316,3 +30316,58 @@ should be permitted at all — is NOT decided here: it is TODO #456, because it 
 shipped protocol rather than about this rating.
 
 Status: **DONE v21.0.1** — stays demo-only; reason replaced (key reuse on the RNL half, not the KEM half), combiner argument written down, #456 filed for the protocol question.
+
+### #457: state the defensive purpose of the security analyses, without renaming the terms of art
+
+A sweep of the tracked tree for wording that reads as offensive security — `attack`,
+`attacker`, `adversary`, `exploit`, `hack`, `crack`, `breach`, `weaponize`, `backdoor`,
+`trojan`, `spoof`, `hijack`, `0day`, `red team` and a dozen more — asked whether the
+repository's vocabulary misrepresents what it does.
+
+**What the sweep found.**  Nothing informal and nothing gratuitous.  Zero occurrences of
+`hack`, `hacking`, `crack`, `cracking`, `breach`, `intruder`, `weapon`, `0day`,
+`zero-day`, `trojan`, `spoof`, `hijack`, `sniff`, `evil`, `red team` or `offensive`
+anywhere, and no filename containing any of them.  The three apparent hits were false
+positives: `pwn` is a base64 coincidence inside `KAT/pem/enc_priv.pem`, both `break in`
+hits are "a line break in the source" and "the classical break intact", and all 13
+`poison` hits are `tools/poison_build.sh` and `#pragma GCC poison`, a compiler feature.
+The 7 `backdoor` hits are "a weak/backdoored RNG", a threat-model property (TODO #89).
+
+What it did find is 1028 occurrences of `attack*`, 638 of `forge`/`forgery`, 277 of
+`attacker` and 156 of `adversar*`, essentially all of it defined terminology from the
+literature this repository cites: `IND-CPA`, `IND-CCA`, `EUF-CMA`, `MITM`, `brute-force`,
+`known-plaintext`, `chosen-ciphertext`, `meet-in-the-middle`, `side-channel`,
+`decoding attack`, `ISD`, Grover, Shor, Pohlig–Hellman, rogue-key.
+
+**Why the terms stay.**  In these, *adversary* is a formally quantified object — IND-CCA
+is "for every adversary A, Adv(A) <= eps" — and *forgery* names a specific win condition
+in a signature game, defined against *verification* as the honest algorithm.  Renaming
+either to "test" or "verification" does not soften the prose, it destroys the definition:
+a test is something you run and pass, an adversary is something you quantify over, and
+SECURITY.md's HPKS row ("yields arbitrary signature forgery") would become
+self-contradictory.  Two further costs: a reader could no longer match a proofs section to
+the paper it cites, and 246 of the hits are in `CHANGELOG.md` and `TODO_DONE.md`, which
+are history — rewriting closed entries would falsify the record.  Softening SECURITY.md's
+ratings in particular would understate real weaknesses to someone deciding whether to
+deploy, which is the opposite of what this repository is for.
+
+**What was done instead.**  The purpose is now stated where a reader meets the material,
+in plain prose, with no terminology changed:
+
+- `SECURITY.md` gains a "Scope and purpose of this document" section ahead of the
+  protocol table: the ratings exist to make this suite's own weaknesses visible, the
+  vocabulary is the literature's technical sense, the `SecurityProofsCode/` scripts are
+  regression tests over this suite's own parameters, and nothing here targets third-party
+  software.
+- `SecurityProofs.md` (the split index) gains a "What these analyses are for" note beside
+  the existing prerequisites note, pointing at `SECURITY.md` for the ratings.
+- `SecurityProofsCode/run_findings_gates.py`'s docstring — the set's index, via `--list` —
+  leads with what the gates are: each reproduces a finding about this suite and fails if
+  it stops reproducing, so a script that recovers a key is how a fix is kept honest.  It
+  also records the one piece of external code any gate touches, the pinned BIKE reference
+  decoder `qcmdpc_bike_differential.py` compares the shipped decoder AGAINST (TODO #449).
+
+No identifier, section title, protocol name or rating changed, so no spec census, KAT or
+cross-language check is affected.
+
+Status: **DONE v21.0.2** — purpose stated in SECURITY.md, SecurityProofs.md and the gate runner; terminology left as the literature's, with the reasoning recorded above.
