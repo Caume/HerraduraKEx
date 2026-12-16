@@ -10,21 +10,50 @@ New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
 ---
 
-### #443: decide what `fpe` should be
+### #443: rename `fpe` to `twk --context`
 
 `fpe` is still not format-preserving encryption in the SP 800-38G sense: there is no
 radix and no domain, and it maps 32 bytes to 32 raw bytes (`MIGRATING.md` ~570,
 `SecurityProofs-7.md` §11.24, `SECURITY.md`'s `fpe` row, "broken as named").  TODO #242
 fixed its collision with `twk` and its subkey derivation, but scoped the naming out on
-purpose.  The options:
+purpose.  The construction is the same 192-step permutation as `twk` under its own tag
+(`0x20`; `0x22` for `--v3`), so only the name is wrong.
 
-1. Rename it to what it is (a tweakable block permutation), keeping `fpe` as a
-   refused alias with a pointer.
-2. Deprecate and remove it, since `twk` already covers the shape.
-3. Implement a real FF1/FF3-1 domain (radix, length) over the suite's primitives.
+**Options compared.**  Each changes the CLI surface 2.0.0 froze, so each is MAJOR with a
+`MIGRATING.md` entry.
 
-Each changes the CLI surface 2.0.0 froze, so each is MAJOR with a `MIGRATING.md`
-entry.  Needs the maintainer's choice before any code.
+1. **Rename (recommended).**  Keeps every stored ciphertext readable if the tags stay.
+2. **Remove.**  This item used to say `twk` already covers the shape; that is only partly
+   true.  `fpe` takes a context of any length and `twk` only `(sector, bidx)`, and their
+   tags differ, so `twk` cannot decrypt `fpe` output.  Removal strands stored ciphertexts
+   and loses the arbitrary-length tweak.
+3. **Implement a real radix/length domain.**  FF1 is specified over AES, so one over this
+   suite's primitives would be "FF1-style", not FF1, and small domains need their own
+   analysis.  If it is ever wanted, file it separately under its own name.  Check the
+   status of FF3-1 in NIST's current SP 800-38G revision first.
+
+**Work for option 1.**
+
+- `twk --context STR` in all four CLIs, byte-identical to today's `fpe --context STR`
+  with and without `--v3`: the tags `0x20` / `0x22` and the derivation do not change.
+  It is refused together with `--sector` or `--bidx`.
+- `fpe` becomes a refused alias: non-zero exit, with the replacement command in the
+  message.  An `fpe` call with no context maps to `twk --context ""`, since plain `twk`
+  already means sector 0, block 0.
+- Decide whether the library functions (`fpe_encrypt`, `FpeEncrypt`, `FpeTwk.java`) and
+  the three 32-bit `fpe` demos are renamed in the same release.
+- Pin ciphertexts made by the old `fpe`, v2 and v3, and require `twk --context` to
+  reproduce and decrypt them in all four CLIs (`CliTest/test_fpe_twk.sh`,
+  `CliTest/test_v3_family.sh`).  Keep the `fpe`/`twk` non-collision test from #242.
+- Merge `SECURITY.md`'s FPE and FPE-V3 rows into the `twk` rows.  First confirm that
+  `twk`'s STPRP argument carries over to an arbitrary-length context; the
+  length-prefixed key makes `key || ctx` unambiguous, which is what it should need.
+- The `MIGRATING.md` entry changes commands only: no data needs re-encrypting.
+- Correct the `fpe` notes in `spec/generate_spec.py`, then regenerate.  They still say
+  `fpe` is "the SAME FUNCTION as twk" for a 12-byte context, which v4.0.0 fixed.  This
+  is wrong today, whichever option is taken.
+
+Implementation waits for the maintainer's go-ahead.
 
 Status: **OPEN**
 
