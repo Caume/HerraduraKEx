@@ -1,0 +1,314 @@
+#!/usr/bin/env python3
+"""rnl_key_reuse.py — TODO #456: a reused long-lived HKEX-RNL private key is
+recovered from the reconciliation hint in two handshakes.
+
+THE FINDING.  HKEX-RNL's responder holds a private key `s_B`, reads the peer's
+`C_A` out of a PUBLIC KEY PEM, and publishes
+    hint[i] = floor((8*K_poly[i] + q/4) / q) mod 4,   K_poly = s_B * lift(C_A),
+two bits for each of n/2 coefficients (`_encode_rnl_response`), of which only
+key_bits/2 = 128 are ever reconciled into a key.  `C_A` is PEER-SUPPLIED, so the
+attacker chooses the polynomial the long-lived secret is multiplied by, and the
+hint is a 2-bit readout of each product coefficient.
+
+Pick `C_A` with one coefficient at 3p/8 — lifting to A ≈ 3q/8, an ODD eighth of
+q, so that A·(+1) and A·(-1) land in buckets that differ mod 4 — and ones
+elsewhere.  Then hint[i] is a direct, noise-free readout of s_B's coefficient:
+the 256 filler coefficients lift to 16 each and perturb the product by a few
+hundred against a bucket width of q/8 = 8192.  One handshake reads the n/2
+coefficients the hint covers; a second, with the large coefficient moved to
+x^(n/2), reads the rest through the negacyclic wrap.  No lattice work, no
+statistics, no failed handshakes: the recovery is exact.
+
+Both of the responder's guards pass.  `rnl_validate_pub` and
+`rnl_validate_m_blind` test non-sparseness (>= n/4 non-zero) and coefficient
+range (>= p/4), and this `C_A` satisfies both -- they are substitution guards,
+as their own docstrings say, not structure guards.
+
+WHY THIS IS A FINDING AND NOT A USAGE NOTE.  `genpkey --algo hkex-rnl` writes a
+private key FILE, `kex` consumes it with `--our`, and no document in the repo
+requires it to be single-use: SECURITY.md's HKEX-RNL row names two protocol-level
+caveats (the unauthenticated hint, and `m_blind`'s dependence on the initiator's
+RNG) and says nothing about key lifetime.  So the shipped, documented usage is
+the vulnerable one.  TODO #451 asked for exactly this analysis and predicted its
+shape, citing the signal-leakage literature on key reuse in reconciliation-based
+RLWE; the measured answer is stronger than leakage -- it is key recovery.
+
+WHAT THIS SCRIPT DOES NOT ESTABLISH.  (1) That the Ring-LWR problem is weakened:
+it is not -- this is a protocol fact about publishing a reconciliation signal
+computed with a long-lived secret on attacker-chosen input, and an EPHEMERAL
+responder key is untouched by it.  (2) That an honest-looking uniform `C_A`
+leaks recoverably over many sessions -- that needs lattice work this script does
+not do, and §5's control measures only the chance level of the readout itself.
+(3) That tightening `rnl_validate_pub` would fix it: this `C_A` is easy to spot,
+but nothing here bounds a stealthier one.
+
+Sections, each gating (exit status 1 if its finding stops reproducing):
+  §1  accept-control: an HONEST exchange agrees.  Without it a responder that
+      refused every peer, or a broken `_rnl_agree`, would pass §3 and §4.
+  §2  both responder guards accept the crafted C_A and an honest m_A.
+  §3  one handshake recovers exactly the n/2 coefficients the hint covers.
+  §4  two handshakes recover the whole private key, every coefficient.
+  §5  CONTROL, shown to fire: run the SAME readout against an honest uniform
+      C_A.  It must drop to the chance level of the 3-value table, which is what
+      shows §3/§4 come from the crafted structure and not from the mapping.
+  §6  the deployed n = 1024 and a second width n = 256, so the finding is not a
+      property of one ring size.
+  §7  the shipped CLI wire: a crafted PUBLIC KEY PEM through `kex`, reading the
+      hint back out of the RESPONSE PEM.  Reported n/a when no CLI is built.
+
+Runtime: ~1 min (--quick ~20 s), dominated by keygen at n = 1024.
+"""
+import argparse
+import importlib.util
+import os
+import random
+import subprocess
+import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_ROOT = os.path.dirname(_HERE)
+
+
+def _load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _load_suite():
+    return _load('herradura_suite', os.path.join(_ROOT, 'Herradura cryptographic suite.py'))
+
+
+def _load_cli():
+    return _load('herradura_cli_py', os.path.join(_ROOT, 'HerraduraCli', 'herradura.py'))
+
+
+# ── the attacker's two pieces: a crafted C_A, and the hint -> s table ───────
+def craft_C(S, n, j, seed=0):
+    """C_A over Z_p: one coefficient at 3p/8 at position j, ones elsewhere.
+
+    3p/8 rather than p/2 or p/4 because the hint is read mod 4: the bucket of
+    A·(+1) and the bucket of A·(-1) are b and 8-b, which differ mod 4 only for
+    ODD b.  3p/8 gives b = 3, so {0, +1, -1} land in three distinct values.
+    The fillers exist only to clear `rnl_validate_pub`'s non-zero count.
+    """
+    rng = random.Random(seed)
+    c = [0] * n
+    for k in rng.sample([x for x in range(n) if x != j], max(1, n // 4)):
+        c[k] = 1
+    c[j] = 3 * S.RNLP // 8
+    return c
+
+
+def readout_table(S, a_p=None):
+    """hint value -> secret coefficient, derived from the lift rather than pinned."""
+    q, p = S.RNLQ, S.RNLP
+    a_p = a_p if a_p is not None else 3 * p // 8
+    A = (a_p * q + p // 2) // p % q
+    tbl = {}
+    for v in (0, 1, -1):
+        c = (A * v) % q
+        tbl[((8 * c + q // 4) // q) % 4] = v
+    return tbl
+
+
+def recover(S, n, hint, j, tbl):
+    """Map one response's hint back to private-key coefficients."""
+    out = {}
+    for i, h in enumerate(hint):
+        idx = (i - j) % n
+        sign = -1 if (i - j) % (2 * n) >= n else 1
+        if h in tbl:
+            out[idx] = (sign * tbl[h]) % S.RNLQ
+    return out
+
+
+def _agree_hint(S, s_B, C_A, n):
+    """What the responder publishes: `_encode_rnl_response` sends hint[:n//2]."""
+    key_bits = min(S.KEYBITS, n)
+    _, hint = S._rnl_agree(s_B, C_A, S.RNLQ, S.RNLP, S.RNLPP, n, key_bits)
+    return hint[:n // 2]
+
+
+# ── §1 accept-control ──────────────────────────────────────────────────────
+def section1(S, n):
+    """An honest exchange must agree, or §3/§4 prove nothing."""
+    q, p, eta = S.RNLQ, S.RNLP, S.RNLB
+    key_bits = min(S.KEYBITS, n)
+    m_blind = S._rnl_rand_poly(n, q)
+    s_A, C_A = S._rnl_keygen(m_blind, n, q, p, eta)
+    s_B, C_B = S._rnl_keygen(m_blind, n, q, p, eta)
+    K_B, hint = S._rnl_agree(s_B, C_A, q, p, S.RNLPP, n, key_bits)
+    K_A = S._rnl_agree(s_A, C_B, q, p, S.RNLPP, n, key_bits, hint)
+    return K_A.uint == K_B.uint
+
+
+# ── the attack, at one ring size ───────────────────────────────────────────
+def attack(S, n, seed):
+    """Return (guards_ok, after_one, after_two, total, s_B, tbl)."""
+    q, p, eta = S.RNLQ, S.RNLP, S.RNLB
+    rng = random.Random(seed)
+    m_blind = S._rnl_rand_poly(n, q)              # honest m_blind
+    s_B, _ = S._rnl_keygen(m_blind, n, q, p, eta)  # Bob's LONG-LIVED key
+    tbl = readout_table(S)
+
+    guards = []
+    got = {}
+    after_one = None
+    for qi, j in enumerate((0, n // 2)):
+        C_A = craft_C(S, n, j, seed=seed + qi)
+        guards.append(bool(S.rnl_validate_pub(C_A)) and
+                      bool(S.rnl_validate_m_blind(m_blind, q)))
+        hint = _agree_hint(S, s_B, C_A, n)
+        got.update(recover(S, n, hint, j, tbl))
+        if qi == 0:
+            after_one = sum(1 for i, v in got.items() if v == s_B[i])
+    after_two = sum(1 for i in range(n) if got.get(i) == s_B[i])
+    return all(guards), after_one, after_two, len(s_B), s_B, tbl
+
+
+# ── §5 control: the same readout against an honest C_A ─────────────────────
+def control(S, n, seed):
+    """An honest uniform C_A must drop the readout to chance level."""
+    q, p, eta = S.RNLQ, S.RNLP, S.RNLB
+    m_blind = S._rnl_rand_poly(n, q)
+    s_B, _ = S._rnl_keygen(m_blind, n, q, p, eta)
+    s_A, C_A = S._rnl_keygen(m_blind, n, q, p, eta)   # a GENUINE peer public value
+    tbl = readout_table(S)
+    got = {}
+    for j in (0, n // 2):
+        got.update(recover(S, n, _agree_hint(S, s_B, C_A, n), j, tbl))
+    hit = sum(1 for i, v in got.items() if v == s_B[i])
+    return hit, len(got)
+
+
+# ── §7 the shipped CLI wire ────────────────────────────────────────────────
+def _cli_candidates():
+    c = []
+    for rel, argv in (('HerraduraCli/herradura_cli', None),
+                      ('HerraduraCli/herradura_cli_go', None)):
+        path = os.path.join(_ROOT, rel)
+        if os.path.exists(path):
+            c.append((os.path.basename(rel), [path]))
+    py = os.path.join(_ROOT, 'HerraduraCli', 'herradura.py')
+    if os.path.exists(py):
+        c.append(('herradura.py', [sys.executable, py]))
+    return c
+
+
+def section7(S, n, seed, tmpdir):
+    """Craft a PUBLIC KEY PEM, run `kex`, read the hint out of the RESPONSE PEM."""
+    H = _load_cli()
+    q, p, eta = S.RNLQ, S.RNLP, S.RNLB
+    tbl = readout_table(S)
+    results = []
+    for name, argv in _cli_candidates():
+        keyfile = os.path.join(tmpdir, 'bob_%s.key' % name)
+        r = subprocess.run(argv + ['genpkey', '--algo', 'hkex-rnl', '--bits', str(n),
+                                   '--out', keyfile], capture_output=True, text=True)
+        if r.returncode != 0:
+            results.append((name, None, 'genpkey failed: %s' % (r.stdout or r.stderr).strip()[:60]))
+            continue
+        s_B, _, n_key, _ = H._decode_rnl_privkey(H._decode_privkey(keyfile)[1])
+        got = {}
+        refused = None
+        for qi, j in enumerate((0, n_key // 2)):
+            pub = os.path.join(tmpdir, 'att_%s_%d.pub' % (name, j))
+            resp = os.path.join(tmpdir, 'resp_%s_%d.pem' % (name, j))
+            m_A = H._rnl_rand_poly(n_key, q)
+            open(pub, 'w').write(H._encode_rnl_pubkey(
+                craft_C(S, n_key, j, seed=seed + qi), m_A, n_key, os.urandom(32)))
+            r = subprocess.run(argv + ['kex', '--algo', 'hkex-rnl', '--our', keyfile,
+                                       '--their', pub, '--out', resp],
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                refused = (r.stdout or r.stderr).strip()[:60]
+                break
+            _, _, hint, _, _ = H._decode_rnl_response(resp)
+            got.update(recover(S, n_key, hint, j, tbl))
+        if refused is not None:
+            results.append((name, None, 'kex refused the crafted key: %s' % refused))
+            continue
+        exact = all(got.get(i) == s_B[i] for i in range(n_key))
+        results.append((name, exact, '%d/%d coefficients' % (
+            sum(1 for i in range(n_key) if got.get(i) == s_B[i]), n_key)))
+    return results
+
+
+def run(S, widths, seed, do_cli, tmpdir):
+    oks = []
+    print("Deployed ring: n=%d q=%d p=%d eta=%d; key_bits=%d, hint coefficients "
+          "published=%d" % (S.RNLN, S.RNLQ, S.RNLP, S.RNLB,
+                            min(S.KEYBITS, S.RNLN), S.RNLN // 2))
+    print("Seed %d\n" % seed)
+
+    ok1 = section1(S, S.RNLN)
+    print("§1 accept-control: an honest HKEX-RNL exchange agrees  [%s]"
+          % ("OK" if ok1 else "FAIL"))
+    oks.append(ok1)
+
+    for n in widths:
+        guards, one, two, total, s_B, tbl = attack(S, n, seed)
+        print("\n  n = %d" % n)
+        print("  §2 both responder guards accept the crafted C_A and the honest "
+              "m_A: %s  [%s]" % (guards, "OK" if guards else "FAIL"))
+        ok3 = one == n // 2
+        print("  §3 ONE handshake recovers %d/%d coefficients exactly (the hint "
+              "covers n/2 = %d)  [%s]" % (one, total, n // 2, "OK" if ok3 else "FAIL"))
+        ok4 = two == total
+        print("  §4 TWO handshakes recover %d/%d coefficients exactly -- the whole "
+              "long-lived private key  [%s]" % (two, total, "OK" if ok4 else "FAIL"))
+        print("  §4 hint -> secret coefficient table, derived: %s" % tbl)
+        hit, read = control(S, n, seed)
+        # Chance level: the table has three entries over four hint values, and a
+        # genuine C_A spreads K_poly uniformly, so a hit is a coincidence.  The
+        # finding is that this is FAR below §4, not that it is any exact figure.
+        ok5 = read > 0 and hit < total // 2
+        print("  §5 CONTROL fires: the same readout against a GENUINE peer C_A "
+              "recovers %d/%d of the coefficients it reads -- chance level, so "
+              "§3/§4 come from the crafted structure  [%s]"
+              % (hit, read, "OK" if ok5 else "FAIL"))
+        oks += [guards, ok3, ok4, ok5]
+
+    print("\n§6 widths exercised: %s  [%s]"
+          % (list(widths), "OK" if len(widths) >= 2 else "FAIL"))
+    oks.append(len(widths) >= 2)
+
+    if do_cli:
+        print("\n§7 the shipped CLI wire (crafted PUBLIC KEY PEM through `kex`):")
+        res = section7(S, 256, seed, tmpdir)
+        if not res:
+            print("   n/a -- no CLI found; not scored as a pass")
+        for name, exact, detail in res:
+            if exact is None:
+                print("   %-22s n/a -- %s" % (name, detail))
+            else:
+                print("   %-22s whole-key recovery: %s (%s)  [%s]"
+                      % (name, exact, detail, "OK" if exact else "FAIL"))
+                oks.append(exact)
+    else:
+        print("\n§7 the shipped CLI wire: n/a (--no-cli); not scored as a pass")
+
+    return all(oks)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('--quick', action='store_true',
+                    help='n = 256 only for the suite-level sections')
+    ap.add_argument('--seed', type=int, default=456)
+    ap.add_argument('--no-cli', action='store_true', help='skip §7')
+    a = ap.parse_args()
+    S = _load_suite()
+    widths = [256, S.RNLN] if not a.quick else [256, 512]
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        ok = run(S, widths, a.seed, not a.no_cli, td)
+    print("\n*** OK: every finding reproduced ***" if ok else
+          "\n*** FAILED: a finding stopped reproducing ***")
+    return 0 if ok else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

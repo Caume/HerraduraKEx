@@ -1187,19 +1187,30 @@ jobs:
             /tmp/herr_tests_valgrind -r 3 -t 0.2
 
   analysis-findings-shard:
-    name: SecurityProofsCode findings gates (shard ${{ matrix.shard }}/6)
+    name: SecurityProofsCode findings gates (shard ${{ matrix.shard }}/7)
     runs-on: ubuntu-latest
     # TODO #391.  The gates ran in series in ONE job, about 95 min on a runner
-    # and the whole of CI's wall clock.  They run as six shards now, a partition
+    # and the whole of CI's wall clock.  They run as seven shards now, a partition
     # the runner COMPUTES from SecurityProofsCode/gate_durations.json (see its
     # header): each shard still discovers the whole set and runs every coverage
     # check, so sharding cannot drop a gate.  fail-fast is off because the
     # runner's point is WHICH gates failed.  `analysis-findings` below collects
-    # the six and keeps the job's check name and its whole-job banner.
+    # them and keeps the job's check name and its whole-job banner.
+    #
+    # SIX UNTIL TODO #451 (v21.0.1).  The partition is balanced from MEASURED
+    # seconds, and a gate with no entry yet is costed at 120 s: with #449's
+    # qcmdpc_bike_differential.py and #451's rnl_key_reuse.py both unmeasured
+    # that nominal 240 s put the busiest of six shards at 1216 s, over the
+    # 1200 s budget, so `--verify-shards 6` failed.  A seventh shard is the
+    # remedy the runner names, and it was preferred to writing a local figure
+    # into a file whose header says the seconds are the RUNNER's.  Once a CI
+    # run has measured the two (rnl_key_reuse.py takes about 1 s locally, so
+    # its 120 s is a large overestimate), `--record-durations` may well let
+    # this go back to six.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     # BLOCKING since TODO #317 (v9.5.6). This job ran `continue-on-error: true`
     # from TODO #289 until then, on TODO #185's route for the `arduino` job:
     # promote once a pass history exists. Three things had to be true first,
@@ -1346,9 +1357,9 @@ jobs:
       # the runner FAILS on a script that is neither, so a new analysis script
       # cannot quietly join the uncovered set.
       - name: Every findings gate in this shard still reproduces
-        run: python3 SecurityProofsCode/run_findings_gates.py --quick --shard ${{ matrix.shard }}/6
+        run: python3 SecurityProofsCode/run_findings_gates.py --quick --shard ${{ matrix.shard }}/7
 
-  # TODO #391: the six shards' verdict, under the job name they replaced.  It
+  # TODO #391: the shards' verdict, under the job name they replaced.  It
   # re-checks the partition (every gate in exactly one shard, the busiest under
   # the runner's budget) and prints the whole-job banner, whose false-failure
   # rate is one figure for all six shards, not six.
@@ -1361,7 +1372,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
       - name: The shards are a partition of every gate
-        run: python3 SecurityProofsCode/run_findings_gates.py --verify-shards 6
+        run: python3 SecurityProofsCode/run_findings_gates.py --verify-shards 7
 
       - name: Every shard passed
         run: |

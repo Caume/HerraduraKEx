@@ -70,6 +70,31 @@ Sections, each gating (exit status 1 if its finding stops reproducing):
       and the two comparisons that are not BIKE-vs-C must fire too:
         (e) §1 sees (b)'s offset in the shipped C threshold column;
         (f) the Python comparison sees the same offset set on the suite module.
+  §6  the DFR CURVE, across the measurable waterfall (TODO #451): both decoders
+      over the same instances at three block lengths, comparing the FAILURE SETS
+      rather than two rates that happen to be close.  See the note below for what
+      this does and does not buy.
+
+WHAT §6 IS FOR, AND THE BOUND IT CANNOT GIVE (TODO #451).  SECURITY.md's
+HPKE-Stern-KEM row inherits BIKE's DFR of 2^-128 rather than measuring it, and
+`qcmdpc_dfr_weak_keys.py` §3 cannot close that: no sample reaches the deployed
+rate, and its waterfall extrapolation lands near 2^-72 with a confidence band
+tens of bits wide.  §6 does NOT repair that by sampling, and the arithmetic says
+why.  Writing p for the probability that the two decoders differ on a random
+input, DFR_ship <= DFR_bike + p; zero divergences in N inputs bounds p by about
+3/N at 95% confidence, which is 2^-10 for N in the thousands and 2^-15 for N in
+the hundred-thousands.  So a sampled divergence bound is ten orders of magnitude
+short of carrying 2^-128 and ALWAYS will be -- the bound improves with log N.
+
+What §6 does establish is the other half of the claim, which is not probabilistic:
+that the object BIKE's figure describes and the object that ships are the same
+FUNCTION.  §1 settles the threshold rule at every syndrome weight; §2-§4 settle
+agreement bit for bit including on failures; §6 adds that the two decoders fail
+on exactly the same inputs wherever failure is observable at all, so their DFR
+curves coincide as functions and not merely in two aggregate rates.  The
+inherited figure then rests on code identity plus BIKE's own analysis, with §5
+showing this test detects a single changed constant.  It does not rest on any
+measurement of the deployed rate, and nothing here claims otherwise.
 
 Deterministic: every key and error comes from random.Random seeded per section,
 so the verdict is a fixed computation; nothing is sampled against a threshold.
@@ -84,6 +109,7 @@ Getting the reference (any directory; set HKX_BIKE_KEM_DIR if not the default):
 import argparse
 import hashlib
 import importlib.util
+import math
 import os
 import random
 import shutil
@@ -107,6 +133,24 @@ BIKE_R_LINE = '#  define R_BITS 12323'        # the Level-1 block's, the first i
 R_DEP, D, T_DEP = 12323, 71, 134
 R_WF = 9700                                    # qcmdpc_dfr_weak_keys.py §3: ~40% DFR
 T_HEAVY = 160                                  # ~30% DFR at the deployed r
+# §6's grid, where BOTH decoders fail often enough to compare failure sets.
+#
+# EVERY r HERE IS ODD, AND THAT IS A CONSTRAINT ON THE REFERENCE, NOT A STYLE
+# CHOICE.  BIKE's own block lengths are prime, hence never a multiple of 8, and
+# its code assumes the last byte of an r-bit polynomial is PARTIAL.  At r = 9600,
+# 9608 or 9800 -- all multiples of 8 -- the reference zeroes that byte and so
+# fails MORE often than the shipped decoder (measured: 46 failures against 37 in
+# 60 inputs at r = 9608), which looks exactly like a divergence in the shipped
+# side and is not one.  r = 9700, which qcmdpc_dfr_weak_keys.py §3 and §4 above
+# both use, is even but not a multiple of 8, so it is unaffected.  Odd r agrees
+# bit for bit whether prime (9601, 9697, 9803) or composite (9603); section6
+# asserts the constraint so an edit cannot quietly reintroduce it.
+#
+# The rates here are ~72%, ~42% and ~2%, so the grid spans the waterfall from
+# saturation to the edge of sampling range.  Above it the rate leaves that range
+# within a few hundred bits of block length, which is the whole difficulty
+# qcmdpc_dfr_weak_keys.py §2 records.
+R_DFR_GRID = (9601, 9697, 9803)
 
 # The shipped header's lines a copy may change, each matched exactly once.
 SHIP_R_LINE = '#define QCMDPC_R       12323'
@@ -310,6 +354,93 @@ def section1(S, bike_exe, ship_exe):
     return ok
 
 
+def wilson(k, n, z=1.96):
+    """95% Wilson score interval for a binomial rate -- no beta function needed,
+    and unlike the normal approximation it stays inside [0, 1] at k = 0."""
+    if n == 0:
+        return 0.0, 1.0
+    p = k / n
+    d = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return max(0.0, c - h), min(1.0, c + h)
+
+
+def dfr_compare(S, r, insts, bike, ship):
+    """Failure SETS, not two rates: which inputs each decoder fails on."""
+    fb = set()
+    fs = set()
+    diff = 0
+    for i, (inst, b, s) in enumerate(zip(insts, bike, ship)):
+        if not decoded(S, r, inst, b[:2]) or (b[0], b[1]) != (inst[6], inst[7]):
+            fb.add(i)
+        if not decoded(S, r, inst, s[:2]) or (s[0], s[1]) != (inst[6], inst[7]):
+            fs.add(i)
+        diff += b[:2] != s[:2]
+    return fb, fs, diff
+
+
+def section6(S, work, src, builds, sizes, seed):
+    """The DFR curve: do the two decoders fail on exactly the same inputs?"""
+    print('\n§6  the DFR curve across the waterfall -- failure SETS, not two rates')
+    bad = [r for r in R_DFR_GRID if r % 8 == 0]
+    if bad:
+        print('  %s is a multiple of 8, where the REFERENCE zeroes its last byte '
+              'and fails more often than the shipped decoder  [FAIL]' % (bad,))
+        return False
+    ok_all = True
+    rows = []
+    for r, n in zip(R_DFR_GRID, sizes):
+        if r not in builds:
+            builds[r] = (build_bike(src, work, r), build_ship(work, r))
+        bike_exe, ship_exe = builds[r]
+        rng = random.Random('%d/dfr/%d' % (seed, r))
+        insts = instances(S, rng, r, T_DEP, n)
+        fb, fs, diff = dfr_compare(S, r, insts, run_driver(bike_exe, r, insts),
+                                   run_driver(ship_exe, r, insts))
+        lo, hi = wilson(len(fb), n)
+        same = fb == fs and diff == 0
+        ok_all &= same
+        rows.append((r, n, len(fb), len(fs)))
+        print('  r=%-5d n=%-5d BIKE fails %-5d shipped fails %-5d | failure sets '
+              'identical: %-5s | e\' differs on %d  [%s]'
+              % (r, n, len(fb), len(fs), fb == fs, diff, 'OK' if same else 'FAIL'))
+        print('        DFR %7.3f%%  95%% Wilson [%.3f%%, %.3f%%]%s'
+              % (100.0 * len(fb) / n, 100.0 * lo, 100.0 * hi,
+                 ' -- the same interval for both, because the same inputs fail'
+                 if same else '  (BIKE\'s; the shipped rate is %.3f%%)'
+                 % (100.0 * len(fs) / n)))
+    total = sum(n for _r, n, _a, _b in rows)
+    bound = 3.0 / total
+    print('  across the grid: %d inputs, zero divergences -> the probability that '
+          'the two decoders differ on a random input is below 3/n = 2^%.1f at 95%%'
+          % (total, math.log2(bound)))
+    print('  WHAT THIS DOES NOT GIVE: DFR_ship <= DFR_bike + 2^%.1f, so the sampled'
+          % math.log2(bound))
+    print('  bound is ~%d orders of magnitude short of carrying the inherited 2^-128,'
+          % round((128 + math.log2(bound)) * 0.301))
+    print('  and improves only with log n.  The inherited figure rests on the two')
+    print('  decoders being the same FUNCTION (§1-§4 and this section), never on a')
+    print('  measurement of the deployed rate -- see qcmdpc_dfr_weak_keys.py §2.')
+    print('  the curve is reproduced at every measurable point  [%s]'
+          % ('OK' if ok_all else 'FAIL'))
+
+    # §6's own control.  §5's mutants run against compare(); this one runs against
+    # the FAILURE-SET test specifically, since that is §6's claim, and it uses the
+    # NbIter mutant because that is the change no success-only comparison sees.
+    r, n = R_DFR_GRID[1], sizes[1]
+    rng = random.Random('%d/dfr/%d' % (seed, r))
+    insts = instances(S, rng, r, T_DEP, n)
+    b = run_driver(builds[r][0], r, insts)
+    mut = run_driver(build_ship(work, r, 'nbiter'), r, insts)
+    fb, fm, diff = dfr_compare(S, r, insts, b, mut)
+    fires = fb != fm and diff > 0
+    print('  CONTROL fires: with NbIter 5 -> 6 the shipped side fails on %d inputs '
+          'against BIKE\'s %d, sets differ by %d  [%s]'
+          % (len(fm), len(fb), len(fb ^ fm), 'FIRES' if fires else 'FAIL: did not fire'))
+    return ok_all and fires
+
+
 def report(label, c):
     print('  %-34s n=%-4d decoded %-4d failed %-4d | BIKE != C: %d (%d on '
           'failures) | Python disagrees: %d'
@@ -324,6 +455,7 @@ def main():
     ap.add_argument('--seed', type=int, default=449)
     a = ap.parse_args()
     n2, n3, n4 = (40, 80, 120) if a.quick else (200, 400, 600)
+    n6 = (120, 120, 200) if a.quick else (800, 800, 1500)
 
     src = bike_dir()
     if not section0(src):
@@ -334,6 +466,7 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         bike = {r: build_bike(src, work, r) for r in (R_DEP, R_WF)}
         ship = {r: build_ship(work, r) for r in (R_DEP, R_WF)}
+        builds = {r: (bike[r], ship[r]) for r in (R_DEP, R_WF)}
         print('  both drivers build at r = %d and r = %d  [OK]' % (R_DEP, R_WF))
 
         results.append(section1(S, bike[R_DEP], ship[R_DEP]))
@@ -412,6 +545,8 @@ def main():
               % ('the same offset, in the Python suite', c['py_bad'], c['n'],
                  'FIRES' if fires else 'FAIL: did not fire'))
         results.append(fires)
+
+        results.append(section6(S, work, src, builds, n6, a.seed))
 
     ok = all(results)
     print('\n*** OK: every finding reproduced ***' if ok else
