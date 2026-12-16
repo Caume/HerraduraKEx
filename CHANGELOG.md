@@ -34,6 +34,33 @@ leakage question).
   demo draw a fresh RNL keypair per call, so the inline reconciliation users are ephemeral
   and untouched.
 
+**TODO #457: the defensive purpose of the security analyses is now stated, and the terms
+of art are left alone.**  A sweep for wording that reads as offensive security found
+nothing informal — zero occurrences of `hack`, `crack`, `breach`, `weapon`, `0day`,
+`trojan`, `spoof`, `hijack`, `red team` or `offensive`, and no filename containing any of
+them.  What it found was 1028 occurrences of `attack*` and 638 of `forge`/`forgery`,
+essentially all of it defined terminology from the cited literature (`IND-CCA`, `EUF-CMA`,
+`MITM`, `known-plaintext`, `decoding attack`, `ISD`, Grover, Shor, Pohlig–Hellman).  Those
+stay: *adversary* is the party quantified over in a security definition and *forgery* is a
+win condition defined against *verification*, so renaming either would destroy the
+definition rather than soften it, and 246 of the hits are in `CHANGELOG.md` and
+`TODO_DONE.md`, which are history.
+
+- **`SECURITY.md`** gains a *Scope and purpose of this document* section ahead of the
+  protocol table: the ratings exist to make this suite's own weaknesses visible to someone
+  deciding whether to deploy, the vocabulary is the literature's technical sense, the
+  `SecurityProofsCode/` scripts are regression tests over this suite's own parameters, and
+  nothing here targets third-party software or systems.
+- **`SecurityProofs.md`** gains a *What these analyses are for* note beside the existing
+  prerequisites note, pointing at `SECURITY.md` for the deployment ratings.
+- **`run_findings_gates.py`'s docstring** — the set's index, via `--list` — now leads with
+  what the gates are: each reproduces a finding about this suite and exits non-zero if it
+  stops reproducing, so a script that recovers a key is how a fix is kept honest.  It also
+  records the one piece of external code any gate touches, the pinned BIKE reference
+  decoder `qcmdpc_bike_differential.py` compares the shipped decoder AGAINST (TODO #449).
+
+No identifier, section title, protocol name or rating changed.
+
 ## [21.0.1] - 2026-12-15
 
 **TODO #451: HYBRID-RNL-STERN stays demo-only, and the reason is replaced — the two

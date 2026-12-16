@@ -1,6 +1,16 @@
 #!/usr/bin/env python3
 """run_findings_gates.py -- run every findings-gating analysis script (TODO #289)
 
+WHAT THESE SCRIPTS ARE (TODO #457).  Every gate here reproduces a known finding about
+THIS suite, on this suite's own parameters, and exits non-zero if it stops reproducing.
+So each one is a regression test standing guard over a fix or a documented limitation --
+the scripts that recover a key or forge a signature are how the repository keeps its own
+fixes honest, and the vocabulary is the cryptographic literature's technical sense of
+those words.  None of them targets third-party software or systems, and the only external
+code any of them touches is the pinned BIKE reference decoder that
+`qcmdpc_bike_differential.py` compares our decoder AGAINST.  SECURITY.md records the
+deployment ratings these findings justify.
+
 About three dozen scripts in this directory close with a sentence of the form
 "exits non-zero if a finding stops reproducing", and CLAUDE.md repeats it for
 each of them.  Until TODO #285 no CI job collected that status at all, so the
