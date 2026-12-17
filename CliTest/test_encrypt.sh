@@ -50,7 +50,7 @@ $CLI pkey    --in "$TMP/alice_rnl.pem" --pubout --out "$TMP/alice_rnl_pub.pem"
 $CLI genpkey --algo hkex-rnl --bits 64 --out "$TMP/bob_rnl.pem"
 
 # Step 1: Bob responds to Alice's public key (writes RESPONSE PEM containing K_B)
-$CLI kex --algo hkex-rnl --our "$TMP/bob_rnl.pem" --their "$TMP/alice_rnl_pub.pem" \
+$CLI kex --algo hkex-rnl --their "$TMP/alice_rnl_pub.pem" \
          --out "$TMP/bob_rnl_resp.pem"
 # Step 2: Alice completes (writes SESSION KEY PEM containing K_A)
 $CLI kex --algo hkex-rnl --our "$TMP/alice_rnl.pem" --their "$TMP/bob_rnl_resp.pem" \
@@ -81,7 +81,7 @@ $CLI genpkey --algo hkex-rnl --out "$TMP/alice_rnl_d.pem"
 $CLI pkey    --in "$TMP/alice_rnl_d.pem" --pubout --out "$TMP/alice_rnl_d_pub.pem"
 $CLI genpkey --algo hkex-rnl --out "$TMP/bob_rnl_d.pem"
 
-$CLI kex --algo hkex-rnl --our "$TMP/bob_rnl_d.pem" --their "$TMP/alice_rnl_d_pub.pem" \
+$CLI kex --algo hkex-rnl --their "$TMP/alice_rnl_d_pub.pem" \
          --out "$TMP/bob_rnl_d_resp.pem"
 $CLI kex --algo hkex-rnl --our "$TMP/alice_rnl_d.pem" --their "$TMP/bob_rnl_d_resp.pem" \
          --out "$TMP/alice_rnl_d_sk.pem"

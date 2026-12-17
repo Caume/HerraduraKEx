@@ -30371,3 +30371,111 @@ No identifier, section title, protocol name or rating changed, so no spec census
 cross-language check is affected.
 
 Status: **DONE v21.0.2** — purpose stated in SECURITY.md, SecurityProofs.md and the gate runner; terminology left as the literature's, with the reasoning recorded above.
+
+---
+
+### #456: a reused long-lived HKEX-RNL key is recovered from the reconciliation hint
+
+Found while settling TODO #451's second prerequisite, and verified end-to-end:
+`SecurityProofsCode/rnl_key_reuse.py` recovers **every coefficient** of a long-lived
+HKEX-RNL private key in TWO handshakes, through the C, Go and Python CLIs on the real PEM
+wire, at `n = 256` and at the deployed `n = 1024`, for `--algo hkex-rnl` and (in C) for
+`--algo hybrid-rnl-stern`.  One handshake recovers exactly half.  The analysis is
+SecurityProofs-5.md §11.8.13 item 2; the mechanism:
+
+- the responder publishes `hint[i] = floor((8*K_poly[i] + q/4) / q) mod 4` for `n/2`
+  coefficients of `K_poly = s_B * lift(C_A)`, and `C_A` is PEER-SUPPLIED;
+- a `C_A` with one coefficient at `3p/8` — an odd eighth of `q`, so `+1` and `-1` land in
+  buckets differing mod 4 — and ones elsewhere turns each hint value into a direct readout
+  of one secret coefficient (`0 -> 0`, `3 -> +1`, `1 -> -1`), the fillers perturbing the
+  product by a few hundred against a bucket width of `q/8 = 8192`;
+- a second query moves the large coefficient to `x^(n/2)` and reads the rest through the
+  negacyclic wrap;
+- `rnl_validate_pub` and `rnl_validate_m_blind` both ACCEPT it: they bound non-sparseness
+  and range, which this `C_A` clears.
+
+**This is not a weakness in Ring-LWR and an ephemeral responder key is untouched.**  It is
+a protocol fact about publishing a reconciliation signal computed with a long-lived secret
+on attacker-chosen input, and the shipped usage is the vulnerable one: `genpkey --algo
+hkex-rnl` writes a key FILE, `kex` consumes it with `--our`, and no document requires it to
+be single-use.  SECURITY.md's HKEX-RNL row names the unauthenticated hint and `m_blind`'s
+dependence on the initiator's RNG, and says nothing about key lifetime.
+
+**This is a maintainer decision, and the rating hangs on it.**  TODO #451 left the HKEX-RNL
+row's "Production-track (conjectured PQ-resistant)" rating untouched on purpose, because
+the options are protocol changes rather than wording:
+
+- **document ephemerality only** — state that an HKEX-RNL private key is single-use and
+  that reuse is out of model.  Cheapest, and leaves a footgun the CLI does not prevent;
+- **enforce it** — make the responder refuse a key it has already answered with, or drop
+  long-lived RNL keys from `kex` entirely.  MAJOR: it removes a shipped usage;
+- **narrow the hint** — publish only the `key_bits/2 = 128` coefficients reconciliation
+  actually consumes instead of `n/2 = 512`.  Reduces the margin by 4x and is a wire-format
+  change (MAJOR), but does NOT fix the attack: 128 coefficients per query still recover the
+  key in eight.
+- **screen `C_A` for structure** — strengthen `rnl_validate_pub` beyond non-sparseness and
+  range.  Unproven: this `C_A` is easy to spot, but nothing bounds a stealthier one, and a
+  guard that must distinguish honest from adversarial ring elements is the hard shape.
+
+One thing is unresolved and should be settled before choosing, since it decides whether
+the first option is tenable:
+
+- whether an honest-looking UNIFORM `C_A` leaks recoverably over many sessions.  Each
+  session hands the attacker `1024` bits about `s_B` at the deployed `n` against a secret
+  of about `1536` bits of entropy, so the information is there; turning it into a recovery
+  needs lattice/belief-propagation work nobody has done here.  If it does, ephemerality is
+  not merely advisable but mandatory, and passive observation suffices.
+
+SETTLED (v21.0.2):
+
+- The second question — which callers reuse a key — is answered: ONLY `kex --our <key
+  file>` does, in all four CLIs and therefore through the MCP server.  `hpake_login_demo`
+  and the suite's `kex` demo both draw a fresh RNL keypair per call (`_rnl_keygen` on a
+  freshly sampled `m_blind`), so the inline reconciliation users are ephemeral and
+  untouched.  The exposure is exactly the long-lived key FILE.
+- The failure rate was re-derived exactly, replacing TODO #451's Hoeffding bound (loose by
+  17 orders of magnitude).  A read fails only if the filler sum `T` reaches `+-128`; `T` is
+  exactly `CBD(n/4)`, giving **0 at `n = 256`**, `2^-258` at `n = 512`, `2^-101.7` at the
+  deployed `n = 1024`.  `rnl_key_reuse.py` now computes it (`misread_probability`), attacks
+  the deployed `n = 1024` under `--quick` (CI never did), and adds a §8 per-read model
+  check with a stressed-filler case and a sign-dropped control.  Gate rate corrected to
+  5.1e-28.  None of this changes the remediation decision, which stays open below.
+
+RESOLVED (v22.0.0) — **enforce it**, the maintainer's choice among the four options, in
+the form that removes the key rather than detecting its reuse:
+
+- **The uniform-`C_A` question is settled, and it closed the screening option.**
+  `SecurityProofsCode/rnl_uniform_differential.py` (new findings gate) recovers every
+  coefficient of a reused `s_B` from `C_A`'s that are each INDIVIDUALLY UNIFORM over
+  `Z_p^n` — a base and two copies shifted by `3p/8`, so the structure is in their
+  DIFFERENCE: `K_1[i] - K_0[i] = ±L·s_B[(i-k) mod n]` with `L ≈ 3q/8` an ODD eighth, so
+  the published bucket index shifts by exactly 3, 1 or 0 for `s = +1, -1, 0`,
+  independently of the unknown base product.  Three handshakes, no lattice work, at
+  `n = 256` and the deployed `n = 1024`.  So **"screen `C_A` for structure" is not merely
+  unproven but unavailable**: a guard sees one ring element at a time, every query passes
+  `rnl_validate_pub`, and an octant chi-square puts them at 3–12 on 7 df beside 1776–7152
+  for the crafted `C_A`, against a 1% point of 18.48.  "Narrow the hint" still only
+  multiplies the query count.  SecurityProofs-5.md §11.8.14.
+- **What shipped.**  `kex --algo hkex-rnl` and `--algo hybrid-rnl-stern` REFUSE `--our` on
+  the responder step in all four CLIs and sample `(s_B, C_B)` per handshake.  Refused
+  rather than ignored, so an old script fails loudly rather than quietly passing a key
+  that is no longer read.  The responder never needed a stored key:
+  `C_B = round_p(m_A·s_B)` comes from the INITIATOR's `m_blind`.  The initiator's key is
+  untouched (she publishes no hint) and `--our` is still required for her completing step
+  and for `hkex-gf`.  MAJOR, `MIGRATING.md` §63; no stored artifact changes and a v21
+  initiator interoperates with a v22 responder both ways.
+- **Held by** `CliTest/test_rnl_responder_ephemeral.sh` (accept-control, the refusal by
+  name, the initiator's `--our`, freshness on the wire, a cross-CLI matrix) and by §7 of
+  both findings gates, which flipped from driving the attack to checking the path is gone.
+- **One capability traded away, knowingly:** the responder's ring width came from its own
+  key, so TODO #383 had it refuse a peer key at another width.  With no key it ADOPTS the
+  peer's ring instead; `test_width_matrix.sh`'s mixed-ring block now asserts that (answer
+  at the peer's ring, the matching initiator completes, a mismatched one is refused) in
+  place of the old responder-side refusal.  #383 stage 4 survives on the COMPLETE side,
+  which is where a stored key is still read, so an initiator can only downgrade itself.
+- **Left open deliberately:** the PASSIVE question (an attacker who only observes honest
+  sessions) still needs lattice or belief-propagation work, and is moot for the CLIs now
+  that no responder key outlives its handshake.  A library caller driving `rnl_agree` in
+  the responder role must still use its secret once; `SECURITY.md`'s HKEX-RNL row says so.
+
+Status: **DONE v22.0.0** — the responder's `--our` is refused and its keypair sampled per handshake, after a uniform-`C_A` differential showed no peer-value guard can work.

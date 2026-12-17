@@ -2390,6 +2390,34 @@ func cmdPkey(args []string) {
 
 // ── kex ──────────────────────────────────────────────────────────────────────
 
+// TODO #456: the responder step takes no --our.  It publishes hint[i], a 2-bit
+// readout of (s_B * lift(C_A))[i] for n/2 coefficients, and C_A is PEER-SUPPLIED,
+// so a REUSED s_B is recovered outright -- three handshakes whose C_A's are each
+// individually uniform over Z_p^n suffice, and no per-element guard sees it.  The
+// responder never needed a stored key: C_B = round_p(m_A * s_B) is derived from
+// ALICE's m_blind.  Refusing --our rather than ignoring it keeps an old script
+// from silently passing a key that is no longer read.
+func kexNoResponderKey(algo, our string) {
+	if our != "" {
+		fmt.Fprintf(os.Stderr, "kex %s: the responder step takes no --our "+
+			"(TODO #456): its HKEX-RNL private key is sampled per handshake "+
+			"and discarded, so there is no key to reuse.  Re-run without "+
+			"--our; `--their` stays the peer's PUBLIC KEY and `--out` the "+
+			"RESPONSE PEM.  (--our is still required for the initiator's "+
+			"completing step, where `--their` is a RESPONSE PEM.)\n", algo)
+		os.Exit(1)
+	}
+}
+
+// The steps that DO read a stored key: --our stopped being checked up front
+// when the responder stopped taking one (TODO #456).
+func kexRequireOur(algo, our, role string) {
+	if our == "" {
+		fmt.Fprintf(os.Stderr, "kex %s: --our required (%s)\n", algo, role)
+		os.Exit(1)
+	}
+}
+
 func cmdKex(args []string) {
 	fs  := flag.NewFlagSet("kex", flag.ExitOnError)
 	algo := fs.String("algo", "", "Algorithm (hkex-gf|hkex-rnl|hybrid-rnl-stern)")
@@ -2402,10 +2430,14 @@ func cmdKex(args []string) {
 	parseArgs(fs, args)
 	checkKeyLabels("kex", fs) // TODO #366
 
-	if *algo == "" || *our == "" || *their == "" {
-		fmt.Fprintln(os.Stderr, "kex: --algo, --our, --their required")
+	if *algo == "" || *their == "" {
+		fmt.Fprintln(os.Stderr, "kex: --algo, --their required")
 		os.Exit(1)
 	}
+	// TODO #456: --our is not required here any more, because the RESPONDER
+	// step does not take one -- its HKEX-RNL private key is sampled per
+	// handshake.  Every step that still reads a stored key requires it itself,
+	// and the responder step refuses one (kexNoResponderKey).
 	// TODO #269: `none` is Python's DEFAULT value for this flag and was a hard
 	// error here, so a command line copied from the Python CLI's own help text
 	// failed against this one. Accept it, and normalise it to the empty string so
@@ -2440,6 +2472,7 @@ func cmdKex(args []string) {
 
 	switch *algo {
 	case "hkex-gf":
+		kexRequireOur("hkex-gf", *our, "our HKEX-GF private key")
 		_, ourInts, err := readPEMInts(*our)
 		if err != nil {
 			die("kex", err)
@@ -2481,14 +2514,9 @@ func cmdKex(args []string) {
 
 		switch theirLabel {
 		case lblHkexRNLPub:
-			// ── Step 1: Bob responds to Alice's public key ──────────────
-			_, ourInts, err := readPEMInts(*our)
-			if err != nil {
-				die("kex", err)
-			}
-			n   := rnlWireN(ourInts[2], "kex")
-			rnlSameRing(n, theirInts[2], "kex")
-			s_B := unpackPolyRaw(ourInts[0], n, 4)
+			// ── Step 1: Bob responds to Alice's public key ─────────────
+			kexNoResponderKey("hkex-rnl", *our)
+			n   := rnlWireN(theirInts[2], "kex")
 			C_A := unpackPolyRaw(theirInts[0], n, 2)
 			m_A := unpackPolyRaw(theirInts[1], n, 4)
 
@@ -2505,9 +2533,9 @@ func cmdKex(args []string) {
 				os.Exit(1)
 			}
 
-			// Derive C_B = round_p(m_A * s_B)
-			ms  := RnlPolyMul(m_A, s_B, RnlQ, n)
-			C_B := RnlRound(ms, RnlQ, RnlP)
+			// TODO #456: sample (s_B, C_B = round_p(m_A * s_B)) for THIS
+			// handshake.  A stored s_B would be recovered from the hint.
+			s_B, C_B := RnlKeygen(m_A, n, RnlQ, RnlP)
 
 			// Compute K_B and reconciliation hint
 			if !RnlValidatePub(C_A) {
@@ -2536,6 +2564,7 @@ func cmdKex(args []string) {
 
 		case lblRnlResp:
 			// ── Step 2: Alice completes the handshake ───────────────────
+			kexRequireOur("hkex-rnl", *our, "the initiator's own HKEX-RNL private key")
 			_, ourInts, err := readPEMInts(*our)
 			if err != nil {
 				die("kex", err)
@@ -2619,13 +2648,8 @@ func cmdKex(args []string) {
 				fmt.Fprintln(os.Stderr, "kex hybrid-rnl-stern: --their-kem required (Alice's HPKE-Stern-KEM public key)")
 				os.Exit(1)
 			}
-			_, ourInts, err := readPEMInts(*our)
-			if err != nil {
-				die("kex", err)
-			}
-			n   := rnlWireN(ourInts[2], "kex")
-			rnlSameRing(n, theirInts[2], "kex")
-			s_B := unpackPolyRaw(ourInts[0], n, 4)
+			kexNoResponderKey("hybrid-rnl-stern", *our)
+			n   := rnlWireN(theirInts[2], "kex")
 			C_A := unpackPolyRaw(theirInts[0], n, 2)
 			m_A := unpackPolyRaw(theirInts[1], n, 4)
 
@@ -2648,8 +2672,8 @@ func cmdKex(args []string) {
 			hPub := decodeKemPub(kemInts)
 			rQC  := QcMdpcR
 
-			ms  := RnlPolyMul(m_A, s_B, RnlQ, n)
-			C_B := RnlRound(ms, RnlQ, RnlP)
+			// TODO #456: the RNL half's responder keypair, sampled per handshake.
+			s_B, C_B := RnlKeygen(m_A, n, RnlQ, RnlP)
 
 			if !RnlValidatePub(C_A) {
 				die("kex hybrid-rnl-stern", errors.New("peer C failed entropy check (rejected: degenerate key)"))
@@ -2674,6 +2698,7 @@ func cmdKex(args []string) {
 
 		case lblHybridResp:
 			// ── Step 2: Alice completes — decapsulator for the KEM component ─
+			kexRequireOur("hybrid-rnl-stern", *our, "the initiator's own HKEX-RNL private key")
 			if *ourKem == "" {
 				fmt.Fprintln(os.Stderr, "kex hybrid-rnl-stern: --our-kem required (Alice's own HPKE-Stern-KEM private key)")
 				os.Exit(1)

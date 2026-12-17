@@ -75,12 +75,11 @@ EOF
 
 ${CLI[py]} genpkey --algo hkex-rnl --out "$TMP/alice.pem" >/dev/null
 ${CLI[py]} pkey --pubout --in "$TMP/alice.pem" --out "$TMP/alice_pub.pem" >/dev/null
-${CLI[py]} genpkey --algo hkex-rnl --out "$TMP/bob.pem" >/dev/null
 
 # ── (1) Agreement, every responder x completer ──────────────────────────────
 echo "=== sp800227 agreement: ${#LANGS[@]} x ${#LANGS[@]} ==="
 for b in "${LANGS[@]}"; do
-    if ! ${CLI[$b]} kex --algo hkex-rnl --kdf sp800227 --our "$TMP/bob.pem" \
+    if ! ${CLI[$b]} kex --algo hkex-rnl --kdf sp800227 \
             --their "$TMP/alice_pub.pem" --out "$TMP/resp_$b.pem" >/dev/null 2>&1; then
         fail "responder $b: --kdf sp800227 rejected on hkex-rnl (accept-control)"
         continue
@@ -106,12 +105,11 @@ done
 echo "=== sp800227 at n = 64, each CLI against Python ==="
 ${CLI[py]} genpkey --algo hkex-rnl --bits 64 --out "$TMP/a64.pem" >/dev/null 2>&1
 ${CLI[py]} pkey --pubout --in "$TMP/a64.pem" --out "$TMP/a64_pub.pem" >/dev/null
-${CLI[py]} genpkey --algo hkex-rnl --bits 64 --out "$TMP/b64.pem" >/dev/null 2>&1
 for l in "${LANGS[@]}"; do
     [ "$l" = "py" ] && continue
     for pair in "$l py" "py $l"; do
         set -- $pair; b=$1; a=$2
-        if ${CLI[$b]} kex --algo hkex-rnl --kdf sp800227 --our "$TMP/b64.pem" \
+        if ${CLI[$b]} kex --algo hkex-rnl --kdf sp800227 \
                 --their "$TMP/a64_pub.pem" --out "$TMP/r64_${b}_$a.pem" >/dev/null 2>&1 \
            && ${CLI[$a]} kex --algo hkex-rnl --kdf sp800227 --our "$TMP/a64.pem" \
                 --their "$TMP/r64_${b}_$a.pem" --out "$TMP/s64_${b}_$a.pem" >/dev/null 2>&1 \

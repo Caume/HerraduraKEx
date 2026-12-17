@@ -2041,6 +2041,49 @@ def _rnl_derive_C(m_poly, s_poly, n):
     return _suite_mod._rnl_round(ms, RNLQ, RNLP)
 
 
+def _rnl_responder_keypair(m_A, n):
+    """TODO #456: the RESPONDER's RNL keypair, sampled fresh for this handshake.
+
+    The responder publishes hint[i], a 2-bit readout of (s_B * lift(C_A))[i],
+    for n/2 coefficients -- and C_A is PEER-SUPPLIED.  A reused s_B is
+    therefore recovered outright: three handshakes with C_A's that are each
+    individually UNIFORM over Z_p^n (a base and two copies shifted by 3p/8,
+    whose DIFFERENCE is the structure) read every coefficient of s_B directly,
+    and no per-element guard can see it.  v22.0.0 removed the responder's
+    `--our` for that reason, so there is no long-lived key to reuse.
+
+    The responder never needed one: C_B = round_p(m_A * s_B) is derived from
+    ALICE's m_blind, so the keypair is generated here, used once, and dropped.
+    `_rnl_keygen` returns exactly (s_B, C_B) -- its C is `_rnl_derive_C`'s.
+    """
+    return _rnl_keygen(m_A, n, RNLQ, RNLP, RNLB)
+
+
+def _rnl_no_responder_key(algo, our_path):
+    """Refuse `--our` on the responder step rather than ignoring it (TODO #456).
+
+    Ignoring it would leave every old script passing a key that is no longer
+    read -- a silent change of meaning for the one flag whose removal is the
+    fix.  The refusal names the replacement instead."""
+    if our_path is not None:
+        sys.exit(
+            f"kex {algo}: the responder step takes no --our (TODO #456): its "
+            f"HKEX-RNL private key is sampled per handshake and discarded, so "
+            f"there is no key to reuse.  Re-run without --our; `--their` stays "
+            f"the peer's PUBLIC KEY and `--out` the RESPONSE PEM.  (--our is "
+            f"still required for the initiator's completing step, where "
+            f"`--their` is a RESPONSE PEM.)")
+
+
+def _rnl_require_our(algo, our_path, role):
+    """The steps that DO read a stored key (TODO #456 left these untouched).
+
+    `--our` stopped being argparse-required when the responder stopped taking
+    one, so every step that still needs it says so itself."""
+    if our_path is None:
+        sys.exit(f"kex {algo}: --our required ({role})")
+
+
 # _rnl_validate_m_blind is imported from the suite above (TODO #261).  It used to
 # be a private copy here -- C, Go and Java all kept the equivalent in their SUITE,
 # so Python was the one language where a non-CLI caller could not reach the peer
@@ -3375,6 +3418,7 @@ def cmd_kex(args):
         return int.from_bytes(hfscx_256(raw), 'big')
 
     if algo == 'hkex-gf':
+        _rnl_require_our('hkex-gf', our_path, 'our HKEX-GF private key')
         our_algo,   our_ints   = _decode_privkey(our_path)
         their_algo, their_ints = _decode_pubkey(their_path)
         priv_int, _, nbits = our_ints
@@ -3399,17 +3443,15 @@ def cmd_kex(args):
 
         if their_label == _PUB_ALGOS['hkex-rnl']:
             # ── STEP 1: Bob responds to Alice's public key ──────────────────
-            # Bob has: s_B (private), reads C_A and m_A from Alice's pubkey.
-            # Re-derives C_B = round_p(m_A * s_B) using Alice's m_blind.
+            # Bob reads C_A and m_A from Alice's pubkey and SAMPLES s_B here
+            # (TODO #456: a reused responder key is recovered from the hint).
+            # C_B = round_p(m_A * s_B) comes out of the same keygen.
             # Generates n_B, applies contributory KDF, writes RESPONSE PEM.
-            our_algo, our_ints = _decode_privkey(our_path)
-            s_B, _, n, _ = _decode_rnl_privkey(our_ints)
-            C_A, m_A, n_their, n_a = _decode_rnl_pubkey(their_ints)
-            if n != n_their:
-                sys.exit(f"Ring size mismatch: ours n={n}, theirs n={n_their}")
+            _rnl_no_responder_key('hkex-rnl', our_path)
+            C_A, m_A, n, n_a = _decode_rnl_pubkey(their_ints)
             if not _rnl_validate_m_blind(m_A):
                 sys.exit("kex hkex-rnl: peer m_blind failed entropy check — possible substitution attack")
-            C_B       = _rnl_derive_C(m_A, s_B, n)
+            s_B, C_B  = _rnl_responder_keypair(m_A, n)
             if not _rnl_validate_pub(C_A):
                 sys.exit("kex hkex-rnl: peer C failed entropy check (rejected: degenerate key)")
             K_B, hint = _rnl_agree(s_B, C_A, RNLQ, RNLP, RNLPP, n, _rnl_key_bits(n))
@@ -3425,6 +3467,8 @@ def cmd_kex(args):
             # ── STEP 2: Alice completes the handshake ───────────────────────
             # Alice has: s_A (private), reads C_B, hint, n_B from Bob's response.
             # Applies contributory KDF with her n_A and Bob's n_B.
+            _rnl_require_our('hkex-rnl', our_path,
+                             "the initiator's own HKEX-RNL private key")
             our_algo, our_ints = _decode_privkey(our_path)
             s_A, m_A, n, n_a = _decode_rnl_privkey(our_ints)
             _, C_B, hint, n_resp, n_b = _decode_rnl_response(their_path)
@@ -3458,17 +3502,15 @@ def cmd_kex(args):
             if not args.their_kem:
                 sys.exit("kex hybrid-rnl-stern: --their-kem required "
                          "(Alice's HPKE-Stern-KEM public key)")
-            our_algo, our_ints = _decode_privkey(our_path)
-            s_B, _, n, _ = _decode_rnl_privkey(our_ints)
-            C_A, m_A, n_their, n_a = _decode_rnl_pubkey(their_ints)
-            if n != n_their:
-                sys.exit(f"Ring size mismatch: ours n={n}, theirs n={n_their}")
+            _rnl_no_responder_key('hybrid-rnl-stern', our_path)
+            C_A, m_A, n, n_a = _decode_rnl_pubkey(their_ints)
             if not _rnl_validate_m_blind(m_A):
                 sys.exit("kex hybrid-rnl-stern: peer m_blind failed entropy "
                          "check — possible substitution attack")
             h_pub, r_qc = _decode_kem_pubkey(args.their_kem)
 
-            C_B         = _rnl_derive_C(m_A, s_B, n)
+            # TODO #456: the RNL half's responder key is sampled per handshake.
+            s_B, C_B    = _rnl_responder_keypair(m_A, n)
             if not _rnl_validate_pub(C_A):
                 sys.exit("kex hybrid-rnl-stern: peer C failed entropy check (rejected: degenerate key)")
             K1, hint    = _rnl_agree(s_B, C_A, RNLQ, RNLP, RNLPP, n, _rnl_key_bits(n))
@@ -3489,6 +3531,8 @@ def cmd_kex(args):
             if not args.our_kem:
                 sys.exit("kex hybrid-rnl-stern: --our-kem required "
                          "(Alice's own HPKE-Stern-KEM private key)")
+            _rnl_require_our('hybrid-rnl-stern', our_path,
+                             "the initiator's own HKEX-RNL private key")
             our_algo, our_ints = _decode_privkey(our_path)
             s_A, m_A, n, n_a = _decode_rnl_privkey(our_ints)
             (_, C_B, hint_used, n_resp, n_b,
@@ -4979,7 +5023,11 @@ def build_parser():
     kx = sub.add_parser('kex', help='Key exchange')
     kx.add_argument('--algo', required=True,
                     choices=['hkex-gf', 'hkex-rnl', 'hybrid-rnl-stern'])
-    kx.add_argument('--our',   required=True)
+    kx.add_argument('--our', default=None,
+                    help='Our own private key.  Required for --algo hkex-gf and '
+                         'for the initiator\'s completing step; REFUSED on the '
+                         'responder step, whose RNL private key is sampled per '
+                         'handshake (TODO #456).')
     kx.add_argument('--their', required=True)
     kx.add_argument('--out',   required=True)
     kx.add_argument('--kdf', default='none',

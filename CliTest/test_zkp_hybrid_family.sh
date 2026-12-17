@@ -192,7 +192,7 @@ for b in $LANGS; do
     resp_ok=0
     attempt=1
     while :; do
-        if ! $BCLI kex --algo hybrid-rnl-stern --our "$TMP/rnl_b.pem" \
+        if ! $BCLI kex --algo hybrid-rnl-stern \
                        --their "$TMP/rnl_a_pub.pem" --their-kem "$TMP/kem_a_pub.pem" \
                        --out "$TMP/hyb_$b.pem" >/dev/null 2>&1; then
             break

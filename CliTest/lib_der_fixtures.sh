@@ -34,8 +34,8 @@ cp "$F/hpks-xmss.pem" "$F/x1.pem"; cp "$F/hpks-xmss.pem.idx" "$F/x1.pem.idx" 2>/
 q $C sign --algo hpks-xmss --key "$F/x1.pem" --in "$F/msg.bin" --out "$F/sig_hpks-xmss.pem"
 q $C sign --algo hpks-ring --rounds 2 --key "$F/hpks-stern.pem" \
     --ring "$F/hpks-stern_pub.pem,$F/m2_pub.pem" --in "$F/msg.bin" --out "$F/sig_ring.pem"
-q $C kex --algo hkex-rnl --our "$F/rnl2.pem" --their "$F/hkex-rnl_pub.pem" --out "$F/rnl_resp.pem"
-q $C kex --algo hybrid-rnl-stern --our "$F/rnl2.pem" --their "$F/hkex-rnl_pub.pem" \
+q $C kex --algo hkex-rnl --their "$F/hkex-rnl_pub.pem" --out "$F/rnl_resp.pem"
+q $C kex --algo hybrid-rnl-stern --their "$F/hkex-rnl_pub.pem" \
     --their-kem "$F/hpke-stern-kem_pub.pem" --out "$F/hyb_resp.pem"
 q $C kex --algo hkex-gf --our "$F/hkex-gf.pem" --their "$F/hkex-gf_pub.pem" --out "$F/sk.pem"
 q $C oprf-blind --in "$F/msg.bin" --out "$F/oprf_state.pem"
@@ -71,8 +71,10 @@ T["HERRADURA HPKE-NL PRIVATE KEY"]="hpke-nl.pem|dec --algo hpke-nl --key {X} --i
 T["HERRADURA HPKE-NL PUBLIC KEY"]="hpke-nl_pub.pem|enc --algo hpke-nl --pubkey {X} --in {F}/msg.bin --out {O}"
 T["HERRADURA HPKE-NL3 PRIVATE KEY"]="hpke-nl3.pem|dec --algo hpke-nl3 --key {X} --in {F}/ct_hpke-nl3.pem --out {O}"
 T["HERRADURA HPKE-NL3 PUBLIC KEY"]="hpke-nl3_pub.pem|enc --algo hpke-nl3 --pubkey {X} --in {F}/msg.bin --out {O}"
-T["HERRADURA HKEX-RNL PRIVATE KEY"]="hkex-rnl.pem|kex --algo hkex-rnl --our {X} --their {F}/rnl2_pub.pem --out {O}"
-T["HERRADURA HKEX-RNL PUBLIC KEY"]="hkex-rnl_pub.pem|kex --algo hkex-rnl --our {F}/rnl2.pem --their {X} --out {O}"
+# TODO #456: the responder step takes no --our, so the PRIVATE KEY row drives
+# the INITIATOR's completing step -- the only one that reads a stored key.
+T["HERRADURA HKEX-RNL PRIVATE KEY"]="hkex-rnl.pem|kex --algo hkex-rnl --our {X} --their {F}/rnl_resp.pem --out {O}"
+T["HERRADURA HKEX-RNL PUBLIC KEY"]="hkex-rnl_pub.pem|kex --algo hkex-rnl --their {X} --out {O}"
 T["HERRADURA HKEX-RNL RESPONSE"]="rnl_resp.pem|kex --algo hkex-rnl --our {F}/hkex-rnl.pem --their {X} --out {O}"
 T["HERRADURA HYBRID-RNL-STERN RESPONSE"]="hyb_resp.pem|kex --algo hybrid-rnl-stern --our {F}/hkex-rnl.pem --our-kem {F}/hpke-stern-kem.pem --their {X} --out {O}"
 T["HERRADURA HPKS-STERN PRIVATE KEY"]="hpks-stern.pem|sign --algo hpks-stern --rounds 2 --key {X} --in {F}/msg.bin --out {O}"

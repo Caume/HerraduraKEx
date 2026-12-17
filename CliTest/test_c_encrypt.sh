@@ -42,7 +42,7 @@ done
 "$CLI" pkey    --in "$TMP/alice_rnl.pem" --pubout --out "$TMP/alice_rnl_pub.pem"
 "$CLI" genpkey --algo hkex-rnl --out "$TMP/bob_rnl.pem"
 # Bob step 1: respond to Alice's public key
-"$CLI" kex --algo hkex-rnl --our "$TMP/bob_rnl.pem" --their "$TMP/alice_rnl_pub.pem" \
+"$CLI" kex --algo hkex-rnl --their "$TMP/alice_rnl_pub.pem" \
            --out "$TMP/bob_rnl_resp.pem"
 # Alice step 2: complete key exchange
 "$CLI" kex --algo hkex-rnl --our "$TMP/alice_rnl.pem" --their "$TMP/bob_rnl_resp.pem" \

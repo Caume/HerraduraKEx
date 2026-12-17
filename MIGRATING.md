@@ -2909,3 +2909,53 @@ ciphertext and a v21 CLI refuses a v20 one, and the hybrid fails the same way.
 **Why this is MAJOR.**  It changes what `--algo hpke-stern-kem` and
 `--algo hybrid-rnl-stern` produce and accept, and makes every existing KEM ciphertext
 and hybrid response unreadable (CLAUDE.md's version policy).
+
+---
+
+## 63. `kex` takes no `--our` on the HKEX-RNL responder step (v22.0.0)
+
+**Who is affected:** anyone whose scripts run the HKEX-RNL (or HYBRID-RNL-STERN) responder
+step — the one whose `--their` is a PUBLIC KEY and whose `--out` is a RESPONSE PEM —
+and the MCP server's `herradura_kex` callers.  **No stored data changes:** every key, every
+response and every session key keeps its format, and the initiator's side is untouched.
+**No re-encryption, and no key regeneration.**
+
+**What changed (TODO #456).** The responder publishes `hint[i]`, a 2-bit readout of
+`(s_B * lift(C_A))[i]` for `n/2` coefficients, and `C_A` comes from the peer.  A REUSED
+responder key is therefore recovered outright: two handshakes with a crafted `C_A`, or
+three whose `C_A`'s are each individually uniform over `Z_p^n` — the structure living in
+their difference, where no per-element guard can see it
+(`SecurityProofsCode/rnl_key_reuse.py`, `rnl_uniform_differential.py`; SecurityProofs-5.md
+§11.8.13–§11.8.14).  The responder never needed a stored key: `C_B = round_p(m_A * s_B)` is
+derived from the initiator's `m_blind`.  So it now samples `(s_B, C_B)` per handshake and
+`--our` is **refused** there, rather than ignored — a script that keeps passing one fails
+loudly instead of quietly handing over a key that is no longer read.
+
+| | before v22.0.0 | v22.0.0 |
+|---|---|---|
+| responder (`--their` = PUBLIC KEY) | `kex --algo hkex-rnl --our bob.pem --their alice_pub.pem --out resp.pem` | `kex --algo hkex-rnl --their alice_pub.pem --out resp.pem` |
+| initiator (`--their` = RESPONSE) | `kex --algo hkex-rnl --our alice.pem --their resp.pem --out sk.pem` | unchanged |
+| `--algo hkex-gf` | `--our` required | unchanged |
+| responder's key file | a long-lived `genpkey --algo hkex-rnl` key | none; sampled per handshake |
+
+- **What to change.**  Delete `--our <key>` from responder invocations.  Nothing replaces
+  it, and the responder needs no `genpkey` at all — only the initiator does.  In the MCP
+  server, omit `our` for that call; it is no longer a required property of
+  `herradura_kex`.
+- **`hybrid-rnl-stern`.**  The same change on its RNL half: its responder step drops
+  `--our` and keeps `--their-kem`.  Its initiator step keeps `--our` and `--our-kem`.
+- **What did not change.**  `genpkey --algo hkex-rnl` still mints initiator keys, in the
+  same format; `pkey --pubout` still derives the public key; wire artifacts are
+  byte-compatible across the change, so a v21 initiator and a v22 responder interoperate
+  in both directions.
+- **Library callers** are not affected by the CLI change, and are now responsible for the
+  same property themselves: a secret handed to `rnl_agree` in the responder role must be
+  used once.  `SECURITY.md`'s HKEX-RNL row says so.
+- **The responder's ring width now comes from the peer.**  It used to come from the
+  responder's own key, and a peer key at another width was refused (TODO #383).  With no
+  responder key there is nothing to compare against, so the responder answers at the
+  width of the public key it is given — including a demonstration width such as
+  `n = 256`, which `genpkey` warns about when the INITIATOR mints the key.  An initiator
+  can therefore only downgrade itself, since it holds the only long-lived key in the
+  exchange; a deployment that wants a floor must check the peer's public key before
+  invoking `kex`, as it would any other peer-supplied parameter.

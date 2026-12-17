@@ -119,9 +119,10 @@ PYEOF
 first_int() { [ -s "$1" ] && der_ints "$1" | head -1; }
 last_int()  { [ -s "$1" ] && der_ints "$1" | tail -1; }
 
-# rnl_pair: the reader $2 responds to the writer $1's key, the writer completes
-# with the reader's response; both must hold one key, and the completion
-# declares n = 256.  $3 = algo, rest = extra kex flags.  hybrid-rnl-stern
+# rnl_pair: the reader $2 responds to the writer $1's key (with no --our of its
+# own since TODO #456 — its RNL key is sampled per handshake), the writer
+# completes with the reader's response; both must hold one key, and the
+# completion declares n = 256.  $3 = algo, rest = extra kex flags.  hybrid-rnl-stern
 # decapsulates the writer's KEM key, so a mismatch there retries (lib_dfr.sh).
 rnl_pair() { local g=$1 r=$2 a=$3; shift 3; local attempt=0 kem1=() kem2=() k1 k2
     if [ "$a" = hybrid-rnl-stern ]; then
@@ -129,7 +130,7 @@ rnl_pair() { local g=$1 r=$2 a=$3; shift 3; local attempt=0 kem1=() kem2=() k1 k
     fi
     while :; do
         rm -f "$D/resp.pem" "$D/sk.pem"
-        q "$r" kex --algo "$a" "$@" --our "$D/$r.pem" --their "$D/${g}_pub.pem" "${kem1[@]}" --out "$D/resp.pem"
+        q "$r" kex --algo "$a" "$@" --their "$D/${g}_pub.pem" "${kem1[@]}" --out "$D/resp.pem"
         [ "$RC" -eq 0 ] || { fail "$L: $a $* respond (rc=$RC) $(head -c 160 "$TMP/err")"; return; }
         q "$g" kex --algo "$a" "$@" --our "$D/$g.pem" "${kem2[@]}" --their "$D/resp.pem" --out "$D/sk.pem"
         [ "$RC" -eq 0 ] || { fail "$L: $a $* complete (rc=$RC) $(head -c 160 "$TMP/err")"; return; }
@@ -341,7 +342,7 @@ EOF
         hcred)  q "$ref" cred-prove --rounds $SR --in "$D/$ref.pem" --out "$D/pf_x.pem"
                 q "$c" cred-verify --min-rounds $SR --proof "$D/pf_x.pem" --pubkey "$D/${ref}_pub.pem"
                 refused "$a/$n cred-verify ($c)" ;;
-        hkex-rnl) q "$c" kex --algo hkex-rnl --our "$D/$ref.pem" --their "$D/${ref}_pub.pem" --out "$D/k_$c.pem"
+        hkex-rnl) q "$c" kex --algo hkex-rnl --their "$D/${ref}_pub.pem" --out "$D/k_$c.pem"
                 refused "$a/$n kex ($c)" ;;
         esac
     done
@@ -431,13 +432,21 @@ M="$TMP/mix"; mkdir -p "$M"; head -c 8 /dev/urandom > "$M/m.bin"
             for ka in hkex-rnl hybrid-rnl-stern; do
                 kem1=(); kem2=()
                 [ "$ka" = hybrid-rnl-stern ] && { kem1=(--their-kem "$M/kem_pub.pem"); kem2=(--our-kem "$M/kem.pem"); }
-                q "$c" kex --algo "$ka" --our "$M/k64.pem" --their "$M/k64_pub.pem" "${kem1[@]}" --out "$M/r64.pem"
+                q "$c" kex --algo "$ka" --their "$M/k64_pub.pem" "${kem1[@]}" --out "$M/r64.pem"
                 [ "$RC" -eq 0 ] && pass || fail "mixed control: same-ring $ka respond ($c) rc=$RC"
                 q "$c" kex --algo "$ka" --our "$M/k64.pem" --their "$M/r64.pem" "${kem2[@]}" --out "$M/ok.pem"
                 [ "$RC" -eq 0 ] && pass || fail "mixed control: same-ring $ka complete ($c) rc=$RC"
-                q "$c" kex --algo "$ka" --our "$M/k64.pem" --their "$M/k128_pub.pem" "${kem1[@]}" --out "$M/x.pem"
-                rnl_mixed "mixed-ring $ka respond ($c)"
-                q "$c" kex --algo "$ka" --our "$M/k128.pem" --their "$M/k128_pub.pem" "${kem1[@]}" --out "$M/r128.pem"
+                # TODO #456: the RESPOND side no longer has a ring of its own to
+                # mismatch — its key is sampled for the handshake — so it ADOPTS
+                # the peer's ring instead of refusing it.  What must still hold
+                # is that it answers at THAT ring and only the matching
+                # initiator can complete: the 128 initiator does, and the 64 one
+                # is refused below.  #383 stage 4's refusal survives on the
+                # COMPLETE side, which is where a stored key is still read.
+                q "$c" kex --algo "$ka" --their "$M/k128_pub.pem" "${kem1[@]}" --out "$M/r128.pem"
+                [ "$RC" -eq 0 ] && pass || fail "mixed: $ka respond adopts the peer's ring ($c) rc=$RC"
+                q "$c" kex --algo "$ka" --our "$M/k128.pem" --their "$M/r128.pem" "${kem2[@]}" --out "$M/ok128.pem"
+                [ "$RC" -eq 0 ] && pass || fail "mixed: $ka 128 initiator completes that response ($c) rc=$RC"
                 q "$c" kex --algo "$ka" --our "$M/k64.pem" --their "$M/r128.pem" "${kem2[@]}" --out "$M/x.pem"
                 rnl_mixed "mixed-ring $ka complete ($c)"
             done

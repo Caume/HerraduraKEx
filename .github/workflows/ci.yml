@@ -403,7 +403,7 @@ jobs:
           python3 SecurityProofsCode/qcmdpc_parameter_selection.py --quick
 
       # TODO #287. Mcp/ exposes the CLI as eight agent-callable tools over stdio,
-      # and Mcp/test_server.py is a correctly built harness -- 11 checks, exits 1
+      # and Mcp/test_server.py is a correctly built harness -- 34 checks, exits 1
       # on any failure, 3 s -- that NO job ran. Its reach matters more than its
       # size: Mcp/README.md's trust model tells anyone wiring this into an agent
       # that "private-key file contents are never echoed back in a tool's text
@@ -482,7 +482,7 @@ jobs:
                    CliTest/test_empty_secrets.sh CliTest/test_numeric_flags.sh \
                    CliTest/test_single_block_enc.sh CliTest/test_arg_hygiene.sh \
                    CliTest/test_key_params.sh CliTest/test_file_modes.sh \
-                   CliTest/test_secret_files.sh; do
+                   CliTest/test_secret_files.sh CliTest/test_rnl_responder_ephemeral.sh; do
             echo "=== $f ==="
             bash "$f"
           done
@@ -502,7 +502,8 @@ jobs:
                     test_zkp_hybrid_family.sh test_unknown_flags.sh \
                     test_passphrase_envelope.sh test_pkey_text_matrix.sh test_twk_tweak_range.sh \
                     test_empty_secrets.sh test_numeric_flags.sh test_single_block_enc.sh test_arg_hygiene.sh \
-                    test_key_params.sh test_file_modes.sh test_secret_files.sh test_width_matrix.sh"
+                    test_key_params.sh test_file_modes.sh test_secret_files.sh test_width_matrix.sh \
+                    test_rnl_responder_ephemeral.sh"
           cd CliTest
           missing=0
           for f in *.sh; do

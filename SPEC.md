@@ -342,7 +342,8 @@ for the bijectivity proof and `SecurityProofs-10.md` §11.81 for the screen.
 
 **PEM labels:** `HERRADURA HKEX-RNL PRIVATE KEY` / `HERRADURA HKEX-RNL
 PUBLIC KEY`. **CLI:** `genpkey --algo hkex-rnl`, two-round `kex --algo
-hkex-rnl` (Bob responds first, then Alice completes). **Conjectured
+hkex-rnl` (Bob responds first with no `--our` — his key is sampled per handshake,
+TODO #456 — then Alice completes with `--our`). **Conjectured
 quantum-resistant** (lattice-based; no known efficient quantum attack, as
 opposed to HKEX-GF's Shor's-algorithm-breakable discrete log), at ring
 dimension n=1024 since v2.7.19 — ~206 classical / ~187 quantum Core-SVP bits.

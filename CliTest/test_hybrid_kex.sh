@@ -57,7 +57,7 @@ $CLI genpkey --algo hkex-rnl      --out "$TMP/bob_rnl.pem"
 . "$(dirname "$0")/lib_dfr.sh"
 attempt=1
 while :; do
-    $CLI kex --algo hybrid-rnl-stern --our "$TMP/bob_rnl.pem" \
+    $CLI kex --algo hybrid-rnl-stern \
              --their "$TMP/alice_rnl_pub.pem" --their-kem "$TMP/alice_kem_pub.pem" \
              --out "$TMP/response.pem"
 
@@ -99,7 +99,7 @@ fi
 
 # ── Missing required flags are rejected cleanly ─────────────────────────────
 check_fail "missing --their-kem on Bob's step" \
-    $CLI kex --algo hybrid-rnl-stern --our "$TMP/bob_rnl.pem" \
+    $CLI kex --algo hybrid-rnl-stern \
              --their "$TMP/alice_rnl_pub.pem" --out "$TMP/unused1.pem"
 
 check_fail "missing --our-kem on Alice's step" \
@@ -129,7 +129,7 @@ fi
 
 # ── Freshness: two independent runs must not produce the same session key ──
 $CLI genpkey --algo hkex-rnl      --out "$TMP/bob_rnl2.pem"
-$CLI kex --algo hybrid-rnl-stern --our "$TMP/bob_rnl2.pem" \
+$CLI kex --algo hybrid-rnl-stern \
          --their "$TMP/alice_rnl_pub.pem" --their-kem "$TMP/alice_kem_pub.pem" \
          --out "$TMP/response2.pem"
 if cmp -s "$TMP/response.pem" "$TMP/response2.pem"; then

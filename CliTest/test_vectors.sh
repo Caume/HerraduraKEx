@@ -57,7 +57,7 @@ $CLI pkey    --in "$TMP/alice_rnl.pem" --pubout --out "$TMP/alice_rnl_pub.pem"
 $CLI genpkey --algo hkex-rnl --bits 64 --out "$TMP/bob_rnl.pem"
 
 # Step 1 — Bob responds; RESPONSE PEM holds K_B, C_B, hint
-$CLI kex --algo hkex-rnl --our "$TMP/bob_rnl.pem" --their "$TMP/alice_rnl_pub.pem" \
+$CLI kex --algo hkex-rnl --their "$TMP/alice_rnl_pub.pem" \
          --out "$TMP/bob_rnl_resp.pem"
 # Step 2 — Alice completes; SESSION KEY PEM holds K_A
 $CLI kex --algo hkex-rnl --our "$TMP/alice_rnl.pem" --their "$TMP/bob_rnl_resp.pem" \

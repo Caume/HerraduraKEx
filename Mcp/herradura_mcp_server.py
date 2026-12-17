@@ -158,7 +158,13 @@ def tool_pkey(a):
 
 
 def tool_kex(a):
-    args = ["kex", "--algo", a["algo"], "--our", a["our"], "--their", a["their"], "--out", a["out"]]
+    # TODO #456: `our` is optional, because the HKEX-RNL RESPONDER step takes no
+    # --our -- its private key is sampled per handshake.  The CLI refuses one
+    # there, so passing it through unconditionally would make the responder
+    # unreachable from here.
+    args = ["kex", "--algo", a["algo"], "--their", a["their"], "--out", a["out"]]
+    if a.get("our"):
+        args += ["--our", a["our"]]
     if a.get("kdf"):
         args += ["--kdf", a["kdf"]]
     return cli_result(args, out_path=a["out"])
@@ -249,13 +255,17 @@ TOOLS = {
     "herradura_kex": dict(
         fn=tool_kex,
         description="Run one side of a key exchange (HKEX-GF or HKEX-RNL). HKEX-RNL is two-round: "
-                    "the responder runs first with --their=<initiator_pub.pem>, producing a response "
-                    "PEM; the initiator then runs with --their=<response.pem> to derive the same key.",
+                    "the responder runs first with --their=<initiator_pub.pem> and NO `our` "
+                    "(TODO #456: its private key is sampled per handshake), producing a response "
+                    "PEM; the initiator then runs with its own `our` and --their=<response.pem> to "
+                    "derive the same key.",
         input_schema={
-            "type": "object", "required": ["algo", "our", "their", "out"], "additionalProperties": False,
+            "type": "object", "required": ["algo", "their", "out"], "additionalProperties": False,
             "properties": {
                 "algo": {"type": "string", "enum": ["hkex-gf", "hkex-rnl"]},
-                "our": {"type": "string", "description": "This party's own private-key PEM path."},
+                "our": {"type": "string", "description": "This party's own private-key PEM path.  "
+                        "Required for hkex-gf and for HKEX-RNL round 2; REFUSED on HKEX-RNL round 1, "
+                        "whose private key is sampled per handshake (TODO #456)."},
                 "their": {"type": "string", "description": "The counterparty's public-key (or, for "
                           "HKEX-RNL round 2, response) PEM path."},
                 "out": {"type": "string", "description": "Output path for the derived session key "

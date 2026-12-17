@@ -233,9 +233,13 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
   pkey --decrypt (--passphrase P | --passphrase-file F) --in FILE [--out FILE]
     --decrypt accepts --passphrase '' so envelopes written under '' before TODO #376
     stay readable.
-  kex --algo {hkex-gf,hkex-rnl,hybrid-rnl-stern} --our FILE --their FILE --out FILE
+  kex --algo {hkex-gf,hkex-rnl,hybrid-rnl-stern} [--our FILE] --their FILE --out FILE
       [--kdf {none,hfscx-256,sp800227}] [--their-kem FILE] [--our-kem FILE]
     hkex-rnl is two-round: responder replies first, initiator completes with the response PEM.
+    The RESPONDER step (--their = a PUBLIC KEY) takes NO --our and refuses one: its RNL
+    private key is sampled per handshake, because the hint it publishes reads s_B against a
+    peer-chosen C_A, so a reused responder key is recovered (TODO #456).  --our is required
+    for hkex-gf and for the initiator's completing step (--their = a RESPONSE PEM).
     hybrid-rnl-stern is hkex-rnl plus a QC-MDPC KEM: the responder passes --their-kem
     (the initiator's hpke-stern-kem public key), the initiator --our-kem (its private key).
     --kdf sp800227 (hkex-rnl only, all four CLIs) binds the session key to the whole

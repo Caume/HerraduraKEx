@@ -7,5 +7,5 @@ Four parallel implementations (`herradura.py`, `herradura_cli.c`, `herradura_cli
 
 - Python CLI (`herradura.py`) imports the suite via `primitives.py`, which uses `importlib` to load the space-named suite file.
 - C CLI (`herradura_cli.c`) `#include`s `../herradura.h` and `herradura_codec.h` for PEM/DER encode-decode.
-- HKEX-RNL key exchange is two-round: Bob responds first (`kex --algo hkex-rnl --our bob.pem --their alice_pub.pem`), then Alice completes using Bob's response PEM.
+- HKEX-RNL key exchange is two-round: Bob responds first (`kex --algo hkex-rnl --their alice_pub.pem`), then Alice completes using Bob's response PEM (`--our alice.pem --their bob_resp.pem`).  The RESPONDER step takes NO `--our` and refuses one (TODO #456): it samples its RNL private key per handshake, because the hint it publishes is a 2-bit readout of `s_B * lift(C_A)` on a peer-supplied `C_A`, so a reused responder key is recovered in three handshakes.  `--our` is still required for `hkex-gf` and for the initiator's completing step; each such step checks it itself.
 - `docs/examples/` contains minimal `hello_herradura.{py,c,go}` integration samples.  The Python example shows the `importlib` pattern required because the suite filename contains spaces.

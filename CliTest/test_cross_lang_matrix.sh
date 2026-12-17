@@ -299,7 +299,7 @@ for genA in "${LANGS[@]}"; do
         prod "$L: $genA genpkey" ${CLI[$genA]} genpkey --algo hkex-rnl --out "$TMP/ra_${genA}_${genB}.pem" &&
         prod "$L: $genA pkey --pubout" ${CLI[$genA]} pkey --in "$TMP/ra_${genA}_${genB}.pem" --pubout --out "$TMP/ra_${genA}_${genB}_pub.pem" &&
         prod "$L: $genB genpkey" ${CLI[$genB]} genpkey --algo hkex-rnl --out "$TMP/rb_${genA}_${genB}.pem" &&
-        prod "$L: $genB kex (Bob responds)" ${CLI[$genB]} kex --algo hkex-rnl --our "$TMP/rb_${genA}_${genB}.pem" --their "$TMP/ra_${genA}_${genB}_pub.pem" \
+        prod "$L: $genB kex (Bob responds)" ${CLI[$genB]} kex --algo hkex-rnl --their "$TMP/ra_${genA}_${genB}_pub.pem" \
             --out "$TMP/rb_resp_${genA}_${genB}.pem" &&
         prod "$L: $genA kex (Alice completes)" ${CLI[$genA]} kex --algo hkex-rnl --our "$TMP/ra_${genA}_${genB}.pem" --their "$TMP/rb_resp_${genA}_${genB}.pem" \
             --out "$TMP/ra_sk_${genA}_${genB}.pem" || continue

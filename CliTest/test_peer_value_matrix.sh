@@ -101,8 +101,8 @@ done
 for a in hpks hpks-nl; do
     q $C sign --algo $a --key "$F/$a.pem" --in "$F/msg.bin" --out "$F/sig_$a.pem"
 done
-q $C kex --algo hkex-rnl --our "$F/rnl2.pem" --their "$F/hkex-rnl_pub.pem" --out "$F/rnl_resp.pem"
-q $C kex --algo hybrid-rnl-stern --our "$F/rnl2.pem" --their "$F/hkex-rnl_pub.pem" \
+q $C kex --algo hkex-rnl --their "$F/hkex-rnl_pub.pem" --out "$F/rnl_resp.pem"
+q $C kex --algo hybrid-rnl-stern --their "$F/hkex-rnl_pub.pem" \
     --their-kem "$F/hpke-stern-kem_pub.pem" --out "$F/hyb_resp.pem"
 
 # ── Crafting, in one python call ─────────────────────────────────────────────
@@ -243,9 +243,9 @@ PY
 
 # ── HKEX-RNL peer values ─────────────────────────────────────────────────────
 RNL_CELLS=(
-    "kex hkex-rnl --their C|hkex-rnl_pub|kex --algo hkex-rnl --our $F/rnl2.pem --their {X} --out {O}"
+    "kex hkex-rnl --their C|hkex-rnl_pub|kex --algo hkex-rnl --their {X} --out {O}"
     "kex hkex-rnl response C_B|rnl_resp|kex --algo hkex-rnl --our $F/hkex-rnl.pem --their {X} --out {O}"
-    "kex hybrid --their C|hkex-rnl_pub|kex --algo hybrid-rnl-stern --our $F/rnl2.pem --their {X} --their-kem $F/hpke-stern-kem_pub.pem --out {O}"
+    "kex hybrid --their C|hkex-rnl_pub|kex --algo hybrid-rnl-stern --their {X} --their-kem $F/hpke-stern-kem_pub.pem --out {O}"
     "kex hybrid response C_B|hyb_resp|kex --algo hybrid-rnl-stern --our $F/hkex-rnl.pem --our-kem $F/hpke-stern-kem.pem --their {X} --out {O}"
 )
 for l in "${LANGS[@]}"; do

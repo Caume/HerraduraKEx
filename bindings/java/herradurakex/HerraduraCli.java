@@ -919,48 +919,81 @@ public final class HerraduraCli {
     /** HKEX-RNL is two-round: Bob (our=Bob priv, their=Alice pub) responds
      * first with an RNL RESPONSE PEM; Alice (our=Alice priv, their=Bob's
      * RNL RESPONSE) completes the handshake into a plain SESSION KEY PEM. */
-    private static void cmdKexRnl(Map<String, String> opt) throws IOException {
-        boolean sp800227 = "sp800227".equals(opt.get("kdf"));   // TODO #442
-        boolean kdfOn = !sp800227 && kdfRequested(opt);
-        String ourPath = req(opt, "our", "kex");
-        String theirPath = req(opt, "their", "kex");
-        String out = req(opt, "out", "kex");
+    /* TODO #456: the responder step takes no --our.  It publishes hint[i], a
+     * 2-bit readout of (s_B * lift(C_A))[i] for n/2 coefficients, and C_A is
+     * PEER-SUPPLIED, so a REUSED s_B is recovered outright -- three handshakes
+     * whose C_A's are each individually uniform over Z_p^n suffice, and no
+     * per-element guard sees it.  The responder never needed a stored key:
+     * C_B = round_p(m_A * s_B) is derived from ALICE's m_blind.  Refusing --our
+     * rather than ignoring it keeps an old script from silently passing a key
+     * that is no longer read. */
+    private static void kexNoResponderKey(String algo, String ourPath) {
+        if (ourPath != null) {
+            throw new CliError("kex " + algo + ": the responder step takes no --our "
+                + "(TODO #456): its HKEX-RNL private key is sampled per handshake and "
+                + "discarded, so there is no key to reuse.  Re-run without --our; "
+                + "`--their` stays the peer's PUBLIC KEY and `--out` the RESPONSE PEM.  "
+                + "(--our is still required for the initiator's completing step, where "
+                + "`--their` is a RESPONSE PEM.)");
+        }
+    }
 
+    /* The initiator's completing step, which DOES read a stored key: --our
+     * stopped being required up front when the responder stopped taking one. */
+    private static Codec.RnlPrivKey kexOurRnlKey(String algo, String ourPath)
+            throws IOException {
+        if (ourPath == null) {
+            throw new CliError("kex " + algo + ": --our required (the initiator's own "
+                + "HKEX-RNL private key)");
+        }
         String ourPem = readString(ourPath);
         Codec.PemBlock ourBlock = Codec.pemUnwrap(ourPem);
         if (!ourBlock.label.equals(Codec.PEM_HKEX_RNL_PRIV)) {
-            throw new CliError("kex hkex-rnl: --our must be an HKEX-RNL PRIVATE KEY, got " + ourBlock.label);
+            throw new CliError("kex " + algo + ": --our must be an HKEX-RNL PRIVATE KEY, got "
+                + ourBlock.label);
         }
-        Codec.RnlPrivKey our = Codec.decodeRnlPrivKey(ourPem);
+        return Codec.decodeRnlPrivKey(ourPem);
+    }
+
+
+    private static void cmdKexRnl(Map<String, String> opt) throws IOException {
+        boolean sp800227 = "sp800227".equals(opt.get("kdf"));   // TODO #442
+        boolean kdfOn = !sp800227 && kdfRequested(opt);
+        String ourPath = opt.get("our");          // TODO #456: responder takes none
+        String theirPath = req(opt, "their", "kex");
+        String out = req(opt, "out", "kex");
 
         String theirPem = readString(theirPath);
         Codec.PemBlock theirBlock = Codec.pemUnwrap(theirPem);
 
         if (theirBlock.label.equals(Codec.PEM_HKEX_RNL_PUB)) {
             // ── STEP 1: Bob responds to Alice's public key ──────────────
+            kexNoResponderKey("hkex-rnl", ourPath);
             Codec.RnlPubKey their = Codec.decodeRnlPubKey(theirPem);
-            if (our.n != their.n) {
-                throw new CliError("kex hkex-rnl: ring size mismatch (ours=" + our.n + ", theirs=" + their.n + ")");
-            }
             if (!HerraduraNl.rnlValidateMBlind(their.mBlind, HerraduraNl.RNLQ)) {
                 throw new CliError("kex hkex-rnl: peer m_blind failed entropy check — possible substitution attack");
             }
-            int[] cB = HerraduraNl.hkexRnlDeriveC(their.mBlind, our.s, our.n);
+            // TODO #456: sample (s_B, C_B = round_p(m_A * s_B)) for THIS
+            // handshake.  A stored s_B would be recovered from the hint.
+            HerraduraNl.RnlKeypair bob = HerraduraNl.rnlKeygen(
+                their.mBlind, their.n, HerraduraNl.RNLQ, HerraduraNl.RNLP, RNG);
+            int[] cB = bob.c;
             if (!HerraduraNl.rnlValidatePub(their.c)) {
                 throw new CliError("kex hkex-rnl: peer C failed entropy check (rejected: degenerate key)");
             }
             HerraduraNl.RnlAgreeResult agree = HerraduraNl.rnlAgree(
-                our.s, their.c, HerraduraNl.RNLQ, HerraduraNl.RNLP, HerraduraNl.RNLPP,
-                our.n, rnlKeyBits(our.n));
+                bob.s, their.c, HerraduraNl.RNLQ, HerraduraNl.RNLP, HerraduraNl.RNLPP,
+                their.n, rnlKeyBits(their.n));
             byte[] nB = new byte[32];
             RNG.nextBytes(nB);
-            BigInteger kB = HerraduraNl.rnlContributoryKdf(agree.key, rnlKeyBits(our.n), their.nA, nB);
+            BigInteger kB = HerraduraNl.rnlContributoryKdf(agree.key, rnlKeyBits(their.n), their.nA, nB);
             kB = sp800227
-                ? rnlSp800227Kdf(kB, their.c, their.mBlind, cB, agree.hint, our.n)
-                : applyKdf(kB, rnlSessionBits(our.n), kdfOn);
-            writeString(out, Codec.encodeRnlResponse(kB, cB, agree.hint, our.n, nB));
+                ? rnlSp800227Kdf(kB, their.c, their.mBlind, cB, agree.hint, their.n)
+                : applyKdf(kB, rnlSessionBits(their.n), kdfOn);
+            writeString(out, Codec.encodeRnlResponse(kB, cB, agree.hint, their.n, nB));
         } else if (theirBlock.label.equals(Codec.PEM_RNL_RESPONSE)) {
             // ── STEP 2: Alice completes the handshake ────────────────────
+            Codec.RnlPrivKey our = kexOurRnlKey("hkex-rnl", ourPath);
             Codec.RnlResponse resp = Codec.decodeRnlResponse(theirPem);
             if (our.n != resp.n) {
                 throw new CliError("kex hkex-rnl: ring size mismatch (ours=" + our.n + ", response=" + resp.n + ")");
@@ -1007,63 +1040,56 @@ public final class HerraduraCli {
      */
     private static void cmdKexHybrid(Map<String, String> opt) throws IOException {
         boolean kdfOn = kdfRequested(opt);
-        String ourPath = req(opt, "our", "kex");
+        String ourPath = opt.get("our");          // TODO #456: responder takes none
         String theirPath = req(opt, "their", "kex");
         String out = req(opt, "out", "kex");
-
-        String ourPem = readString(ourPath);
-        Codec.PemBlock ourBlock = Codec.pemUnwrap(ourPem);
-        if (!ourBlock.label.equals(Codec.PEM_HKEX_RNL_PRIV)) {
-            throw new CliError("kex hybrid-rnl-stern: --our must be an HKEX-RNL PRIVATE KEY, got "
-                + ourBlock.label);
-        }
-        Codec.RnlPrivKey our = Codec.decodeRnlPrivKey(ourPem);
 
         String theirPem = readString(theirPath);
         Codec.PemBlock theirBlock = Codec.pemUnwrap(theirPem);
 
         if (theirBlock.label.equals(Codec.PEM_HKEX_RNL_PUB)) {
             // ── STEP 1: Bob responds — encapsulator for both components ──
+            kexNoResponderKey("hybrid-rnl-stern", ourPath);
             String theirKem = opt.get("their-kem");
             if (theirKem == null) {
                 throw new CliError("kex hybrid-rnl-stern: --their-kem required "
                     + "(Alice's HPKE-Stern-KEM public key)");
             }
             Codec.RnlPubKey their = Codec.decodeRnlPubKey(theirPem);
-            if (our.n != their.n) {
-                throw new CliError("kex hybrid-rnl-stern: ring size mismatch (ours=" + our.n
-                    + ", theirs=" + their.n + ")");
-            }
             if (!HerraduraNl.rnlValidateMBlind(their.mBlind, HerraduraNl.RNLQ)) {
                 throw new CliError("kex hybrid-rnl-stern: peer m_blind failed entropy check "
                     + "— possible substitution attack");
             }
             Codec.KemPubKey kemPub = Codec.decodeKemPubKey(readString(theirKem));
 
-            int[] cB = HerraduraNl.hkexRnlDeriveC(their.mBlind, our.s, our.n);
+            // TODO #456: the RNL half's responder keypair, sampled per handshake.
+            HerraduraNl.RnlKeypair bob = HerraduraNl.rnlKeygen(
+                their.mBlind, their.n, HerraduraNl.RNLQ, HerraduraNl.RNLP, RNG);
+            int[] cB = bob.c;
             if (!HerraduraNl.rnlValidatePub(their.c)) {
                 throw new CliError("kex hybrid-rnl-stern: peer C failed entropy check (rejected: degenerate key)");
             }
             HerraduraNl.RnlAgreeResult agree = HerraduraNl.rnlAgree(
-                our.s, their.c, HerraduraNl.RNLQ, HerraduraNl.RNLP, HerraduraNl.RNLPP,
-                our.n, rnlKeyBits(our.n));
+                bob.s, their.c, HerraduraNl.RNLQ, HerraduraNl.RNLP, HerraduraNl.RNLPP,
+                their.n, rnlKeyBits(their.n));
             byte[] nB = new byte[32];
             RNG.nextBytes(nB);
-            BigInteger k1 = HerraduraNl.rnlContributoryKdf(agree.key, rnlKeyBits(our.n),
+            BigInteger k1 = HerraduraNl.rnlContributoryKdf(agree.key, rnlKeyBits(their.n),
                                                             their.nA, nB);
-            k1 = applyKdf(k1, rnlSessionBits(our.n), kdfOn);
+            k1 = applyKdf(k1, rnlSessionBits(their.n), kdfOn);
 
             Stern.QcMdpcEncapResult enc = Stern.qcmdpcEncap(kemPub.hPub, RNG);
 
             int[] hintUsed = java.util.Arrays.copyOf(agree.hint,
-                Math.min(agree.hint.length, our.n / 2));
+                Math.min(agree.hint.length, their.n / 2));
             BigInteger k = HerraduraNl.hybridRnlSternCombine(
                 k1, enc.k, their.c, their.mBlind, cB, hintUsed,
-                kemPub.hPub, enc.syn, enc.c1, rnlSessionBits(our.n), Stern.QCMDPC_R);
-            writeString(out, Codec.encodeHybridResponse(k, cB, hintUsed, our.n, nB,
+                kemPub.hPub, enc.syn, enc.c1, rnlSessionBits(their.n), Stern.QCMDPC_R);
+            writeString(out, Codec.encodeHybridResponse(k, cB, hintUsed, their.n, nB,
                                                          enc.syn, enc.c1, Stern.QCMDPC_R));
         } else if (theirBlock.label.equals(Codec.PEM_HYBRID_RESPONSE)) {
             // ── STEP 2: Alice completes — decapsulator for the KEM half ──
+            Codec.RnlPrivKey our = kexOurRnlKey("hybrid-rnl-stern", ourPath);
             String ourKem = opt.get("our-kem");
             if (ourKem == null) {
                 throw new CliError("kex hybrid-rnl-stern: --our-kem required "

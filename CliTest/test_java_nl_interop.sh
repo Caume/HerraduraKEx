@@ -54,7 +54,7 @@ $CLI_PY  genpkey --algo hkex-rnl --out "$TMP/alice.pem"
 $CLI_PY  pkey    --in "$TMP/alice.pem" --pubout --out "$TMP/alice_pub.pem"
 # Step 2: Bob (Java) generates his keypair, responds to Alice's pubkey.
 $CLI_JAVA genpkey --algo hkex-rnl --out "$TMP/bob.pem"
-$CLI_JAVA kex --algo hkex-rnl --our "$TMP/bob.pem" --their "$TMP/alice_pub.pem" --out "$TMP/bob_resp.pem"
+$CLI_JAVA kex --algo hkex-rnl --their "$TMP/alice_pub.pem" --out "$TMP/bob_resp.pem"
 # Step 3: Alice (Python) completes the handshake using Bob's response.
 $CLI_PY  kex --algo hkex-rnl --our "$TMP/alice.pem" --their "$TMP/bob_resp.pem" --out "$TMP/alice_sk.pem"
 
@@ -82,7 +82,7 @@ fi
 $CLI_JAVA genpkey --algo hkex-rnl --out "$TMP/jalice.pem"
 $CLI_JAVA pkey    --in "$TMP/jalice.pem" --pubout --out "$TMP/jalice_pub.pem"
 $CLI_PY  genpkey --algo hkex-rnl --out "$TMP/pbob.pem"
-$CLI_PY  kex --algo hkex-rnl --our "$TMP/pbob.pem" --their "$TMP/jalice_pub.pem" --out "$TMP/pbob_resp.pem"
+$CLI_PY  kex --algo hkex-rnl --their "$TMP/jalice_pub.pem" --out "$TMP/pbob_resp.pem"
 $CLI_JAVA kex --algo hkex-rnl --our "$TMP/jalice.pem" --their "$TMP/pbob_resp.pem" --out "$TMP/jalice_sk.pem"
 python3 - "$TMP/pbob_resp.pem" "$TMP/jalice_sk.pem" <<'PYEOF'
 import sys

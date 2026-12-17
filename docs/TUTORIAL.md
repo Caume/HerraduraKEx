@@ -1034,8 +1034,10 @@ $CLI genpkey --algo hkex-rnl --out alice_rnl.pem
 $CLI pkey    --in alice_rnl.pem --pubout --out alice_rnl_pub.pem
 $CLI genpkey --algo hkex-rnl --out bob_rnl.pem
 
-# Round 1 — Bob sees Alice's public key and produces a RESPONSE PEM
-$CLI kex --algo hkex-rnl --our bob_rnl.pem --their alice_rnl_pub.pem \
+# Round 1 — Bob sees Alice's public key and produces a RESPONSE PEM.
+# No --our: Bob's RNL private key is sampled for this handshake and discarded
+# (TODO #456 — a reused responder key is recovered from the hint it publishes).
+$CLI kex --algo hkex-rnl --their alice_rnl_pub.pem \
          --out bob_resp.pem
 
 # Round 2 — Alice sees Bob's response and derives the session key

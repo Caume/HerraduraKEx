@@ -124,6 +124,30 @@ def main():
             bob_sk_text = f.read()
         ok &= check("both sides derive the same session key", alice_sk_text == bob_sk_text)
 
+        # HKEX-RNL: the responder step takes no `our` (TODO #456).  tool_kex
+        # passes `our` through only when given, so a caller that omits it must
+        # reach the responder step -- and one that supplies it must be refused,
+        # or the reuse path is reachable from an agent.
+        rnl_priv = os.path.join(tmp, "alice_rnl.pem")
+        rnl_pub = os.path.join(tmp, "alice_rnl_pub.pem")
+        rnl_resp = os.path.join(tmp, "bob_rnl_resp.pem")
+        rnl_sk = os.path.join(tmp, "alice_rnl_sk.pem")
+        client.call_tool("herradura_genpkey", {"algo": "hkex-rnl", "out": rnl_priv})
+        client.call_tool("herradura_pkey", {"in": rnl_priv, "out": rnl_pub})
+        r = client.call_tool("herradura_kex",
+                             {"algo": "hkex-rnl", "their": rnl_pub, "out": rnl_resp})
+        ok &= check("kex hkex-rnl responder without `our` (accept-control)",
+                    not r["isError"] and os.path.exists(rnl_resp))
+        r = client.call_tool("herradura_kex", {"algo": "hkex-rnl", "our": rnl_priv,
+                                               "their": rnl_resp, "out": rnl_sk})
+        ok &= check("kex hkex-rnl initiator completes with `our`",
+                    not r["isError"] and os.path.exists(rnl_sk))
+        r = client.call_tool("herradura_kex", {"algo": "hkex-rnl", "our": rnl_priv,
+                                               "their": rnl_pub,
+                                               "out": os.path.join(tmp, "x.pem")})
+        ok &= check("kex hkex-rnl responder with `our` is refused (TODO #456)",
+                    r["isError"] or "TODO #456" in r["content"][0]["text"])
+
         # HPKS sign/verify round-trip
         hpks_priv = os.path.join(tmp, "signer.pem")
         hpks_pub = os.path.join(tmp, "signer_pub.pem")

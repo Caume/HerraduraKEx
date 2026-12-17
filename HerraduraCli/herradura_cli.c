@@ -2930,6 +2930,33 @@ static void rnl_sp800227_kdf(uint8_t out[KEYBYTES], const uint8_t K[KEYBYTES],
  * kex
  * ───────────────────────────────────────────────────────────────────────────── */
 
+/* TODO #456: the responder step takes no --our.  It publishes hint[i], a 2-bit
+   readout of (s_B * lift(C_A))[i] for n/2 coefficients, and C_A is PEER-SUPPLIED,
+   so a REUSED s_B is recovered outright -- three handshakes whose C_A's are each
+   individually uniform over Z_p^n suffice, and no per-element guard sees it.
+   The responder never needed a stored key: C_B = round_p(m_A * s_B) is derived
+   from ALICE's m_blind.  Refusing --our rather than ignoring it keeps an old
+   script from silently passing a key that is no longer read. */
+static void kex_no_responder_key(const char *algo, const char *our_path)
+{
+    if (our_path)
+        dief("kex %s: the responder step takes no --our (TODO #456): its "
+             "HKEX-RNL private key is sampled per handshake and discarded, so "
+             "there is no key to reuse.  Re-run without --our; `--their` stays "
+             "the peer's PUBLIC KEY and `--out` the RESPONSE PEM.  (--our is "
+             "still required for the initiator's completing step, where "
+             "`--their` is a RESPONSE PEM.)", algo);
+}
+
+/* The steps that DO read a stored key: --our stopped being checked up front
+   when the responder stopped taking one (TODO #456). */
+static void kex_require_our(const char *algo, const char *our_path,
+                            const char *role)
+{
+    if (!our_path)
+        dievf("kex %s: --our required (%s)", algo, role);
+}
+
 static void cmd_kex(int argc, char **argv)
 {
     const char *algo       = get_arg(argc, argv, "--algo");
@@ -2939,8 +2966,12 @@ static void cmd_kex(int argc, char **argv)
     const char *kdf        = get_arg(argc, argv, "--kdf");
     const char *their_kem  = get_arg(argc, argv, "--their-kem");
     const char *our_kem    = get_arg(argc, argv, "--our-kem");
-    if (!algo || !our_path || !their_path || !out_path)
-        die("kex: --algo, --our, --their, --out required");
+    if (!algo || !their_path || !out_path)
+        die("kex: --algo, --their, --out required");
+    /* TODO #456: --our is no longer required here, because the RESPONDER step
+       does not take one -- its HKEX-RNL private key is sampled per handshake.
+       Every step that still reads a stored key requires it itself, and the
+       responder step REFUSES one (kex_no_responder_key below). */
     /* TODO #269: `none` is Python's DEFAULT value for this flag, and was a hard
        error here -- so a command line copied from the Python CLI's own help text
        failed against this one.  Accept it, and normalise it to "flag absent" so
@@ -2965,6 +2996,7 @@ static void cmd_kex(int argc, char **argv)
     /* ── HKEX-GF ─── */
     if (strcmp(algo, "hkex-gf") == 0) {
         PemKey our, their;
+        kex_require_our("hkex-gf", our_path, "our HKEX-GF private key");
         pem_key_load(&our,   our_path);
         pem_key_load(&their, their_path);
         if (our.n_items < 1)   die("kex: malformed our private key");
@@ -3015,14 +3047,11 @@ static void cmd_kex(int argc, char **argv)
 
         if (strcmp(their.label, PEM_HKEX_RNL_PUB) == 0) {
             /* ── Step 1: Bob responds to Alice's public key ── */
-            PemKey our; pem_key_load(&our, our_path);
-            if (our.n_items < 2)   die("kex rnl: malformed our private key");
+            kex_no_responder_key("hkex-rnl", our_path);
             if (their.n_items < 2) die("kex rnl: malformed their public key");
-            const int n = rnl_key_n(&our, 2, "kex rnl: our private key");
-            rnl_same_ring(n, rnl_key_n(&their, 2, "kex rnl: their public key"), "theirs");
+            const int n = rnl_key_n(&their, 2, "kex rnl: their public key");
 
-            rnl_poly_t s_B, m_A, C_A, C_B, ms;
-            poly_unpack(s_B, our.vals[0],   our.vlens[0],   n, 4);
+            rnl_poly_t s_B, m_A, C_A, C_B;
             poly_unpack(C_A, their.vals[0], their.vlens[0], n, 2);
             poly_unpack(m_A, their.vals[1], their.vlens[1], n, 4);
 
@@ -3032,14 +3061,14 @@ static void cmd_kex(int argc, char **argv)
             if (their.n_items >= 4 && their.vlens[3] <= KEYBYTES)
                 memcpy(n_A + KEYBYTES - their.vlens[3], their.vals[3], their.vlens[3]);
 
-            pem_key_free(&our); pem_key_free(&their);
+            pem_key_free(&their);
 
             if (!rnl_validate_m_blind(m_A, n))
                 die("kex hkex-rnl: peer m_blind failed entropy check — possible substitution attack");
 
-            /* Derive C_B = round_p(m_A * s_B) */
-            rnl_poly_mul_dim(ms, m_A, s_B, n);
-            rnl_round_dim(C_B, ms, RNL_Q, RNL_P, n);
+            /* TODO #456: sample (s_B, C_B = round_p(m_A * s_B)) for THIS
+               handshake.  A stored s_B would be recovered from the hint. */
+            rnl_keygen_dim(s_B, C_B, m_A, urnd, n);
 
             /* Compute K_B and hint via Peikert reconciliation */
             BitArray K_B = BA_INIT;
@@ -3104,10 +3133,14 @@ static void cmd_kex(int argc, char **argv)
             size_t il[6] = {lk, lc, lh, ln1, ln2, lnb};
             seq_and_write(it, il, 6, PEM_RNL_RESPONSE, out_path);
             explicit_bzero(n_B, KEYBYTES);
+            /* TODO #456: s_B belongs to this handshake only. */
+            explicit_bzero(s_B, sizeof(s_B));
             free(ic_der); free(inb_der);
 
         } else if (strcmp(their.label, PEM_RNL_RESPONSE) == 0) {
             /* ── Step 2: Alice completes the handshake ── */
+            kex_require_our("hkex-rnl", our_path,
+                            "the initiator's own HKEX-RNL private key");
             PemKey our; pem_key_load(&our, our_path);
             if (our.n_items < 2)   die("kex rnl: malformed our private key");
             if (their.n_items < 5) die("kex rnl: malformed RNL response");
@@ -3196,17 +3229,13 @@ static void cmd_kex(int argc, char **argv)
             /* ── Step 1: Bob responds — encapsulator for both components ── */
             if (!their_kem)
                 die("kex hybrid-rnl-stern: --their-kem required (Alice's HPKE-Stern-KEM public key)");
-            PemKey our; pem_key_load(&our, our_path);
-            if (our.n_items < 2)   die("kex hybrid-rnl-stern: malformed our private key");
+            kex_no_responder_key("hybrid-rnl-stern", our_path);
             if (their.n_items < 2) die("kex hybrid-rnl-stern: malformed their public key");
-            /* TODO #383 stage 4: the ring is our key's; the peer's must match
-             * (this branch read neither n until now) */
-            const int n = rnl_key_n(&our, 2, "kex hybrid-rnl-stern: our private key");
-            rnl_same_ring(n, rnl_key_n(&their, 2, "kex hybrid-rnl-stern: their public key"),
-                          "theirs");
+            /* TODO #383 stage 4 read the ring from our key; TODO #456 removed
+             * that key, so the peer's public key is the only ring there is. */
+            const int n = rnl_key_n(&their, 2, "kex hybrid-rnl-stern: their public key");
 
-            rnl_poly_t s_B, m_A, C_A, C_B, ms;
-            poly_unpack(s_B, our.vals[0],   our.vlens[0],   n, 4);
+            rnl_poly_t s_B, m_A, C_A, C_B;
             poly_unpack(C_A, their.vals[0], their.vlens[0], n, 2);
             poly_unpack(m_A, their.vals[1], their.vlens[1], n, 4);
 
@@ -3215,7 +3244,7 @@ static void cmd_kex(int argc, char **argv)
             if (their.n_items >= 4 && their.vlens[3] <= KEYBYTES)
                 memcpy(n_A + KEYBYTES - their.vlens[3], their.vals[3], their.vlens[3]);
 
-            pem_key_free(&our); pem_key_free(&their);
+            pem_key_free(&their);
 
             if (!rnl_validate_m_blind(m_A, n))
                 die("kex hybrid-rnl-stern: peer m_blind failed entropy check — possible substitution attack");
@@ -3223,8 +3252,8 @@ static void cmd_kex(int argc, char **argv)
             QcMdpcPub pub_kem;
             kem_pub_load(&pub_kem, their_kem);
 
-            rnl_poly_mul_dim(ms, m_A, s_B, n);
-            rnl_round_dim(C_B, ms, RNL_Q, RNL_P, n);
+            /* TODO #456: the RNL half's responder keypair, sampled per handshake. */
+            rnl_keygen_dim(s_B, C_B, m_A, urnd, n);
 
             BitArray K1 = BA_INIT;
             uint8_t hint[RNL_N / 8];
@@ -3298,12 +3327,16 @@ static void cmd_kex(int argc, char **argv)
             seq_and_write(it, il, 9, PEM_HYBRID_RESPONSE, out_path);
             explicit_bzero(n_B, KEYBYTES);
             explicit_bzero(K, KEYBYTES);
+            /* TODO #456: s_B belongs to this handshake only. */
+            explicit_bzero(s_B, sizeof(s_B));
             free(ic_der); free(inb_der);
 
         } else if (strcmp(their.label, PEM_HYBRID_RESPONSE) == 0) {
             /* ── Step 2: Alice completes — decapsulator for the KEM component ── */
             if (!our_kem)
                 die("kex hybrid-rnl-stern: --our-kem required (Alice's own HPKE-Stern-KEM private key)");
+            kex_require_our("hybrid-rnl-stern", our_path,
+                            "the initiator's own HKEX-RNL private key");
             PemKey our; pem_key_load(&our, our_path);
             if (our.n_items < 2)   die("kex hybrid-rnl-stern: malformed our private key");
             if (their.n_items < 9) die("kex hybrid-rnl-stern: malformed hybrid response");

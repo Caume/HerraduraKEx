@@ -2,6 +2,67 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [22.0.0] - 2026-12-16
+
+**TODO #456 (closed): the HKEX-RNL responder holds no long-lived key.**  A reused responder
+key is recovered from the reconciliation hint, and no guard on the peer's value can prevent
+it, so `kex` no longer takes a responder key at all.  **MAJOR — a CLI flag is refused where
+it used to be required; see `MIGRATING.md` §63.**  No stored artifact changes: keys,
+responses and session keys keep their formats, and a v21 initiator interoperates with a
+v22 responder in both directions.
+
+- **The finding that decided it.**  `SecurityProofsCode/rnl_uniform_differential.py` (new,
+  a findings gate) reads every coefficient of a reused `s_B` from `C_A`'s that are each
+  INDIVIDUALLY UNIFORM over `Z_p^n`: a base and two copies shifted by `3p/8`, so the
+  structure lives in their DIFFERENCE, where the published bucket index shifts by exactly
+  `3`, `1` or `0` for `s = +1, -1, 0` independently of the unknown base product.  Three
+  handshakes, no lattice work, at `n = 256` and the deployed `n = 1024`.  TODO #451 had
+  asked whether a uniform `C_A` leaks "recoverably over many sessions"; the answer is
+  stronger than a leak, and it closes the screening option — a guard sees one ring element
+  at a time, and an octant chi-square puts these queries at 3–12 on 7 df beside 1776–7152
+  for #456's crafted `C_A`, against a 1% point of 18.48.  SecurityProofs-5.md §11.8.14.
+- **Enforcement, in all four CLIs.**  `kex --algo hkex-rnl` and `--algo hybrid-rnl-stern`
+  **refuse** `--our` on the responder step (`--their` = a PUBLIC KEY) and sample
+  `(s_B, C_B)` for that handshake.  Refused rather than ignored, so a script written
+  against the old surface fails loudly instead of quietly passing a key that is no longer
+  read.  The responder never needed a stored key: `C_B = round_p(m_A * s_B)` is derived
+  from the INITIATOR's `m_blind`.  The initiator's side is untouched — she publishes no
+  hint — and `--our` is still required for her completing step and for `hkex-gf`, now
+  checked per step rather than up front.
+- **Tests.**  `CliTest/test_rnl_responder_ephemeral.sh` (new, claimed by `native-interop`)
+  holds all four CLIs to the contract: accept-control first, then the refusal by name,
+  then that the initiator's `--our` survived, then freshness on the wire — two responses
+  to the same public key must differ — and a cross-CLI matrix completing each response.
+  `rnl_key_reuse.py`'s §7 flipped from driving the attack through the CLIs to checking the
+  path is gone, including that the crafted `C_A`'s two readouts no longer describe one
+  secret.  The `--our` rows of `test_key_label_matrix.sh` and the HKEX-RNL private-key row
+  of `lib_der_fixtures.sh` now drive the INITIATOR's step: pointed at the responder they
+  would have passed on the refusal, whatever label was under test.
+- **The gate's own rate.**  A reading is wrong only at the `q/8` boundary (`q` is odd, so
+  `8*lift(3p/8)` misses `3q` by 3), at `2.3e-5` per reading, and that event depends on the
+  base product alone — a second delta off the same base repeats it.  So the gate votes
+  three independent bases (`3*p^2 = 1.6e-9` per coefficient) instead of requiring a single
+  base to be perfect, which would have flaked at about 3% per run.  Its `SAMPLED_GATES`
+  row derives 3.2e-6.
+- **Docs.**  SECURITY.md's HKEX-RNL row gains the caveat and its closure; the
+  HYBRID-RNL-STERN row's binding reason (key reuse on the RNL half, TODO #451) is
+  retired, leaving the rating where it was on other grounds.  `MIGRATING.md` §63,
+  SPEC.md, `llms.txt`, `docs/TUTORIAL.md`, `HerraduraCli/CLAUDE.md` and the MCP server's
+  `herradura_kex` schema (`our` is no longer required) all follow.
+- **One consequence, recorded rather than papered over.**  The responder's ring width used
+  to come from its own key, and a peer key at another width was refused (TODO #383).  With
+  no key there is nothing to compare against, so the responder now ADOPTS the peer's ring.
+  `test_width_matrix.sh`'s mixed-ring block says so instead of asserting the old refusal:
+  the responder answers at the peer's ring, the matching initiator completes that response,
+  and a mismatched initiator is still refused — #383 stage 4 survives on the COMPLETE side,
+  which is where a stored key is read.  An initiator can therefore only downgrade itself,
+  holding the only long-lived key in the exchange.
+- **Still open, and now moot for the CLIs.**  The PASSIVE question — an attacker who only
+  observes honest sessions — needs lattice or belief-propagation work nobody has done
+  here; with no responder key outliving its handshake there is nothing for it to target.
+  A library caller driving `rnl_agree` in the responder role is responsible for using its
+  secret once.
+
 ## [21.0.2] - 2026-12-16
 
 **TODO #456 (continued): the key-reuse failure rate, re-derived exactly, and a stronger

@@ -70,7 +70,7 @@ for bob in $langs; do
     attempt=1
     while :; do
         $BOBCLI genpkey --algo hkex-rnl --out "$TMP/bob_$bob.pem"
-        $BOBCLI kex --algo hybrid-rnl-stern --our "$TMP/bob_$bob.pem" \
+        $BOBCLI kex --algo hybrid-rnl-stern \
                     --their "$TMP/alice_rnl_pub.pem" --their-kem "$TMP/alice_kem_pub.pem" \
                     --out "$TMP/resp_$bob.pem"
         # Canary: have Alice (Python) complete against this response now, off

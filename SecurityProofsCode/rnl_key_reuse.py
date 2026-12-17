@@ -68,8 +68,14 @@ Sections, each gating (exit status 1 if its finding stops reproducing):
   §6  the deployed n = 1024 and a second width n = 256, so the finding is not a
       property of one ring size.  `--quick` runs both; until TODO #456 it ran
       256 and 512, so CI never attacked the deployed ring.
-  §7  the shipped CLI wire: a crafted PUBLIC KEY PEM through `kex`, reading the
-      hint back out of the RESPONSE PEM.  Reported n/a when no CLI is built.
+  §7  ENFORCEMENT (v22.0.0): the CLI no longer HAS the key this attack needs.
+      TODO #456 removed the responder's `--our` -- its private key is sampled
+      per handshake -- so this section checks the removal holds: an
+      accept-control first (the responder step completes with no --our), then
+      the refusal by name, then that the crafted C_A's two readouts no longer
+      describe one secret.  Until v22.0.0 it drove the attack itself and
+      recovered the whole key through the C, Go and Python CLIs.  Reported n/a
+      when no CLI is built.
   §8  the readout MODEL, per read (TODO #456): for every coefficient read,
       rebuild K_poly[i] from s_B directly -- A*s_B[i-j] plus the fillers, with
       the negacyclic sign written out, not through `_rnl_poly_mul` -- and
@@ -313,41 +319,92 @@ def _cli_candidates():
 
 
 def section7(S, n, seed, tmpdir):
-    """Craft a PUBLIC KEY PEM, run `kex`, read the hint out of the RESPONSE PEM."""
+    """ENFORCEMENT (v22.0.0): the CLI has no responder key left to attack.
+
+    Until v22.0.0 this section drove the attack itself -- a crafted PUBLIC KEY
+    PEM through `kex --algo hkex-rnl --our bob.key`, reading the hint back out
+    of the RESPONSE PEM -- and recovered the whole key through the C, Go and
+    Python CLIs.  TODO #456 removed the responder's `--our`: its private key is
+    sampled per handshake, so the stored key the attack needed does not exist.
+    What is left to check is that the removal holds, which is the same contract
+    CliTest/test_rnl_responder_ephemeral.sh and rnl_uniform_differential.py's
+    section 7 assert, from the side of the script that found the problem:
+
+      (a) accept-control FIRST -- the responder step still completes with NO
+          --our, and the initiator agrees.  Without it, a CLI that refused
+          every responder call would pass (b);
+      (b) the refusal fires -- --our on the responder step exits non-zero and
+          names TODO #456, rather than being ignored;
+      (c) the crafted C_A of sections 3 and 4, fed to that no---our responder
+          step, yields a hint that does NOT read a second response's key: each
+          handshake answers with a fresh s_B, so the two queries the attack
+          needs no longer describe one secret.  This is the finding's own
+          negative, measured rather than assumed.
+    """
     H = _load_cli()
-    q, p, eta = S.RNLQ, S.RNLP, S.RNLB
+    q = S.RNLQ
     tbl = readout_table(S)
     results = []
     for name, argv in _cli_candidates():
-        keyfile = os.path.join(tmpdir, 'bob_%s.key' % name)
+        keyfile = os.path.join(tmpdir, 'alice_%s.key' % name)
         r = subprocess.run(argv + ['genpkey', '--algo', 'hkex-rnl', '--bits', str(n),
                                    '--out', keyfile], capture_output=True, text=True)
         if r.returncode != 0:
-            results.append((name, None, 'genpkey failed: %s' % (r.stdout or r.stderr).strip()[:60]))
+            results.append((name, None, 'genpkey failed: %s'
+                            % (r.stdout or r.stderr).strip()[:60]))
             continue
-        s_B, _, n_key, _ = H._decode_rnl_privkey(H._decode_privkey(keyfile)[1])
-        got = {}
-        refused = None
+        _, m_A, n_key, n_a = H._decode_rnl_privkey(H._decode_privkey(keyfile)[1])
+        pubs, resps = [], []
         for qi, j in enumerate((0, n_key // 2)):
             pub = os.path.join(tmpdir, 'att_%s_%d.pub' % (name, j))
-            resp = os.path.join(tmpdir, 'resp_%s_%d.pem' % (name, j))
-            m_A = H._rnl_rand_poly(n_key, q)
             open(pub, 'w').write(H._encode_rnl_pubkey(
-                craft_C(S, n_key, j, seed=seed + qi), m_A, n_key, os.urandom(32)))
-            r = subprocess.run(argv + ['kex', '--algo', 'hkex-rnl', '--our', keyfile,
+                craft_C(S, n_key, j, seed=seed + qi), m_A, n_key, n_a))
+            pubs.append(pub)
+
+        # (a) accept-control: the responder step runs with no --our.
+        ok_a = True
+        for qi, pub in enumerate(pubs):
+            resp = os.path.join(tmpdir, 'resp_%s_%d.pem' % (name, qi))
+            r = subprocess.run(argv + ['kex', '--algo', 'hkex-rnl',
                                        '--their', pub, '--out', resp],
                                capture_output=True, text=True)
-            if r.returncode != 0:
-                refused = (r.stdout or r.stderr).strip()[:60]
-                break
-            _, _, hint, _, _ = H._decode_rnl_response(resp)
-            got.update(recover(S, n_key, hint, j, tbl))
-        if refused is not None:
-            results.append((name, None, 'kex refused the crafted key: %s' % refused))
+            ok_a = ok_a and r.returncode == 0
+            resps.append(resp)
+        if not ok_a:
+            results.append((name, False, 'accept-control FAILED: the responder '
+                            'step would not answer the crafted C_A at all'))
             continue
-        exact = all(got.get(i) == s_B[i] for i in range(n_key))
-        results.append((name, exact, '%d/%d coefficients' % (
-            sum(1 for i in range(n_key) if got.get(i) == s_B[i]), n_key)))
+
+        # (b) --our on the responder step is refused, by name.
+        r = subprocess.run(argv + ['kex', '--algo', 'hkex-rnl', '--our', keyfile,
+                                   '--their', pubs[0], '--out',
+                                   os.path.join(tmpdir, 'x_%s.pem' % name)],
+                           capture_output=True, text=True)
+        ok_b = r.returncode != 0 and 'TODO #456' in (r.stdout + r.stderr)
+
+        # (c) the two readouts no longer describe one secret.  Each response
+        # carries its own s_B, so the recovered halves are mutually
+        # inconsistent: the C_B each response publishes is round_p(m_A * s_B),
+        # and a shared s_B would make the two identical in the overlap.
+        got = {}
+        for qi, (j, resp) in enumerate(zip((0, n_key // 2), resps)):
+            _, C_B, hint, _, _ = H._decode_rnl_response(resp)
+            got.update(recover(S, n_key, hint, j, tbl))
+        # Reconstruct what a REUSED key would have had to be, and check that it
+        # reproduces neither response's public value.  (The real s_B of each
+        # handshake is never written anywhere, which is the point.)
+        cand = [got.get(i, 0) for i in range(n_key)]
+        matches = 0
+        for resp in resps:
+            _, C_B, _, _, _ = H._decode_rnl_response(resp)
+            if H._rnl_derive_C(m_A, cand, n_key) == C_B:
+                matches += 1
+        ok_c = matches == 0
+
+        results.append((name, ok_a and ok_b and ok_c,
+                        'accept-control %s, --our refused %s, recovered '
+                        'candidate matches neither response\'s C_B %s'
+                        % (ok_a, ok_b, ok_c)))
     return results
 
 
@@ -398,7 +455,8 @@ def run(S, widths, seed, do_cli, tmpdir):
     oks.append(len(widths) >= 2)
 
     if do_cli:
-        print("\n§7 the shipped CLI wire (crafted PUBLIC KEY PEM through `kex`):")
+        print("\n§7 ENFORCEMENT -- the shipped CLI holds no responder key "
+              "(v22.0.0):")
         res = section7(S, 256, seed, tmpdir)
         if not res:
             print("   n/a -- no CLI found; not scored as a pass")
@@ -406,11 +464,11 @@ def run(S, widths, seed, do_cli, tmpdir):
             if exact is None:
                 print("   %-22s n/a -- %s" % (name, detail))
             else:
-                print("   %-22s whole-key recovery: %s (%s)  [%s]"
-                      % (name, exact, detail, "OK" if exact else "FAIL"))
+                print("   %-22s %s  [%s]"
+                      % (name, detail, "OK" if exact else "FAIL"))
                 oks.append(exact)
     else:
-        print("\n§7 the shipped CLI wire: n/a (--no-cli); not scored as a pass")
+        print("\n§7 enforcement: n/a (--no-cli); not scored as a pass")
 
     print("\n§8 readout model, per read (TODO #456):")
     n8 = S.RNLN
