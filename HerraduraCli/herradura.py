@@ -26,8 +26,9 @@
 #   python3 herradura.py decfile --algo hske-nla1 --key sk.pem --in cipher.hkx --out plain.bin
 #
 # HKEX-RNL key exchange (2-round — Bob responds first, then Alice completes):
-#   # Step 1: Bob responds to Alice's public key
-#   python3 herradura.py kex --algo hkex-rnl --our bob.pem --their alice_pub.pem \
+#   # Step 1: Bob responds to Alice's public key.  NO --our, and one is refused
+#   #         (TODO #456): Bob's RNL private key is sampled for this handshake.
+#   python3 herradura.py kex --algo hkex-rnl --their alice_pub.pem \
 #                            --out bob_session.pem
 #   # Step 2: Alice completes using Bob's response
 #   python3 herradura.py kex --algo hkex-rnl --our alice.pem --their bob_session.pem \

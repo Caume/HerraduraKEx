@@ -79,7 +79,8 @@ import java.util.Set;
  * threshold-respond, threshold-combine. PEM/DER wire format is byte-for-byte
  * compatible with the
  * Python/C/Go CLIs (via {@link Codec}). HKEX-RNL's {@code kex} is
- * two-round: Bob responds first ({@code --our} his priv key, {@code --their}
+ * two-round: Bob responds first (no {@code --our}, and one is refused -- his RNL
+ * private key is sampled for the handshake, TODO #456; {@code --their}
  * Alice's pub key) with an RNL RESPONSE PEM; Alice then completes
  * ({@code --our} her priv key, {@code --their} Bob's RNL RESPONSE PEM) into
  * a plain SESSION KEY PEM — matching the Python/C/Go CLIs' convention.
@@ -1030,8 +1031,11 @@ public final class HerraduraCli {
      * {@link HerraduraNl#hybridRnlSternCombine}, which binds both secrets to the
      * whole public transcript rather than naively hashing K1||K2.
      *
-     * <p>Each party therefore needs TWO keys: its HKEX-RNL keypair (--our /
-     * --their) and its QC-MDPC KEM keypair (--our-kem / --their-kem).
+     * <p>Alice therefore needs TWO stored keys: her HKEX-RNL keypair (--our /
+     * --their) and her QC-MDPC KEM keypair (--our-kem / --their-kem).  Bob stores
+     * NEITHER as a long-lived key: since v22.0.0 his RNL secret is sampled for the
+     * handshake (--our is refused on the responder step, TODO #456) and the KEM half
+     * only ever needed Alice's public key.
      *
      * <p>Demo-only, as in the other three CLIs: the KEM half's decoding-failure
      * rate at r = 523 is ~2^-8.6 where IND-CCA2 needs 2^-128 (SECURITY.md).

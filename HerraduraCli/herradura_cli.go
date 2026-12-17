@@ -15,11 +15,13 @@
 //   herradura_cli_go rand     --seed seed.bin --bytes 64 --hex     # deterministic bytes
 //
 // HKEX-RNL (2-round):
-//   herradura_cli_go kex --algo hkex-rnl --our bob.pem --their alice_pub.pem --out resp.pem
+//   herradura_cli_go kex --algo hkex-rnl --their alice_pub.pem --out resp.pem
+//     (responder: NO --our, and one is refused -- TODO #456.  Its RNL private key
+//      is sampled for this handshake and discarded with it.)
 //   herradura_cli_go kex --algo hkex-rnl --our alice.pem --their resp.pem    --out sk.pem
 //
 // hybrid-rnl-stern (2-round; TODO #167, port of TODO #162):
-//   herradura_cli_go kex --algo hybrid-rnl-stern --our bob.pem --their alice_pub.pem \
+//   herradura_cli_go kex --algo hybrid-rnl-stern --their alice_pub.pem \
 //       --their-kem alice_kem_pub.pem --out resp.pem
 //   herradura_cli_go kex --algo hybrid-rnl-stern --our alice.pem --their resp.pem \
 //       --our-kem alice_kem.pem --out sk.pem

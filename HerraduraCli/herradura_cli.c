@@ -8,7 +8,9 @@
  *   herradura_cli pkey    --in alice.pem --text
  *   herradura_cli kex     --algo hkex-gf  --our alice.pem --their bob_pub.pem --out sk.pem
  *   herradura_cli kex     --algo hkex-gf  --our alice.pem --their bob_pub.pem --kdf hfscx-256 --out sk.pem
- *   herradura_cli kex     --algo hkex-rnl --our bob.pem   --their alice_pub.pem --out bob_resp.pem
+ *   herradura_cli kex     --algo hkex-rnl                 --their alice_pub.pem --out bob_resp.pem
+ *     (the responder takes NO --our and refuses one: TODO #456.  Its RNL private
+ *      key is sampled for the handshake and discarded with it.)
  *   herradura_cli kex     --algo hkex-rnl --our alice.pem --their bob_resp.pem  --out sk.pem
  *
  * PEM files are byte-for-byte compatible with HerraduraCli/herradura.py.

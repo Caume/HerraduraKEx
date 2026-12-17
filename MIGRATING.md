@@ -360,9 +360,13 @@ release to demonstrate it. If you kept a small-ring session key or a ciphertext 
 one, redo the handshake on v3.0.0 or later:
 
 ```
-herradura kex --algo hkex-rnl --our bob.pem --their alice_pub.pem --out bob_resp.pem
+herradura kex --algo hkex-rnl --their alice_pub.pem --out bob_resp.pem
 herradura kex --algo hkex-rnl --our alice.pem --their bob_resp.pem --out alice_sk.pem
 ```
+
+(The responder line carried `--our bob.pem` when this section was written.  Section 63
+removed it in v22.0.0 and `kex` now refuses it there, so the command above is the v22
+spelling -- the remediation itself is unchanged.)
 
 **Scope note:** `--bits N` below 256 is a demo and interop facility and was never at a
 security claim, so this is a correctness and interoperability fix, not a vulnerability.

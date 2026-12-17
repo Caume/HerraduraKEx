@@ -1028,7 +1028,10 @@ and an existing HPKE-Stern-KEM keypair (both from their own unmodified `genpkey`
 key-generation algorithm or PEM key format was introduced. Bob is ephemeral per session
 (a fresh HKEX-RNL keypair, matching HKEX-RNL's own existing two-round pattern):
 
-1. **Bob** (`--our` = his HKEX-RNL private key, `--their` = Alice's HKEX-RNL public key,
+1. **Bob** (no `--our`: since v22.0.0 the responder's HKEX-RNL private key is sampled for
+   the handshake and `kex` refuses a key file there, TODO #456 -- which is this shape's
+   per-session assumption made structural rather than conventional; `--their` = Alice's
+   HKEX-RNL public key,
    `--their-kem` = Alice's HPKE-Stern-KEM public key): computes $K_1$ exactly as plain
    `hkex-rnl` would, encapsulates against Alice's KEM public key to get $(K_2,
    \mathrm{syn})$, combines, and writes a new `HYBRID-RNL-STERN RESPONSE` PEM containing
