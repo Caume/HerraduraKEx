@@ -10,26 +10,6 @@ New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
 ---
 
-### #443: decide what `fpe` should be
-
-`fpe` is still not format-preserving encryption in the SP 800-38G sense: there is no
-radix and no domain, and it maps 32 bytes to 32 raw bytes (`MIGRATING.md` ~570,
-`SecurityProofs-7.md` §11.24, `SECURITY.md`'s `fpe` row, "broken as named").  TODO #242
-fixed its collision with `twk` and its subkey derivation, but scoped the naming out on
-purpose.  The options:
-
-1. Rename it to what it is (a tweakable block permutation), keeping `fpe` as a
-   refused alias with a pointer.
-2. Deprecate and remove it, since `twk` already covers the shape.
-3. Implement a real FF1/FF3-1 domain (radix, length) over the suite's primitives.
-
-Each changes the CLI surface 2.0.0 froze, so each is MAJOR with a `MIGRATING.md`
-entry.  Needs the maintainer's choice before any code.
-
-Status: **OPEN**
-
----
-
 ### #444: adopt the odd step count for HSKE/HPKE, or record why not
 
 `SecurityProofs-1.md` §1.3.2 (TODO #211) shows that at `n = 256` the deployed step
@@ -49,40 +29,6 @@ Decide:
 If adopted, it is MAJOR: all four ports, the assembly and Arduino targets' own step
 counts, the KATs and a `MIGRATING.md` entry.  Ratings stay where they are unless the
 maintainer decides otherwise.
-
-Status: **OPEN**
-
----
-
-
-### #453: send HKEX-RNL's `m_blind` as a seed, not in full (low priority)
-
-**Priority: low.**  A wire-size improvement with no security finding behind it; do it
-only alongside another HKEX-RNL wire-format change, or when message size matters to a
-deployment.
-
-TODO #446's benchmark (`docs/BENCHMARKS.md`, "HKEX-RNL vs. ML-KEM") found that most of
-HKEX-RNL's byte gap against ML-KEM is `m_blind`.  The initiator's PUBLIC KEY carries it in
-full: 1024 coefficients at 4 bytes each, 4096 of its 6176 bytes.  ML-KEM sends a 32-byte
-seed and expands its public matrix from it.  Doing the same here would cut the initiator's
-message to about 2100 bytes (C at 2048, the seed, the nonce).  The total for an exchange
-would drop from 8384 to about 4300 bytes, still above ML-KEM-1024's 3136.
-
-What it involves:
-- Sample `a_rand` from a 32-byte seed through an expander instead of `rnl_rand_poly`'s
-  direct `/dev/urandom` reads, in all four ports.  The expander should be the suite's own
-  HFSCX-256-DS in counter mode under a new domain tag, with rejection sampling to
-  `[0, q)` as today.  Pin it in `KAT/sampler_replay.json`.
-- `m_blind`'s uniformity then rests on that expander as well as the initiator's RNG
-  (today only the RNG, TODO #89).  Write that down in SECURITY.md's HKEX-RNL row and
-  SecurityProofs-4.md, without changing the rating unless the argument requires it.
-- The PUBLIC KEY layout changes (`PEM_DER_ITEMS`, `PEM_DER_FIELD_CAPS`, the value rules,
-  `KAT/pem/`, `CliTest/` fixtures), and HYBRID-RNL-STERN's public key with it.  The
-  responder recomputes `m_blind` from the seed.
-- This breaks every stored HKEX-RNL public key, so it is **MAJOR**, with a `MIGRATING.md`
-  entry.
-- Optionally bit-pack C (12 bits a coefficient, 1536 bytes instead of 2048) in the same
-  break, which would bring the exchange to about 3300 bytes.
 
 Status: **OPEN**
 
@@ -137,8 +83,10 @@ style of Saber (a Module-LWR KEM that was a NIST round 3 finalist), would reuse 
 analysis instead of adding a new problem family.
 
 #446 measured the ring against ML-KEM: 3.3–7.5× slower and 2.7–5.3× the bytes.  A KEM
-needs a different message shape, so the evaluation should state its own sizes.  #453's
-seed-expanded `m_blind` and 12-bit packing would apply here too.
+needs a different message shape, so the evaluation should state its own sizes.  A
+seed-expanded public element and 12-bit packing of the rounded values would apply here
+too; TODO #453 analysed both for HKEX-RNL's own wire and was cancelled without
+shipping, so they are available as design input, not as existing machinery to reuse.
 
 Answer in a short analysis before any code:
 
@@ -160,76 +108,5 @@ Answer in a short analysis before any code:
   MINOR bump.
 
 **This is a maintainer decision** once the analysis exists.
-
-Status: **OPEN**
-
----
-
-### #456: a reused long-lived HKEX-RNL key is recovered from the reconciliation hint
-
-Found while settling TODO #451's second prerequisite, and verified end-to-end:
-`SecurityProofsCode/rnl_key_reuse.py` recovers **every coefficient** of a long-lived
-HKEX-RNL private key in TWO handshakes, through the C, Go and Python CLIs on the real PEM
-wire, at `n = 256` and at the deployed `n = 1024`, for `--algo hkex-rnl` and (in C) for
-`--algo hybrid-rnl-stern`.  One handshake recovers exactly half.  The analysis is
-SecurityProofs-5.md §11.8.13 item 2; the mechanism:
-
-- the responder publishes `hint[i] = floor((8*K_poly[i] + q/4) / q) mod 4` for `n/2`
-  coefficients of `K_poly = s_B * lift(C_A)`, and `C_A` is PEER-SUPPLIED;
-- a `C_A` with one coefficient at `3p/8` — an odd eighth of `q`, so `+1` and `-1` land in
-  buckets differing mod 4 — and ones elsewhere turns each hint value into a direct readout
-  of one secret coefficient (`0 -> 0`, `3 -> +1`, `1 -> -1`), the fillers perturbing the
-  product by a few hundred against a bucket width of `q/8 = 8192`;
-- a second query moves the large coefficient to `x^(n/2)` and reads the rest through the
-  negacyclic wrap;
-- `rnl_validate_pub` and `rnl_validate_m_blind` both ACCEPT it: they bound non-sparseness
-  and range, which this `C_A` clears.
-
-**This is not a weakness in Ring-LWR and an ephemeral responder key is untouched.**  It is
-a protocol fact about publishing a reconciliation signal computed with a long-lived secret
-on attacker-chosen input, and the shipped usage is the vulnerable one: `genpkey --algo
-hkex-rnl` writes a key FILE, `kex` consumes it with `--our`, and no document requires it to
-be single-use.  SECURITY.md's HKEX-RNL row names the unauthenticated hint and `m_blind`'s
-dependence on the initiator's RNG, and says nothing about key lifetime.
-
-**This is a maintainer decision, and the rating hangs on it.**  TODO #451 left the HKEX-RNL
-row's "Production-track (conjectured PQ-resistant)" rating untouched on purpose, because
-the options are protocol changes rather than wording:
-
-- **document ephemerality only** — state that an HKEX-RNL private key is single-use and
-  that reuse is out of model.  Cheapest, and leaves a footgun the CLI does not prevent;
-- **enforce it** — make the responder refuse a key it has already answered with, or drop
-  long-lived RNL keys from `kex` entirely.  MAJOR: it removes a shipped usage;
-- **narrow the hint** — publish only the `key_bits/2 = 128` coefficients reconciliation
-  actually consumes instead of `n/2 = 512`.  Reduces the margin by 4x and is a wire-format
-  change (MAJOR), but does NOT fix the attack: 128 coefficients per query still recover the
-  key in eight.
-- **screen `C_A` for structure** — strengthen `rnl_validate_pub` beyond non-sparseness and
-  range.  Unproven: this `C_A` is easy to spot, but nothing bounds a stealthier one, and a
-  guard that must distinguish honest from adversarial ring elements is the hard shape.
-
-One thing is unresolved and should be settled before choosing, since it decides whether
-the first option is tenable:
-
-- whether an honest-looking UNIFORM `C_A` leaks recoverably over many sessions.  Each
-  session hands the attacker `1024` bits about `s_B` at the deployed `n` against a secret
-  of about `1536` bits of entropy, so the information is there; turning it into a recovery
-  needs lattice/belief-propagation work nobody has done here.  If it does, ephemerality is
-  not merely advisable but mandatory, and passive observation suffices.
-
-SETTLED (v21.0.2):
-
-- The second question — which callers reuse a key — is answered: ONLY `kex --our <key
-  file>` does, in all four CLIs and therefore through the MCP server.  `hpake_login_demo`
-  and the suite's `kex` demo both draw a fresh RNL keypair per call (`_rnl_keygen` on a
-  freshly sampled `m_blind`), so the inline reconciliation users are ephemeral and
-  untouched.  The exposure is exactly the long-lived key FILE.
-- The failure rate was re-derived exactly, replacing TODO #451's Hoeffding bound (loose by
-  17 orders of magnitude).  A read fails only if the filler sum `T` reaches `+-128`; `T` is
-  exactly `CBD(n/4)`, giving **0 at `n = 256`**, `2^-258` at `n = 512`, `2^-101.7` at the
-  deployed `n = 1024`.  `rnl_key_reuse.py` now computes it (`misread_probability`), attacks
-  the deployed `n = 1024` under `--quick` (CI never did), and adds a §8 per-read model
-  check with a stressed-filler case and a sign-dropped control.  Gate rate corrected to
-  5.1e-28.  None of this changes the remediation decision, which stays open below.
 
 Status: **OPEN**

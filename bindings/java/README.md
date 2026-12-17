@@ -147,7 +147,8 @@ scope for this binding.
   `hpke-stern` keys, whose enc/dec TODO #413 removed), OPRF/HPKS-WOTS-F/HPKS-XMSS-F (`--algo oprf`/
   `hpks-wots`/`hpks-xmss`), HCRED (`--algo hcred`), and aPAKE. `kex
   --algo hkex-rnl` is two-round, matching the other CLIs' convention:
-  Bob responds first (`--our` his priv key, `--their` Alice's pub key)
+  Bob responds first (NO `--our`, and one is refused -- his RNL private key
+  is sampled for the handshake, TODO #456; `--their` Alice's pub key)
   with an RNL RESPONSE PEM; Alice then completes (`--our` her priv key,
   `--their` Bob's RNL RESPONSE PEM) into a plain SESSION KEY PEM.
   `genpkey --algo hpks-wots`/`hpks-xmss` additionally write a

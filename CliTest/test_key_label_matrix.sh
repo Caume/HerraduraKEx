@@ -100,8 +100,13 @@ $C pkey --in "$F/m2.pem" --pubout --out "$F/m2_pub.pem"
 signwith hpks-ring hpks-stern --rounds 2 --ring "$F/hpks-stern_pub.pem,$F/m2_pub.pem"
 $C genpkey --algo hkex-rnl --out "$F/rnl2.pem"
 $C pkey --in "$F/rnl2.pem" --pubout --out "$F/rnl2_pub.pem"
-$C kex --algo hybrid-rnl-stern --our "$F/rnl2.pem" --their "$F/hkex-rnl_pub.pem" \
+$C kex --algo hybrid-rnl-stern --their "$F/hkex-rnl_pub.pem" \
        --their-kem "$F/hpke-stern-kem_pub.pem" --out "$F/hyb_resp.pem" 2>/dev/null
+# TODO #456: the responder step takes no --our, so the two `--our` rows below
+# exercise the INITIATOR's completing step -- the only one that reads a stored
+# key.  Pointing them at the responder step instead would make them pass on the
+# refusal, whatever label {X} carries.
+$C kex --algo hkex-rnl --their "$F/hkex-rnl_pub.pem" --out "$F/rnl_resp.pem" 2>/dev/null
 $C oprf-blind --in "$F/msg.bin" --out "$F/oprf_state.pem" 2>/dev/null
 $C cred-prove --in "$F/hcred.pem" --msg n --rounds 2 --out "$F/proof.pem" 2>/dev/null
 $C cred-issue --our "$F/hpks-stern.pem" --in "$F/hcred_pub.pem" --rounds 2 --out "$F/cred.pem" 2>/dev/null
@@ -116,11 +121,11 @@ $C threshold-combine --aggregate "$F/agg.pem" --partials "$F/partial.pem" --out 
 declare -A T=()
 T["kex|hkex-gf|--our"]="hkex-gf|kex --algo hkex-gf --our {X} --their {F}/hkex-gf_pub.pem --out {O}"
 T["kex|hkex-gf|--their"]="hkex-gf|kex --algo hkex-gf --our {F}/hkex-gf.pem --their {X} --out {O}"
-T["kex|hkex-rnl|--our"]="hkex-rnl|kex --algo hkex-rnl --our {X} --their {F}/hkex-rnl_pub.pem --out {O}"
-T["kex|hkex-rnl|--their"]="hkex-rnl|kex --algo hkex-rnl --our {F}/rnl2.pem --their {X} --out {O}"
-T["kex|hybrid-rnl-stern|--our"]="hkex-rnl|kex --algo hybrid-rnl-stern --our {X} --their {F}/hkex-rnl_pub.pem --their-kem {F}/hpke-stern-kem_pub.pem --out {O}"
-T["kex|hybrid-rnl-stern|--their"]="hkex-rnl|kex --algo hybrid-rnl-stern --our {F}/rnl2.pem --their {X} --their-kem {F}/hpke-stern-kem_pub.pem --out {O}"
-T["kex|hybrid-rnl-stern|--their-kem"]="hpke-stern-kem|kex --algo hybrid-rnl-stern --our {F}/rnl2.pem --their {F}/hkex-rnl_pub.pem --their-kem {X} --out {O}"
+T["kex|hkex-rnl|--our"]="hkex-rnl|kex --algo hkex-rnl --our {X} --their {F}/rnl_resp.pem --out {O}"
+T["kex|hkex-rnl|--their"]="hkex-rnl|kex --algo hkex-rnl --their {X} --out {O}"
+T["kex|hybrid-rnl-stern|--our"]="hkex-rnl|kex --algo hybrid-rnl-stern --our {X} --our-kem {F}/hpke-stern-kem.pem --their {F}/hyb_resp.pem --out {O}"
+T["kex|hybrid-rnl-stern|--their"]="hkex-rnl|kex --algo hybrid-rnl-stern --their {X} --their-kem {F}/hpke-stern-kem_pub.pem --out {O}"
+T["kex|hybrid-rnl-stern|--their-kem"]="hpke-stern-kem|kex --algo hybrid-rnl-stern --their {F}/hkex-rnl_pub.pem --their-kem {X} --out {O}"
 T["kex|hybrid-rnl-stern|--our-kem"]="hpke-stern-kem|kex --algo hybrid-rnl-stern --our {F}/hkex-rnl.pem --our-kem {X} --their {F}/hyb_resp.pem --out {O}"
 for a in hpke hpke-nl hpke-nl3 hpke-stern-kem; do
     T["enc|$a|--pubkey"]="$a|enc --algo $a --pubkey {X} --in {F}/msg.bin --out {O}"

@@ -19,8 +19,6 @@ static const char *const hkx_flags_enc[] = {"--ad", "--aead", "--algo", "--in", 
 static const char *const hkx_valued_enc[] = {"--ad", "--algo", "--in", "--key", "--out", "--pubkey"};
 static const char *const hkx_flags_encfile[] = {"--algo", "--in", "--key", "--out"};
 static const char *const hkx_valued_encfile[] = {"--algo", "--in", "--key", "--out"};
-static const char *const hkx_flags_fpe[] = {"--context", "--decrypt", "--encrypt", "--in", "--key", "--out", "--v3"};
-static const char *const hkx_valued_fpe[] = {"--context", "--in", "--key", "--out"};
 static const char *const hkx_flags_genpkey[] = {"--algo", "--bits", "--kdf-iterations", "--level", "--out", "--passphrase", "--passphrase-file", "--xmss-height"};
 static const char *const hkx_valued_genpkey[] = {"--algo", "--bits", "--kdf-iterations", "--level", "--out", "--passphrase", "--passphrase-file", "--xmss-height"};
 static const char *const hkx_flags_kex[] = {"--algo", "--kdf", "--our", "--our-kem", "--out", "--their", "--their-kem"};
@@ -49,8 +47,8 @@ static const char *const hkx_flags_threshold_commit[] = {"--commit-out", "--key"
 static const char *const hkx_valued_threshold_commit[] = {"--commit-out", "--key", "--nonce-out"};
 static const char *const hkx_flags_threshold_respond[] = {"--aggregate", "--commit", "--commits", "--key", "--nonce", "--out"};
 static const char *const hkx_valued_threshold_respond[] = {"--aggregate", "--commit", "--commits", "--key", "--nonce", "--out"};
-static const char *const hkx_flags_twk[] = {"--bidx", "--decrypt", "--encrypt", "--in", "--key", "--out", "--sector", "--v3"};
-static const char *const hkx_valued_twk[] = {"--bidx", "--in", "--key", "--out", "--sector"};
+static const char *const hkx_flags_twk[] = {"--bidx", "--context", "--decrypt", "--encrypt", "--in", "--key", "--out", "--sector", "--v3"};
+static const char *const hkx_valued_twk[] = {"--bidx", "--context", "--in", "--key", "--out", "--sector"};
 static const char *const hkx_flags_verify[] = {"--algo", "--digest", "--in", "--min-rounds", "--pubkey", "--ring", "--sig"};
 static const char *const hkx_valued_verify[] = {"--algo", "--digest", "--in", "--min-rounds", "--pubkey", "--ring", "--sig"};
 
@@ -66,7 +64,6 @@ static const HkxFlagSet HKX_FLAG_SETS[] = {
     {"dgst", hkx_flags_dgst, 3, hkx_valued_dgst, 3},
     {"enc", hkx_flags_enc, 7, hkx_valued_enc, 6},
     {"encfile", hkx_flags_encfile, 4, hkx_valued_encfile, 4},
-    {"fpe", hkx_flags_fpe, 7, hkx_valued_fpe, 4},
     {"genpkey", hkx_flags_genpkey, 8, hkx_valued_genpkey, 8},
     {"kex", hkx_flags_kex, 7, hkx_valued_kex, 7},
     {"oprf-blind", hkx_flags_oprf_blind, 3, hkx_valued_oprf_blind, 3},
@@ -81,7 +78,7 @@ static const HkxFlagSet HKX_FLAG_SETS[] = {
     {"threshold-combine", hkx_flags_threshold_combine, 4, hkx_valued_threshold_combine, 4},
     {"threshold-commit", hkx_flags_threshold_commit, 3, hkx_valued_threshold_commit, 3},
     {"threshold-respond", hkx_flags_threshold_respond, 6, hkx_valued_threshold_respond, 6},
-    {"twk", hkx_flags_twk, 8, hkx_valued_twk, 5},
+    {"twk", hkx_flags_twk, 9, hkx_valued_twk, 6},
     {"verify", hkx_flags_verify, 7, hkx_valued_verify, 7},
 };
 static const int HKX_FLAG_SETS_N = (int)(sizeof(HKX_FLAG_SETS) / sizeof(HKX_FLAG_SETS[0]));
@@ -115,7 +112,6 @@ static const char HKX_HELP_SYNOPSIS[] =
     "                               hpke-nl3 hpke-stern-kem\n"
     "  encfile              --algo --in --key --out\n"
     "                       --algo: hske-nla1\n"
-    "  fpe                  --context --decrypt --encrypt --in --key --out --v3\n"
     "  genpkey              --algo --bits --kdf-iterations --level --out\n"
     "                       --passphrase --passphrase-file --xmss-height\n"
     "                       --algo: hcred hkex-gf hkex-rnl hpke hpke-nl hpke-nl3\n"
@@ -139,8 +135,8 @@ static const char HKX_HELP_SYNOPSIS[] =
     "  threshold-combine    --aggregate --out --partial --partials\n"
     "  threshold-commit     --commit-out --key --nonce-out\n"
     "  threshold-respond    --aggregate --commit --commits --key --nonce --out\n"
-    "  twk                  --bidx --decrypt --encrypt --in --key --out --sector\n"
-    "                       --v3\n"
+    "  twk                  --bidx --context --decrypt --encrypt --in --key --out\n"
+    "                       --sector --v3\n"
     "  verify               --algo --digest --in --min-rounds --pubkey --ring --sig\n"
     "                       --algo: hpks hpks-nl hpks-stern rnl-sigma nl-zkboo\n"
     "                               nl-zkbpp hpks-xmss hpks-wots hpks-ring hpks-t\n";

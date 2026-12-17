@@ -360,9 +360,13 @@ release to demonstrate it. If you kept a small-ring session key or a ciphertext 
 one, redo the handshake on v3.0.0 or later:
 
 ```
-herradura kex --algo hkex-rnl --our bob.pem --their alice_pub.pem --out bob_resp.pem
+herradura kex --algo hkex-rnl --their alice_pub.pem --out bob_resp.pem
 herradura kex --algo hkex-rnl --our alice.pem --their bob_resp.pem --out alice_sk.pem
 ```
+
+(The responder line carried `--our bob.pem` when this section was written.  Section 63
+removed it in v22.0.0 and `kex` now refuses it there, so the command above is the v22
+spelling -- the remediation itself is unchanged.)
 
 **Scope note:** `--bits N` below 256 is a demo and interop facility and was never at a
 security claim, so this is a correctness and interoperability fix, not a vulnerability.
@@ -2909,3 +2913,93 @@ ciphertext and a v21 CLI refuses a v20 one, and the hybrid fails the same way.
 **Why this is MAJOR.**  It changes what `--algo hpke-stern-kem` and
 `--algo hybrid-rnl-stern` produce and accept, and makes every existing KEM ciphertext
 and hybrid response unreadable (CLAUDE.md's version policy).
+
+---
+
+## 63. `kex` takes no `--our` on the HKEX-RNL responder step (v22.0.0)
+
+**Who is affected:** anyone whose scripts run the HKEX-RNL (or HYBRID-RNL-STERN) responder
+step — the one whose `--their` is a PUBLIC KEY and whose `--out` is a RESPONSE PEM —
+and the MCP server's `herradura_kex` callers.  **No stored data changes:** every key, every
+response and every session key keeps its format, and the initiator's side is untouched.
+**No re-encryption, and no key regeneration.**
+
+**What changed (TODO #456).** The responder publishes `hint[i]`, a 2-bit readout of
+`(s_B * lift(C_A))[i]` for `n/2` coefficients, and `C_A` comes from the peer.  A REUSED
+responder key is therefore recovered outright: two handshakes with a crafted `C_A`, or
+three whose `C_A`'s are each individually uniform over `Z_p^n` — the structure living in
+their difference, where no per-element guard can see it
+(`SecurityProofsCode/rnl_key_reuse.py`, `rnl_uniform_differential.py`; SecurityProofs-5.md
+§11.8.13–§11.8.14).  The responder never needed a stored key: `C_B = round_p(m_A * s_B)` is
+derived from the initiator's `m_blind`.  So it now samples `(s_B, C_B)` per handshake and
+`--our` is **refused** there, rather than ignored — a script that keeps passing one fails
+loudly instead of quietly handing over a key that is no longer read.
+
+| | before v22.0.0 | v22.0.0 |
+|---|---|---|
+| responder (`--their` = PUBLIC KEY) | `kex --algo hkex-rnl --our bob.pem --their alice_pub.pem --out resp.pem` | `kex --algo hkex-rnl --their alice_pub.pem --out resp.pem` |
+| initiator (`--their` = RESPONSE) | `kex --algo hkex-rnl --our alice.pem --their resp.pem --out sk.pem` | unchanged |
+| `--algo hkex-gf` | `--our` required | unchanged |
+| responder's key file | a long-lived `genpkey --algo hkex-rnl` key | none; sampled per handshake |
+
+- **What to change.**  Delete `--our <key>` from responder invocations.  Nothing replaces
+  it, and the responder needs no `genpkey` at all — only the initiator does.  In the MCP
+  server, omit `our` for that call; it is no longer a required property of
+  `herradura_kex`.
+- **`hybrid-rnl-stern`.**  The same change on its RNL half: its responder step drops
+  `--our` and keeps `--their-kem`.  Its initiator step keeps `--our` and `--our-kem`.
+- **What did not change.**  `genpkey --algo hkex-rnl` still mints initiator keys, in the
+  same format; `pkey --pubout` still derives the public key; wire artifacts are
+  byte-compatible across the change, so a v21 initiator and a v22 responder interoperate
+  in both directions.
+- **Library callers** are not affected by the CLI change, and are now responsible for the
+  same property themselves: a secret handed to `rnl_agree` in the responder role must be
+  used once.  `SECURITY.md`'s HKEX-RNL row says so.
+- **The responder's ring width now comes from the peer.**  It used to come from the
+  responder's own key, and a peer key at another width was refused (TODO #383).  With no
+  responder key there is nothing to compare against, so the responder answers at the
+  width of the public key it is given — including a demonstration width such as
+  `n = 256`, which `genpkey` warns about when the INITIATOR mints the key.  An initiator
+  can therefore only downgrade itself, since it holds the only long-lived key in the
+  exchange; a deployment that wants a floor must check the peer's public key before
+  invoking `kex`, as it would any other peer-supplied parameter.
+
+## 64. `fpe` is renamed to `twk --context` (v22.0.0)
+
+**What changed (TODO #443).**  The `fpe` subcommand is gone from all four CLIs.  The
+construction it named is reached as `twk --context STR`, and `fpe` itself now exits
+non-zero naming the replacement.
+
+**Nothing you stored needs re-encrypting.**  Only the command name changed: the same
+subkey derivation, the same domain tags (`0x20`, and `0x22` under `--v3`), the same 192
+steps.  `twk --context` reproduces and decrypts every ciphertext `fpe` ever wrote,
+which `CliTest/test_fpe_twk.sh` pins against vectors produced by the v21 build.
+
+| before (v21 and earlier) | after (v22.0.0) |
+|---|---|
+| `fpe --key K --context STR --encrypt --in P --out C` | `twk --key K --context STR --encrypt --in P --out C` |
+| `fpe --key K --context STR --decrypt --in C --out P` | `twk --key K --context STR --decrypt --in C --out P` |
+| `fpe --key K --context STR --v3 --encrypt ...` | `twk --key K --context STR --v3 --encrypt ...` |
+| `fpe --key K --encrypt ...` (no context) | `twk --key K --context "" --encrypt ...` |
+
+- **Why the name was wrong.**  It was never format-preserving encryption in the
+  SP 800-38G (FF1/FF3-1) sense: no radix, no length, no domain.  It maps exactly 32
+  bytes to 32 raw bytes, so a 16-digit card number came back as 32 bytes of binary.
+  TODO #242 (v4.0.0) fixed everything about it except the name.
+- **`--context` is refused together with `--sector`/`--bidx`.**  They are two different
+  permutations under two different tags (`0x20` against `0x21`), so no one value of the
+  tweak could serve both.  An empty `--context ""` is the former `fpe` with no context,
+  and still selects the context form.
+- **The library did NOT change.**  `fpe_encrypt` / `FpeEncrypt` / `FpeTwk.fpeEncrypt`
+  keep their names in C, Go, Python and Java, as do the 32-bit `fpe` demos: TODO #443
+  renamed the CLI surface, and renaming the API is a separate decision.  A caller
+  linking the library needs no change at all.
+- **SECURITY.md has two fewer rows.**  FPE and FPE-V3 are merged into the `twk` and
+  `twk --v3` rows, and with them the verdict "Broken as named -- do not use", which was
+  a judgement on the NAME.  **This is a rating change**: the context form is now carried
+  at `twk`'s rating (production-track, conjectured) at both versions.  No code changed
+  to earn it -- the construction has been twk's own derivation under a separate tag
+  since v4.0.0, with the key length-prefixed so `key || tweak` is unambiguous at any
+  tweak length, which is what makes twk's STPRP argument carry over to an
+  arbitrary-length context.  If you relied on the FPE row to keep this construction out
+  of a deployment, read the merged `twk` row before taking the new rating.

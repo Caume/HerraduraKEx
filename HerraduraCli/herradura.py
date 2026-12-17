@@ -26,8 +26,9 @@
 #   python3 herradura.py decfile --algo hske-nla1 --key sk.pem --in cipher.hkx --out plain.bin
 #
 # HKEX-RNL key exchange (2-round — Bob responds first, then Alice completes):
-#   # Step 1: Bob responds to Alice's public key
-#   python3 herradura.py kex --algo hkex-rnl --our bob.pem --their alice_pub.pem \
+#   # Step 1: Bob responds to Alice's public key.  NO --our, and one is refused
+#   #         (TODO #456): Bob's RNL private key is sampled for this handshake.
+#   python3 herradura.py kex --algo hkex-rnl --their alice_pub.pem \
 #                            --out bob_session.pem
 #   # Step 2: Alice completes using Bob's response
 #   python3 herradura.py kex --algo hkex-rnl --our alice.pem --their bob_session.pem \
@@ -2041,6 +2042,49 @@ def _rnl_derive_C(m_poly, s_poly, n):
     return _suite_mod._rnl_round(ms, RNLQ, RNLP)
 
 
+def _rnl_responder_keypair(m_A, n):
+    """TODO #456: the RESPONDER's RNL keypair, sampled fresh for this handshake.
+
+    The responder publishes hint[i], a 2-bit readout of (s_B * lift(C_A))[i],
+    for n/2 coefficients -- and C_A is PEER-SUPPLIED.  A reused s_B is
+    therefore recovered outright: three handshakes with C_A's that are each
+    individually UNIFORM over Z_p^n (a base and two copies shifted by 3p/8,
+    whose DIFFERENCE is the structure) read every coefficient of s_B directly,
+    and no per-element guard can see it.  v22.0.0 removed the responder's
+    `--our` for that reason, so there is no long-lived key to reuse.
+
+    The responder never needed one: C_B = round_p(m_A * s_B) is derived from
+    ALICE's m_blind, so the keypair is generated here, used once, and dropped.
+    `_rnl_keygen` returns exactly (s_B, C_B) -- its C is `_rnl_derive_C`'s.
+    """
+    return _rnl_keygen(m_A, n, RNLQ, RNLP, RNLB)
+
+
+def _rnl_no_responder_key(algo, our_path):
+    """Refuse `--our` on the responder step rather than ignoring it (TODO #456).
+
+    Ignoring it would leave every old script passing a key that is no longer
+    read -- a silent change of meaning for the one flag whose removal is the
+    fix.  The refusal names the replacement instead."""
+    if our_path is not None:
+        sys.exit(
+            f"kex {algo}: the responder step takes no --our (TODO #456): its "
+            f"HKEX-RNL private key is sampled per handshake and discarded, so "
+            f"there is no key to reuse.  Re-run without --our; `--their` stays "
+            f"the peer's PUBLIC KEY and `--out` the RESPONSE PEM.  (--our is "
+            f"still required for the initiator's completing step, where "
+            f"`--their` is a RESPONSE PEM.)")
+
+
+def _rnl_require_our(algo, our_path, role):
+    """The steps that DO read a stored key (TODO #456 left these untouched).
+
+    `--our` stopped being argparse-required when the responder stopped taking
+    one, so every step that still needs it says so itself."""
+    if our_path is None:
+        sys.exit(f"kex {algo}: --our required ({role})")
+
+
 # _rnl_validate_m_blind is imported from the suite above (TODO #261).  It used to
 # be a private copy here -- C, Go and Java all kept the equivalent in their SUITE,
 # so Python was the one language where a non-CLI caller could not reach the peer
@@ -3375,6 +3419,7 @@ def cmd_kex(args):
         return int.from_bytes(hfscx_256(raw), 'big')
 
     if algo == 'hkex-gf':
+        _rnl_require_our('hkex-gf', our_path, 'our HKEX-GF private key')
         our_algo,   our_ints   = _decode_privkey(our_path)
         their_algo, their_ints = _decode_pubkey(their_path)
         priv_int, _, nbits = our_ints
@@ -3399,17 +3444,15 @@ def cmd_kex(args):
 
         if their_label == _PUB_ALGOS['hkex-rnl']:
             # ── STEP 1: Bob responds to Alice's public key ──────────────────
-            # Bob has: s_B (private), reads C_A and m_A from Alice's pubkey.
-            # Re-derives C_B = round_p(m_A * s_B) using Alice's m_blind.
+            # Bob reads C_A and m_A from Alice's pubkey and SAMPLES s_B here
+            # (TODO #456: a reused responder key is recovered from the hint).
+            # C_B = round_p(m_A * s_B) comes out of the same keygen.
             # Generates n_B, applies contributory KDF, writes RESPONSE PEM.
-            our_algo, our_ints = _decode_privkey(our_path)
-            s_B, _, n, _ = _decode_rnl_privkey(our_ints)
-            C_A, m_A, n_their, n_a = _decode_rnl_pubkey(their_ints)
-            if n != n_their:
-                sys.exit(f"Ring size mismatch: ours n={n}, theirs n={n_their}")
+            _rnl_no_responder_key('hkex-rnl', our_path)
+            C_A, m_A, n, n_a = _decode_rnl_pubkey(their_ints)
             if not _rnl_validate_m_blind(m_A):
                 sys.exit("kex hkex-rnl: peer m_blind failed entropy check — possible substitution attack")
-            C_B       = _rnl_derive_C(m_A, s_B, n)
+            s_B, C_B  = _rnl_responder_keypair(m_A, n)
             if not _rnl_validate_pub(C_A):
                 sys.exit("kex hkex-rnl: peer C failed entropy check (rejected: degenerate key)")
             K_B, hint = _rnl_agree(s_B, C_A, RNLQ, RNLP, RNLPP, n, _rnl_key_bits(n))
@@ -3425,6 +3468,8 @@ def cmd_kex(args):
             # ── STEP 2: Alice completes the handshake ───────────────────────
             # Alice has: s_A (private), reads C_B, hint, n_B from Bob's response.
             # Applies contributory KDF with her n_A and Bob's n_B.
+            _rnl_require_our('hkex-rnl', our_path,
+                             "the initiator's own HKEX-RNL private key")
             our_algo, our_ints = _decode_privkey(our_path)
             s_A, m_A, n, n_a = _decode_rnl_privkey(our_ints)
             _, C_B, hint, n_resp, n_b = _decode_rnl_response(their_path)
@@ -3458,17 +3503,15 @@ def cmd_kex(args):
             if not args.their_kem:
                 sys.exit("kex hybrid-rnl-stern: --their-kem required "
                          "(Alice's HPKE-Stern-KEM public key)")
-            our_algo, our_ints = _decode_privkey(our_path)
-            s_B, _, n, _ = _decode_rnl_privkey(our_ints)
-            C_A, m_A, n_their, n_a = _decode_rnl_pubkey(their_ints)
-            if n != n_their:
-                sys.exit(f"Ring size mismatch: ours n={n}, theirs n={n_their}")
+            _rnl_no_responder_key('hybrid-rnl-stern', our_path)
+            C_A, m_A, n, n_a = _decode_rnl_pubkey(their_ints)
             if not _rnl_validate_m_blind(m_A):
                 sys.exit("kex hybrid-rnl-stern: peer m_blind failed entropy "
                          "check — possible substitution attack")
             h_pub, r_qc = _decode_kem_pubkey(args.their_kem)
 
-            C_B         = _rnl_derive_C(m_A, s_B, n)
+            # TODO #456: the RNL half's responder key is sampled per handshake.
+            s_B, C_B    = _rnl_responder_keypair(m_A, n)
             if not _rnl_validate_pub(C_A):
                 sys.exit("kex hybrid-rnl-stern: peer C failed entropy check (rejected: degenerate key)")
             K1, hint    = _rnl_agree(s_B, C_A, RNLQ, RNLP, RNLPP, n, _rnl_key_bits(n))
@@ -3489,6 +3532,8 @@ def cmd_kex(args):
             if not args.our_kem:
                 sys.exit("kex hybrid-rnl-stern: --our-kem required "
                          "(Alice's own HPKE-Stern-KEM private key)")
+            _rnl_require_our('hybrid-rnl-stern', our_path,
+                             "the initiator's own HKEX-RNL private key")
             our_algo, our_ints = _decode_privkey(our_path)
             s_A, m_A, n, n_a = _decode_rnl_privkey(our_ints)
             (_, C_B, hint_used, n_resp, n_b,
@@ -4588,26 +4633,27 @@ def _block32_in(path, cmd):
     return data
 
 
-def cmd_fpe(args):
-    key_int, nbits = _load_key(args.key)
-    _sym256_ok(nbits, 'fpe')
-    key_bytes = _fit(key_int, nbits // 8, 'key', 'pem')
-    ctx_bytes = args.context.encode() if args.context else b''
-    in_bytes  = _block32_in(getattr(args, 'in'), 'fpe')
-    P = BitArray(KEYBITS, int.from_bytes(in_bytes, 'big'))
-    v3 = getattr(args, 'v3', False)
-    if args.encrypt:
-        R = fpe_v3_encrypt(P, key_bytes, ctx_bytes) if v3 else \
-            fpe_encrypt(P, key_bytes, ctx_bytes)
-    else:
-        R = fpe_v3_decrypt(P, key_bytes, ctx_bytes) if v3 else \
-            fpe_decrypt(P, key_bytes, ctx_bytes)
-    out_bytes = R.uint.to_bytes(KEYBITS // 8, 'big')
-    if args.out == '-':
-        sys.stdout.buffer.write(out_bytes)
-    else:
-        with _open_out(args.out, 'wb') as f:
-            f.write(out_bytes)
+# TODO #443: `fpe` was never format-preserving encryption -- no radix, no
+# domain, 32 bytes to 32 raw bytes -- so it is renamed, not reimplemented.  The
+# construction and its tags (0x20, 0x22 under --v3) are unchanged and now live
+# under `twk --context`, so every ciphertext `fpe` ever wrote still decrypts.
+# Refused rather than silently aliased: a script that keeps calling `fpe` would
+# otherwise never learn the name it should be using.
+_FPE_RENAMED = (
+    "fpe: renamed to `twk --context STR` in v22.0.0 (TODO #443): it was never "
+    "format-preserving encryption in the SP 800-38G sense -- no radix, no domain, "
+    "32 bytes in and 32 raw bytes out.  The construction is unchanged, so "
+    "`twk --context STR` reproduces and decrypts every ciphertext `fpe` wrote "
+    "(pass --v3 if the original did); `fpe` with no --context is `twk --context \"\"`.")
+
+
+def _fpe_renamed(argv):
+    """Answer the retired `fpe` name before argparse does.  It runs ahead of
+    parse_args() on purpose: `fpe --key k --encrypt ...` would otherwise die as
+    an argparse usage error naming a flag, which says nothing about where the
+    subcommand went."""
+    if len(argv) > 1 and argv[1] == 'fpe':
+        sys.exit(_FPE_RENAMED)
 
 
 # ---------------------------------------------------------------------------
@@ -4615,10 +4661,42 @@ def cmd_fpe(args):
 # ---------------------------------------------------------------------------
 
 def cmd_twk(args):
+    ctx = getattr(args, 'context', None)
+    if ctx is not None:
+        # TODO #443: the context tweak, formerly the `fpe` subcommand.  Its own
+        # tag (0x20, 0x22 under --v3) and its own derivation, so it is a
+        # DIFFERENT permutation from the (sector, bidx) tweak below -- which is
+        # why the two tweak forms are refused together rather than merged.
+        if args.sector is not None or args.bidx is not None:
+            sys.exit('twk: --context takes neither --sector nor --bidx (TODO #443): '
+                     'they are separate tweak forms under separate tags, so no one '
+                     'value of the tweak could serve both')
+        ctx_bytes = ctx.encode()
+        in_bytes  = _block32_in(getattr(args, 'in'), 'twk')
+        key_int, nbits = _load_key(args.key)
+        _sym256_ok(nbits, 'twk')
+        key_bytes = _fit(key_int, nbits // 8, 'key', 'pem')
+        P = BitArray(KEYBITS, int.from_bytes(in_bytes, 'big'))
+        v3 = getattr(args, 'v3', False)
+        if args.encrypt:
+            R = fpe_v3_encrypt(P, key_bytes, ctx_bytes) if v3 else \
+                fpe_encrypt(P, key_bytes, ctx_bytes)
+        else:
+            R = fpe_v3_decrypt(P, key_bytes, ctx_bytes) if v3 else \
+                fpe_decrypt(P, key_bytes, ctx_bytes)
+        out_bytes = R.uint.to_bytes(KEYBITS // 8, 'big')
+        if args.out == '-':
+            sys.stdout.buffer.write(out_bytes)
+        else:
+            with _open_out(args.out, 'wb') as f:
+                f.write(out_bytes)
+        return
     # TODO #375: the tweak is sector_be64 || bidx_be32.  argparse int took
     # -1 and 2^32 here and the suite then died with an OverflowError traceback.
-    sector = _dec_range_arg(args.sector, 0, 2**64 - 1, 'twk', '--sector')
-    bidx = _dec_range_arg(args.bidx, 0, 2**32 - 1, 'twk', '--bidx')
+    sector = _dec_range_arg(args.sector if args.sector is not None else '0',
+                            0, 2**64 - 1, 'twk', '--sector')
+    bidx = _dec_range_arg(args.bidx if args.bidx is not None else '0',
+                          0, 2**32 - 1, 'twk', '--bidx')
     key_int, nbits = _load_key(args.key)
     _sym256_ok(nbits, 'twk')
     key_bytes = _fit(key_int, nbits // 8, 'key', 'pem')
@@ -4979,7 +5057,11 @@ def build_parser():
     kx = sub.add_parser('kex', help='Key exchange')
     kx.add_argument('--algo', required=True,
                     choices=['hkex-gf', 'hkex-rnl', 'hybrid-rnl-stern'])
-    kx.add_argument('--our',   required=True)
+    kx.add_argument('--our', default=None,
+                    help='Our own private key.  Required for --algo hkex-gf and '
+                         'for the initiator\'s completing step; REFUSED on the '
+                         'responder step, whose RNL private key is sampled per '
+                         'handshake (TODO #456).')
     kx.add_argument('--their', required=True)
     kx.add_argument('--out',   required=True)
     kx.add_argument('--kdf', default='none',
@@ -5163,33 +5245,22 @@ def build_parser():
     rd.add_argument('--out', default='-',
                     help='Output file (default: - = stdout)')
 
-    # fpe (78.A)
-    fp = sub.add_parser('fpe',
-                        help='Encrypt/decrypt a 256-bit block with a key+context tweak (78.A). NOT format-preserving in the FF1/FF3-1 sense: no radix, no domain — 32 bytes in, 32 raw bytes out. See SECURITY.md.')
-    fp.add_argument('--key',     required=True,
-                    help='256-bit session key: a SESSION KEY PEM or a 0x hex file')
-    fp.add_argument('--context', default='',
-                    help='Context/tweak string (optional)')
-    fp.add_argument('--in',     required=True, dest='in',
-                    help='Input file (exactly 32 bytes)')
-    fp.add_argument('--out',    default='-',
-                    help='Output file (raw 32 bytes); - for stdout')
-    fp.add_argument('--v3', action='store_true',
-                    help='Use the NL-FSCX v3 round (TODO #255) instead of v2. '
-                         'Separate subkey domain, so v3 output is not v2 output; '
-                         'decrypt with --v3 too.')
-    fp_mode = fp.add_mutually_exclusive_group(required=True)
-    fp_mode.add_argument('--encrypt', action='store_true')
-    fp_mode.add_argument('--decrypt', action='store_true')
+    # fpe (78.A) is no longer a subcommand: renamed to `twk --context` in
+    # v22.0.0 (TODO #443) and answered by _fpe_renamed() in main(), before
+    # argparse, so the old flags cannot turn the rename into a usage error.
 
     # twk (78.B)
     tw = sub.add_parser('twk',
-                        help='Tweakable wide-block encrypt/decrypt a 256-bit block (78.B)')
+                        help='Tweakable wide-block encrypt/decrypt a 256-bit block (78.B). The tweak is either --context STR (the former `fpe`, tag 0x20) or --sector/--bidx (tag 0x21), never both.')
     tw.add_argument('--key',    required=True,
                     help='256-bit session key: a SESSION KEY PEM or a 0x hex file')
-    tw.add_argument('--sector', default='0',
+    tw.add_argument('--context', default=None,
+                    help='Context/tweak string of any length — the former `fpe` tweak '
+                         '(TODO #443). Refused together with --sector/--bidx. Given '
+                         'empty it is the former `fpe` with no --context.')
+    tw.add_argument('--sector', default=None,
                     help='Sector number, decimal 0 to 2^64-1 (default 0)')
-    tw.add_argument('--bidx',   default='0',
+    tw.add_argument('--bidx',   default=None,
                     help='Block index within sector, decimal 0 to 2^32-1 (default 0)')
     tw.add_argument('--in',    required=True, dest='in',
                     help='Input file (exactly 32 bytes)')
@@ -5319,7 +5390,6 @@ _DISPATCH = {
     'decfile': cmd_decfile,
     'dgst':    cmd_dgst,
     'rand':         cmd_rand,
-    'fpe':          cmd_fpe,
     'twk':          cmd_twk,
     'oprf-blind':     cmd_oprf_blind,
     'oprf-eval':      cmd_oprf_eval,
@@ -5337,6 +5407,7 @@ _DISPATCH = {
 
 
 def main():
+    _fpe_renamed(sys.argv)          # TODO #443, before argparse
     parser = build_parser()
     args   = parser.parse_args()
     # TODO #422: HPKS-Ring is forgeable with no secret key (#415); sign and

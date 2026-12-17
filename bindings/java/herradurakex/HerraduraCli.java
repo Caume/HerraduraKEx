@@ -38,9 +38,10 @@ import java.util.Set;
  * aPAKE (augmented PAKE over HKEX-RNL + OPRF + ZKBoo-NL,
  * {@code pake-register}/{@code pake-demo} — {@link Hpake}, TODO #203).
  *
- * Also covers {@code fpe}/{@code twk} (78.A/78.B, plus their {@code --v3}
- * variants, TODO #255/#260 — {@link FpeTwk}): a 32-byte-block tweak cipher
- * and a tweakable wide-block cipher, both keyed by a session key PEM (the
+ * Also covers {@code twk}'s two tweak forms (78.A/78.B, plus their {@code --v3}
+ * variants, TODO #255/#260 — {@link FpeTwk}): {@code --context STR}, which was
+ * the {@code fpe} subcommand until TODO #443 renamed it in v22.0.0, and
+ * {@code --sector}/{@code --bidx}, both keyed by a session key PEM (the
  * same shape {@code enc}/{@code dec} use for {@code hske}); HPKS-T
  * (TODO #98/#106/#260 — {@link HpksT}), an n-of-n MuSig2-style
  * threshold/aggregate Schnorr signature over four phases —
@@ -74,11 +75,12 @@ import java.util.Set;
  * {@code enc/dec --aead} are implemented, as in the other three CLIs.
  *
  * Subcommands: genpkey, pkey, kex, enc, dec, sign, verify, dgst, encfile,
- * decfile, fpe, twk, threshold-commit, threshold-aggregate,
+ * decfile, twk, threshold-commit, threshold-aggregate,
  * threshold-respond, threshold-combine. PEM/DER wire format is byte-for-byte
  * compatible with the
  * Python/C/Go CLIs (via {@link Codec}). HKEX-RNL's {@code kex} is
- * two-round: Bob responds first ({@code --our} his priv key, {@code --their}
+ * two-round: Bob responds first (no {@code --our}, and one is refused -- his RNL
+ * private key is sampled for the handshake, TODO #456; {@code --their}
  * Alice's pub key) with an RNL RESPONSE PEM; Alice then completes
  * ({@code --our} her priv key, {@code --their} Bob's RNL RESPONSE PEM) into
  * a plain SESSION KEY PEM — matching the Python/C/Go CLIs' convention.
@@ -148,7 +150,7 @@ public final class HerraduraCli {
             case "rand":    cmdRand(opt);    break;
             case "encfile": cmdEncfile(opt); break;
             case "decfile": cmdDecfile(opt); break;
-            case "fpe":     cmdFpe(opt);     break;
+            case "fpe":     fpeRenamed();    break;
             case "twk":     cmdTwk(opt);     break;
             case "threshold-commit":    cmdThresholdCommit(opt);    break;
             case "threshold-aggregate": cmdThresholdAggregate(opt); break;
@@ -919,48 +921,81 @@ public final class HerraduraCli {
     /** HKEX-RNL is two-round: Bob (our=Bob priv, their=Alice pub) responds
      * first with an RNL RESPONSE PEM; Alice (our=Alice priv, their=Bob's
      * RNL RESPONSE) completes the handshake into a plain SESSION KEY PEM. */
-    private static void cmdKexRnl(Map<String, String> opt) throws IOException {
-        boolean sp800227 = "sp800227".equals(opt.get("kdf"));   // TODO #442
-        boolean kdfOn = !sp800227 && kdfRequested(opt);
-        String ourPath = req(opt, "our", "kex");
-        String theirPath = req(opt, "their", "kex");
-        String out = req(opt, "out", "kex");
+    /* TODO #456: the responder step takes no --our.  It publishes hint[i], a
+     * 2-bit readout of (s_B * lift(C_A))[i] for n/2 coefficients, and C_A is
+     * PEER-SUPPLIED, so a REUSED s_B is recovered outright -- three handshakes
+     * whose C_A's are each individually uniform over Z_p^n suffice, and no
+     * per-element guard sees it.  The responder never needed a stored key:
+     * C_B = round_p(m_A * s_B) is derived from ALICE's m_blind.  Refusing --our
+     * rather than ignoring it keeps an old script from silently passing a key
+     * that is no longer read. */
+    private static void kexNoResponderKey(String algo, String ourPath) {
+        if (ourPath != null) {
+            throw new CliError("kex " + algo + ": the responder step takes no --our "
+                + "(TODO #456): its HKEX-RNL private key is sampled per handshake and "
+                + "discarded, so there is no key to reuse.  Re-run without --our; "
+                + "`--their` stays the peer's PUBLIC KEY and `--out` the RESPONSE PEM.  "
+                + "(--our is still required for the initiator's completing step, where "
+                + "`--their` is a RESPONSE PEM.)");
+        }
+    }
 
+    /* The initiator's completing step, which DOES read a stored key: --our
+     * stopped being required up front when the responder stopped taking one. */
+    private static Codec.RnlPrivKey kexOurRnlKey(String algo, String ourPath)
+            throws IOException {
+        if (ourPath == null) {
+            throw new CliError("kex " + algo + ": --our required (the initiator's own "
+                + "HKEX-RNL private key)");
+        }
         String ourPem = readString(ourPath);
         Codec.PemBlock ourBlock = Codec.pemUnwrap(ourPem);
         if (!ourBlock.label.equals(Codec.PEM_HKEX_RNL_PRIV)) {
-            throw new CliError("kex hkex-rnl: --our must be an HKEX-RNL PRIVATE KEY, got " + ourBlock.label);
+            throw new CliError("kex " + algo + ": --our must be an HKEX-RNL PRIVATE KEY, got "
+                + ourBlock.label);
         }
-        Codec.RnlPrivKey our = Codec.decodeRnlPrivKey(ourPem);
+        return Codec.decodeRnlPrivKey(ourPem);
+    }
+
+
+    private static void cmdKexRnl(Map<String, String> opt) throws IOException {
+        boolean sp800227 = "sp800227".equals(opt.get("kdf"));   // TODO #442
+        boolean kdfOn = !sp800227 && kdfRequested(opt);
+        String ourPath = opt.get("our");          // TODO #456: responder takes none
+        String theirPath = req(opt, "their", "kex");
+        String out = req(opt, "out", "kex");
 
         String theirPem = readString(theirPath);
         Codec.PemBlock theirBlock = Codec.pemUnwrap(theirPem);
 
         if (theirBlock.label.equals(Codec.PEM_HKEX_RNL_PUB)) {
             // ── STEP 1: Bob responds to Alice's public key ──────────────
+            kexNoResponderKey("hkex-rnl", ourPath);
             Codec.RnlPubKey their = Codec.decodeRnlPubKey(theirPem);
-            if (our.n != their.n) {
-                throw new CliError("kex hkex-rnl: ring size mismatch (ours=" + our.n + ", theirs=" + their.n + ")");
-            }
             if (!HerraduraNl.rnlValidateMBlind(their.mBlind, HerraduraNl.RNLQ)) {
                 throw new CliError("kex hkex-rnl: peer m_blind failed entropy check — possible substitution attack");
             }
-            int[] cB = HerraduraNl.hkexRnlDeriveC(their.mBlind, our.s, our.n);
+            // TODO #456: sample (s_B, C_B = round_p(m_A * s_B)) for THIS
+            // handshake.  A stored s_B would be recovered from the hint.
+            HerraduraNl.RnlKeypair bob = HerraduraNl.rnlKeygen(
+                their.mBlind, their.n, HerraduraNl.RNLQ, HerraduraNl.RNLP, RNG);
+            int[] cB = bob.c;
             if (!HerraduraNl.rnlValidatePub(their.c)) {
                 throw new CliError("kex hkex-rnl: peer C failed entropy check (rejected: degenerate key)");
             }
             HerraduraNl.RnlAgreeResult agree = HerraduraNl.rnlAgree(
-                our.s, their.c, HerraduraNl.RNLQ, HerraduraNl.RNLP, HerraduraNl.RNLPP,
-                our.n, rnlKeyBits(our.n));
+                bob.s, their.c, HerraduraNl.RNLQ, HerraduraNl.RNLP, HerraduraNl.RNLPP,
+                their.n, rnlKeyBits(their.n));
             byte[] nB = new byte[32];
             RNG.nextBytes(nB);
-            BigInteger kB = HerraduraNl.rnlContributoryKdf(agree.key, rnlKeyBits(our.n), their.nA, nB);
+            BigInteger kB = HerraduraNl.rnlContributoryKdf(agree.key, rnlKeyBits(their.n), their.nA, nB);
             kB = sp800227
-                ? rnlSp800227Kdf(kB, their.c, their.mBlind, cB, agree.hint, our.n)
-                : applyKdf(kB, rnlSessionBits(our.n), kdfOn);
-            writeString(out, Codec.encodeRnlResponse(kB, cB, agree.hint, our.n, nB));
+                ? rnlSp800227Kdf(kB, their.c, their.mBlind, cB, agree.hint, their.n)
+                : applyKdf(kB, rnlSessionBits(their.n), kdfOn);
+            writeString(out, Codec.encodeRnlResponse(kB, cB, agree.hint, their.n, nB));
         } else if (theirBlock.label.equals(Codec.PEM_RNL_RESPONSE)) {
             // ── STEP 2: Alice completes the handshake ────────────────────
+            Codec.RnlPrivKey our = kexOurRnlKey("hkex-rnl", ourPath);
             Codec.RnlResponse resp = Codec.decodeRnlResponse(theirPem);
             if (our.n != resp.n) {
                 throw new CliError("kex hkex-rnl: ring size mismatch (ours=" + our.n + ", response=" + resp.n + ")");
@@ -996,8 +1031,11 @@ public final class HerraduraCli {
      * {@link HerraduraNl#hybridRnlSternCombine}, which binds both secrets to the
      * whole public transcript rather than naively hashing K1||K2.
      *
-     * <p>Each party therefore needs TWO keys: its HKEX-RNL keypair (--our /
-     * --their) and its QC-MDPC KEM keypair (--our-kem / --their-kem).
+     * <p>Alice therefore needs TWO stored keys: her HKEX-RNL keypair (--our /
+     * --their) and her QC-MDPC KEM keypair (--our-kem / --their-kem).  Bob stores
+     * NEITHER as a long-lived key: since v22.0.0 his RNL secret is sampled for the
+     * handshake (--our is refused on the responder step, TODO #456) and the KEM half
+     * only ever needed Alice's public key.
      *
      * <p>Demo-only, as in the other three CLIs: the KEM half's decoding-failure
      * rate at r = 523 is ~2^-8.6 where IND-CCA2 needs 2^-128 (SECURITY.md).
@@ -1007,63 +1045,56 @@ public final class HerraduraCli {
      */
     private static void cmdKexHybrid(Map<String, String> opt) throws IOException {
         boolean kdfOn = kdfRequested(opt);
-        String ourPath = req(opt, "our", "kex");
+        String ourPath = opt.get("our");          // TODO #456: responder takes none
         String theirPath = req(opt, "their", "kex");
         String out = req(opt, "out", "kex");
-
-        String ourPem = readString(ourPath);
-        Codec.PemBlock ourBlock = Codec.pemUnwrap(ourPem);
-        if (!ourBlock.label.equals(Codec.PEM_HKEX_RNL_PRIV)) {
-            throw new CliError("kex hybrid-rnl-stern: --our must be an HKEX-RNL PRIVATE KEY, got "
-                + ourBlock.label);
-        }
-        Codec.RnlPrivKey our = Codec.decodeRnlPrivKey(ourPem);
 
         String theirPem = readString(theirPath);
         Codec.PemBlock theirBlock = Codec.pemUnwrap(theirPem);
 
         if (theirBlock.label.equals(Codec.PEM_HKEX_RNL_PUB)) {
             // ── STEP 1: Bob responds — encapsulator for both components ──
+            kexNoResponderKey("hybrid-rnl-stern", ourPath);
             String theirKem = opt.get("their-kem");
             if (theirKem == null) {
                 throw new CliError("kex hybrid-rnl-stern: --their-kem required "
                     + "(Alice's HPKE-Stern-KEM public key)");
             }
             Codec.RnlPubKey their = Codec.decodeRnlPubKey(theirPem);
-            if (our.n != their.n) {
-                throw new CliError("kex hybrid-rnl-stern: ring size mismatch (ours=" + our.n
-                    + ", theirs=" + their.n + ")");
-            }
             if (!HerraduraNl.rnlValidateMBlind(their.mBlind, HerraduraNl.RNLQ)) {
                 throw new CliError("kex hybrid-rnl-stern: peer m_blind failed entropy check "
                     + "— possible substitution attack");
             }
             Codec.KemPubKey kemPub = Codec.decodeKemPubKey(readString(theirKem));
 
-            int[] cB = HerraduraNl.hkexRnlDeriveC(their.mBlind, our.s, our.n);
+            // TODO #456: the RNL half's responder keypair, sampled per handshake.
+            HerraduraNl.RnlKeypair bob = HerraduraNl.rnlKeygen(
+                their.mBlind, their.n, HerraduraNl.RNLQ, HerraduraNl.RNLP, RNG);
+            int[] cB = bob.c;
             if (!HerraduraNl.rnlValidatePub(their.c)) {
                 throw new CliError("kex hybrid-rnl-stern: peer C failed entropy check (rejected: degenerate key)");
             }
             HerraduraNl.RnlAgreeResult agree = HerraduraNl.rnlAgree(
-                our.s, their.c, HerraduraNl.RNLQ, HerraduraNl.RNLP, HerraduraNl.RNLPP,
-                our.n, rnlKeyBits(our.n));
+                bob.s, their.c, HerraduraNl.RNLQ, HerraduraNl.RNLP, HerraduraNl.RNLPP,
+                their.n, rnlKeyBits(their.n));
             byte[] nB = new byte[32];
             RNG.nextBytes(nB);
-            BigInteger k1 = HerraduraNl.rnlContributoryKdf(agree.key, rnlKeyBits(our.n),
+            BigInteger k1 = HerraduraNl.rnlContributoryKdf(agree.key, rnlKeyBits(their.n),
                                                             their.nA, nB);
-            k1 = applyKdf(k1, rnlSessionBits(our.n), kdfOn);
+            k1 = applyKdf(k1, rnlSessionBits(their.n), kdfOn);
 
             Stern.QcMdpcEncapResult enc = Stern.qcmdpcEncap(kemPub.hPub, RNG);
 
             int[] hintUsed = java.util.Arrays.copyOf(agree.hint,
-                Math.min(agree.hint.length, our.n / 2));
+                Math.min(agree.hint.length, their.n / 2));
             BigInteger k = HerraduraNl.hybridRnlSternCombine(
                 k1, enc.k, their.c, their.mBlind, cB, hintUsed,
-                kemPub.hPub, enc.syn, enc.c1, rnlSessionBits(our.n), Stern.QCMDPC_R);
-            writeString(out, Codec.encodeHybridResponse(k, cB, hintUsed, our.n, nB,
+                kemPub.hPub, enc.syn, enc.c1, rnlSessionBits(their.n), Stern.QCMDPC_R);
+            writeString(out, Codec.encodeHybridResponse(k, cB, hintUsed, their.n, nB,
                                                          enc.syn, enc.c1, Stern.QCMDPC_R));
         } else if (theirBlock.label.equals(Codec.PEM_HYBRID_RESPONSE)) {
             // ── STEP 2: Alice completes — decapsulator for the KEM half ──
+            Codec.RnlPrivKey our = kexOurRnlKey("hybrid-rnl-stern", ourPath);
             String ourKem = opt.get("our-kem");
             if (ourKem == null) {
                 throw new CliError("kex hybrid-rnl-stern: --our-kem required "
@@ -1158,7 +1189,7 @@ public final class HerraduraCli {
 
     /**
      * Throws unless {@code nbits} is 256 (TODO #356).  hske, hske-nla2,
-     * hske-nla3, fpe and twk agree across the four CLIs at 256 bits only: below
+     * hske-nla3 and twk (both tweak forms) agree across the four CLIs at 256 bits only: below
      * it C zero-extended the key while Go and Python ran at its width, and
      * NL-FSCX v2's inverse M^(n/2 - 1) is M^-1 only at powers of two.
      * MIGRATING.md §27.
@@ -2331,29 +2362,32 @@ public final class HerraduraCli {
     }
 
     // -----------------------------------------------------------------
-    // fpe / twk (78.A / 78.B, TODO #260) — mirrors herradura.py's cmd_fpe /
-    // cmd_twk and the C/Go CLIs' cmd_fpe / cmdFpe. NOT format-preserving in
-    // the FF1/FF3-1 sense: 32 raw bytes in, 32 raw bytes out. --key takes a
+    // twk (78.A / 78.B, TODO #260) — mirrors herradura.py's cmd_twk and the
+    // C/Go CLIs' cmd_twk / cmdTwk.  ONE subcommand with TWO tweak forms since
+    // TODO #443 (v22.0.0): --context STR (78.A, tag 0x20, the former `fpe`
+    // subcommand) and --sector/--bidx (78.B, tag 0x21).  They are different
+    // permutations and are refused on one command line.  NOT format-preserving
+    // in the FF1/FF3-1 sense: 32 raw bytes in, 32 raw bytes out, which is why
+    // the `fpe` name retired.  --key takes a
     // HERRADURA SESSION KEY PEM (the same shape enc/dec use for hske); --v3
     // selects the NL-FSCX v3 round (TODO #255) instead of v2 — separate
     // subkey domain, so decrypt must pass --v3 too if encrypt did.
     // -----------------------------------------------------------------
 
-    private static void cmdFpe(Map<String, String> opt) throws IOException {
-        boolean doEnc = opt.containsKey("encrypt");
-        boolean doDec = opt.containsKey("decrypt");
-        if (doEnc == doDec) throw new CliError("fpe: exactly one of --encrypt or --decrypt required");
-        BitArray key = loadKey(req(opt, "key", "fpe"));
-        sym256OK(key.size(), "fpe", "key");
-        byte[] keyBytes = key.toBytes();
-        byte[] ctx = opt.getOrDefault("context", "").getBytes(java.nio.charset.StandardCharsets.US_ASCII);
-        byte[] inBytes = block32(readBytes(req(opt, "in", "fpe")), "fpe");
-        boolean v3 = opt.containsKey("v3");
-        BitArray pBa = BitArray.fromBytes(inBytes, Herradura.N);
-          BitArray r = doEnc
-            ? (v3 ? FpeTwk.fpeV3Encrypt(pBa, keyBytes, ctx) : FpeTwk.fpeEncrypt(pBa, keyBytes, ctx))
-            : (v3 ? FpeTwk.fpeV3Decrypt(pBa, keyBytes, ctx) : FpeTwk.fpeDecrypt(pBa, keyBytes, ctx));
-        writeBytes(opt.getOrDefault("out", "-"), r.toBytes());
+    /** TODO #443: `fpe` was never format-preserving encryption -- no radix, no
+     *  domain, 32 bytes to 32 raw bytes -- so it is renamed, not reimplemented.
+     *  The construction and its tags (0x20, 0x22 under --v3) are unchanged and
+     *  now live under {@code twk --context}, so every ciphertext `fpe` ever
+     *  wrote still decrypts.  Refused rather than silently aliased: a script
+     *  still calling `fpe` would otherwise never learn the name it should use.
+     *  Takes no option map: it reads no flags, whatever follows the name. */
+    private static void fpeRenamed() {
+        throw new CliError(
+            "fpe: renamed to `twk --context STR` in v22.0.0 (TODO #443): it was never "
+            + "format-preserving encryption in the SP 800-38G sense -- no radix, no domain, "
+            + "32 bytes in and 32 raw bytes out.  The construction is unchanged, so "
+            + "`twk --context STR` reproduces and decrypts every ciphertext `fpe` wrote "
+            + "(pass --v3 if the original did); `fpe` with no --context is `twk --context \"\"`.");
     }
 
     /** THE numeric-flag parser (TODO #375, #380): a decimal integer from
@@ -2392,6 +2426,17 @@ public final class HerraduraCli {
         // parseLong / parseInt refused valid sectors >= 2^63 and indices >= 2^31
         // and accepted -1; the other CLIs wrapped.  The bit patterns below are
         // the unsigned values, which is what FpeTwk.twkTweak encodes.
+        // TODO #443: --context is the former `fpe` tweak.  Its own tag (0x20, 0x22
+        // under --v3) and its own derivation, so it is a DIFFERENT permutation from
+        // the (sector, bidx) tweak -- which is why the two forms are refused
+        // together rather than merged.  containsKey, not a non-empty value:
+        // `--context ""` is the former `fpe` with no --context.
+        boolean ctxGiven = opt.containsKey("context");
+        if (ctxGiven && (opt.containsKey("sector") || opt.containsKey("bidx")))
+            throw new CliError(
+                "twk: --context takes neither --sector nor --bidx (TODO #443): they are "
+                + "separate tweak forms under separate tags, so no one value of the tweak "
+                + "could serve both");
         long sector = opt.containsKey("sector")
             ? decRangeArg(opt.get("sector"), 0L, -1L, "twk", "--sector") : 0L;
         int bidx = opt.containsKey("bidx")
@@ -2402,9 +2447,17 @@ public final class HerraduraCli {
         byte[] inBytes = block32(readBytes(req(opt, "in", "twk")), "twk");
         boolean v3 = opt.containsKey("v3");
         BitArray pBa = BitArray.fromBytes(inBytes, Herradura.N);
-          BitArray r = doEnc
-            ? (v3 ? FpeTwk.twkV3Encrypt(pBa, keyBytes, sector, bidx) : FpeTwk.twkEncrypt(pBa, keyBytes, sector, bidx))
-            : (v3 ? FpeTwk.twkV3Decrypt(pBa, keyBytes, sector, bidx) : FpeTwk.twkDecrypt(pBa, keyBytes, sector, bidx));
+        BitArray r;
+        if (ctxGiven) {
+            byte[] ctx = opt.get("context").getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+            r = doEnc
+                ? (v3 ? FpeTwk.fpeV3Encrypt(pBa, keyBytes, ctx) : FpeTwk.fpeEncrypt(pBa, keyBytes, ctx))
+                : (v3 ? FpeTwk.fpeV3Decrypt(pBa, keyBytes, ctx) : FpeTwk.fpeDecrypt(pBa, keyBytes, ctx));
+        } else {
+            r = doEnc
+                ? (v3 ? FpeTwk.twkV3Encrypt(pBa, keyBytes, sector, bidx) : FpeTwk.twkEncrypt(pBa, keyBytes, sector, bidx))
+                : (v3 ? FpeTwk.twkV3Decrypt(pBa, keyBytes, sector, bidx) : FpeTwk.twkDecrypt(pBa, keyBytes, sector, bidx));
+        }
         writeBytes(opt.getOrDefault("out", "-"), r.toBytes());
     }
 

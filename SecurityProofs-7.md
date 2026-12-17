@@ -8,7 +8,7 @@
 > - **Part 2 — §2–§8** (SecurityProofs-2.md): Protocol Analysis · Security Analysis · Summary Tables · Quantum Attack Analysis · Experimental Code Index
 > - **Part 3 — §9–§10** (SecurityProofs-3.md): Non-Linear Proposals · v1.4.0 Migration
 > - **Part 4 — §11–§11.8.2** (SecurityProofs-4.md): Non-linearity and Post-quantum Extensions · NL-FSCX v1/v2 · HKEX-RNL
-> - **Part 5 — §11.8.3–§11.8.13** (SecurityProofs-5.md): PQ Signature Options · HPKE-Stern-KEM
+> - **Part 5 — §11.8.3–§11.8.14** (SecurityProofs-5.md): PQ Signature Options · HPKE-Stern-KEM
 > - **Part 6 — §11.9** (SecurityProofs-6.md): HFSCX-256-DM
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (this file): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
@@ -1028,7 +1028,10 @@ and an existing HPKE-Stern-KEM keypair (both from their own unmodified `genpkey`
 key-generation algorithm or PEM key format was introduced. Bob is ephemeral per session
 (a fresh HKEX-RNL keypair, matching HKEX-RNL's own existing two-round pattern):
 
-1. **Bob** (`--our` = his HKEX-RNL private key, `--their` = Alice's HKEX-RNL public key,
+1. **Bob** (no `--our`: since v22.0.0 the responder's HKEX-RNL private key is sampled for
+   the handshake and `kex` refuses a key file there, TODO #456 -- which is this shape's
+   per-session assumption made structural rather than conventional; `--their` = Alice's
+   HKEX-RNL public key,
    `--their-kem` = Alice's HPKE-Stern-KEM public key): computes $K_1$ exactly as plain
    `hkex-rnl` would, encapsulates against Alice's KEM public key to get $(K_2,
    \mathrm{syn})$, combines, and writes a new `HYBRID-RNL-STERN RESPONSE` PEM containing

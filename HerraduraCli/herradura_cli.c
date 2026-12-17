@@ -8,7 +8,9 @@
  *   herradura_cli pkey    --in alice.pem --text
  *   herradura_cli kex     --algo hkex-gf  --our alice.pem --their bob_pub.pem --out sk.pem
  *   herradura_cli kex     --algo hkex-gf  --our alice.pem --their bob_pub.pem --kdf hfscx-256 --out sk.pem
- *   herradura_cli kex     --algo hkex-rnl --our bob.pem   --their alice_pub.pem --out bob_resp.pem
+ *   herradura_cli kex     --algo hkex-rnl                 --their alice_pub.pem --out bob_resp.pem
+ *     (the responder takes NO --our and refuses one: TODO #456.  Its RNL private
+ *      key is sampled for the handshake and discarded with it.)
  *   herradura_cli kex     --algo hkex-rnl --our alice.pem --their bob_resp.pem  --out sk.pem
  *
  * PEM files are byte-for-byte compatible with HerraduraCli/herradura.py.
@@ -2930,6 +2932,33 @@ static void rnl_sp800227_kdf(uint8_t out[KEYBYTES], const uint8_t K[KEYBYTES],
  * kex
  * ───────────────────────────────────────────────────────────────────────────── */
 
+/* TODO #456: the responder step takes no --our.  It publishes hint[i], a 2-bit
+   readout of (s_B * lift(C_A))[i] for n/2 coefficients, and C_A is PEER-SUPPLIED,
+   so a REUSED s_B is recovered outright -- three handshakes whose C_A's are each
+   individually uniform over Z_p^n suffice, and no per-element guard sees it.
+   The responder never needed a stored key: C_B = round_p(m_A * s_B) is derived
+   from ALICE's m_blind.  Refusing --our rather than ignoring it keeps an old
+   script from silently passing a key that is no longer read. */
+static void kex_no_responder_key(const char *algo, const char *our_path)
+{
+    if (our_path)
+        dief("kex %s: the responder step takes no --our (TODO #456): its "
+             "HKEX-RNL private key is sampled per handshake and discarded, so "
+             "there is no key to reuse.  Re-run without --our; `--their` stays "
+             "the peer's PUBLIC KEY and `--out` the RESPONSE PEM.  (--our is "
+             "still required for the initiator's completing step, where "
+             "`--their` is a RESPONSE PEM.)", algo);
+}
+
+/* The steps that DO read a stored key: --our stopped being checked up front
+   when the responder stopped taking one (TODO #456). */
+static void kex_require_our(const char *algo, const char *our_path,
+                            const char *role)
+{
+    if (!our_path)
+        dievf("kex %s: --our required (%s)", algo, role);
+}
+
 static void cmd_kex(int argc, char **argv)
 {
     const char *algo       = get_arg(argc, argv, "--algo");
@@ -2939,8 +2968,12 @@ static void cmd_kex(int argc, char **argv)
     const char *kdf        = get_arg(argc, argv, "--kdf");
     const char *their_kem  = get_arg(argc, argv, "--their-kem");
     const char *our_kem    = get_arg(argc, argv, "--our-kem");
-    if (!algo || !our_path || !their_path || !out_path)
-        die("kex: --algo, --our, --their, --out required");
+    if (!algo || !their_path || !out_path)
+        die("kex: --algo, --their, --out required");
+    /* TODO #456: --our is no longer required here, because the RESPONDER step
+       does not take one -- its HKEX-RNL private key is sampled per handshake.
+       Every step that still reads a stored key requires it itself, and the
+       responder step REFUSES one (kex_no_responder_key below). */
     /* TODO #269: `none` is Python's DEFAULT value for this flag, and was a hard
        error here -- so a command line copied from the Python CLI's own help text
        failed against this one.  Accept it, and normalise it to "flag absent" so
@@ -2965,6 +2998,7 @@ static void cmd_kex(int argc, char **argv)
     /* ── HKEX-GF ─── */
     if (strcmp(algo, "hkex-gf") == 0) {
         PemKey our, their;
+        kex_require_our("hkex-gf", our_path, "our HKEX-GF private key");
         pem_key_load(&our,   our_path);
         pem_key_load(&their, their_path);
         if (our.n_items < 1)   die("kex: malformed our private key");
@@ -3015,14 +3049,11 @@ static void cmd_kex(int argc, char **argv)
 
         if (strcmp(their.label, PEM_HKEX_RNL_PUB) == 0) {
             /* ── Step 1: Bob responds to Alice's public key ── */
-            PemKey our; pem_key_load(&our, our_path);
-            if (our.n_items < 2)   die("kex rnl: malformed our private key");
+            kex_no_responder_key("hkex-rnl", our_path);
             if (their.n_items < 2) die("kex rnl: malformed their public key");
-            const int n = rnl_key_n(&our, 2, "kex rnl: our private key");
-            rnl_same_ring(n, rnl_key_n(&their, 2, "kex rnl: their public key"), "theirs");
+            const int n = rnl_key_n(&their, 2, "kex rnl: their public key");
 
-            rnl_poly_t s_B, m_A, C_A, C_B, ms;
-            poly_unpack(s_B, our.vals[0],   our.vlens[0],   n, 4);
+            rnl_poly_t s_B, m_A, C_A, C_B;
             poly_unpack(C_A, their.vals[0], their.vlens[0], n, 2);
             poly_unpack(m_A, their.vals[1], their.vlens[1], n, 4);
 
@@ -3032,14 +3063,14 @@ static void cmd_kex(int argc, char **argv)
             if (their.n_items >= 4 && their.vlens[3] <= KEYBYTES)
                 memcpy(n_A + KEYBYTES - their.vlens[3], their.vals[3], their.vlens[3]);
 
-            pem_key_free(&our); pem_key_free(&their);
+            pem_key_free(&their);
 
             if (!rnl_validate_m_blind(m_A, n))
                 die("kex hkex-rnl: peer m_blind failed entropy check — possible substitution attack");
 
-            /* Derive C_B = round_p(m_A * s_B) */
-            rnl_poly_mul_dim(ms, m_A, s_B, n);
-            rnl_round_dim(C_B, ms, RNL_Q, RNL_P, n);
+            /* TODO #456: sample (s_B, C_B = round_p(m_A * s_B)) for THIS
+               handshake.  A stored s_B would be recovered from the hint. */
+            rnl_keygen_dim(s_B, C_B, m_A, urnd, n);
 
             /* Compute K_B and hint via Peikert reconciliation */
             BitArray K_B = BA_INIT;
@@ -3104,10 +3135,14 @@ static void cmd_kex(int argc, char **argv)
             size_t il[6] = {lk, lc, lh, ln1, ln2, lnb};
             seq_and_write(it, il, 6, PEM_RNL_RESPONSE, out_path);
             explicit_bzero(n_B, KEYBYTES);
+            /* TODO #456: s_B belongs to this handshake only. */
+            explicit_bzero(s_B, sizeof(s_B));
             free(ic_der); free(inb_der);
 
         } else if (strcmp(their.label, PEM_RNL_RESPONSE) == 0) {
             /* ── Step 2: Alice completes the handshake ── */
+            kex_require_our("hkex-rnl", our_path,
+                            "the initiator's own HKEX-RNL private key");
             PemKey our; pem_key_load(&our, our_path);
             if (our.n_items < 2)   die("kex rnl: malformed our private key");
             if (their.n_items < 5) die("kex rnl: malformed RNL response");
@@ -3196,17 +3231,13 @@ static void cmd_kex(int argc, char **argv)
             /* ── Step 1: Bob responds — encapsulator for both components ── */
             if (!their_kem)
                 die("kex hybrid-rnl-stern: --their-kem required (Alice's HPKE-Stern-KEM public key)");
-            PemKey our; pem_key_load(&our, our_path);
-            if (our.n_items < 2)   die("kex hybrid-rnl-stern: malformed our private key");
+            kex_no_responder_key("hybrid-rnl-stern", our_path);
             if (their.n_items < 2) die("kex hybrid-rnl-stern: malformed their public key");
-            /* TODO #383 stage 4: the ring is our key's; the peer's must match
-             * (this branch read neither n until now) */
-            const int n = rnl_key_n(&our, 2, "kex hybrid-rnl-stern: our private key");
-            rnl_same_ring(n, rnl_key_n(&their, 2, "kex hybrid-rnl-stern: their public key"),
-                          "theirs");
+            /* TODO #383 stage 4 read the ring from our key; TODO #456 removed
+             * that key, so the peer's public key is the only ring there is. */
+            const int n = rnl_key_n(&their, 2, "kex hybrid-rnl-stern: their public key");
 
-            rnl_poly_t s_B, m_A, C_A, C_B, ms;
-            poly_unpack(s_B, our.vals[0],   our.vlens[0],   n, 4);
+            rnl_poly_t s_B, m_A, C_A, C_B;
             poly_unpack(C_A, their.vals[0], their.vlens[0], n, 2);
             poly_unpack(m_A, their.vals[1], their.vlens[1], n, 4);
 
@@ -3215,7 +3246,7 @@ static void cmd_kex(int argc, char **argv)
             if (their.n_items >= 4 && their.vlens[3] <= KEYBYTES)
                 memcpy(n_A + KEYBYTES - their.vlens[3], their.vals[3], their.vlens[3]);
 
-            pem_key_free(&our); pem_key_free(&their);
+            pem_key_free(&their);
 
             if (!rnl_validate_m_blind(m_A, n))
                 die("kex hybrid-rnl-stern: peer m_blind failed entropy check — possible substitution attack");
@@ -3223,8 +3254,8 @@ static void cmd_kex(int argc, char **argv)
             QcMdpcPub pub_kem;
             kem_pub_load(&pub_kem, their_kem);
 
-            rnl_poly_mul_dim(ms, m_A, s_B, n);
-            rnl_round_dim(C_B, ms, RNL_Q, RNL_P, n);
+            /* TODO #456: the RNL half's responder keypair, sampled per handshake. */
+            rnl_keygen_dim(s_B, C_B, m_A, urnd, n);
 
             BitArray K1 = BA_INIT;
             uint8_t hint[RNL_N / 8];
@@ -3298,12 +3329,16 @@ static void cmd_kex(int argc, char **argv)
             seq_and_write(it, il, 9, PEM_HYBRID_RESPONSE, out_path);
             explicit_bzero(n_B, KEYBYTES);
             explicit_bzero(K, KEYBYTES);
+            /* TODO #456: s_B belongs to this handshake only. */
+            explicit_bzero(s_B, sizeof(s_B));
             free(ic_der); free(inb_der);
 
         } else if (strcmp(their.label, PEM_HYBRID_RESPONSE) == 0) {
             /* ── Step 2: Alice completes — decapsulator for the KEM component ── */
             if (!our_kem)
                 die("kex hybrid-rnl-stern: --our-kem required (Alice's own HPKE-Stern-KEM private key)");
+            kex_require_our("hybrid-rnl-stern", our_path,
+                            "the initiator's own HKEX-RNL private key");
             PemKey our; pem_key_load(&our, our_path);
             if (our.n_items < 2)   die("kex hybrid-rnl-stern: malformed our private key");
             if (their.n_items < 9) die("kex hybrid-rnl-stern: malformed hybrid response");
@@ -3486,7 +3521,7 @@ static void load_sym_key_n(BitArray *K, const char *path, uint64_t *nbits_out)
     pem_key_free(&sk);
 }
 
-/* TODO #356: hske, hske-nla2, hske-nla3, fpe, twk and the duplexes agree across
+/* TODO #356: hske, hske-nla2, hske-nla3, twk (both forms) and the duplexes agree across
  * the four CLIs at 256 bits only.  This CLI is compiled for one KEYBITS and
  * used to zero-extend a narrower key into it while Python and Go ran at the
  * key's width, so cells of the cross-CLI matrix decrypted to garbage with exit
@@ -6181,12 +6216,12 @@ static void cmd_decfile(int argc, char **argv)
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
- * fpe — format-preserving encrypt / decrypt (78.A)
+ * fpe — retired name, refused (78.A is now `twk --context`; TODO #443)
  *   --encrypt | --decrypt  --key SK --context CTX --in FILE [--out FILE]
  *   Input/output: raw 32-byte block.  Key: HERRADURA SESSION KEY PEM or 0x hex, 256-bit.
  * ───────────────────────────────────────────────────────────────────────────── */
 
-/* TODO #377: fpe / twk map exactly one 32-byte block.  Longer input used to be
+/* TODO #377: twk maps exactly one 32-byte block, in either tweak form.  Longer input used to be
  * cut to its first 32 bytes (exit 0, nothing round-tripped) and shorter input
  * zero-padded -- on the right here, in Python and Java, on the LEFT in Go -- so
  * any other length is refused rather than reshaped. */
@@ -6199,42 +6234,20 @@ static void block32_ok(const char *cmd, size_t in_len)
     die(msg);
 }
 
-static void cmd_fpe(int argc, char **argv)
+/* TODO #443: `fpe` was never format-preserving encryption -- no radix, no
+ * domain, 32 bytes to 32 raw bytes -- so it is renamed, not reimplemented.  The
+ * construction and its tags (0x20, 0x22 under --v3) are unchanged and now live
+ * under `twk --context`, so every ciphertext `fpe` ever wrote still decrypts.
+ * Refused rather than silently aliased: a script still calling `fpe` would
+ * otherwise never learn the name it should use.  Answered in main() before the
+ * subcommand table, so it is a rename message and not "unknown command". */
+static void fpe_renamed(void)
 {
-    const char *key_path = get_arg(argc, argv, "--key");
-    const char *ctx_str  = get_arg(argc, argv, "--context");
-    const char *in_path  = get_arg(argc, argv, "--in");
-    const char *out_path = get_arg(argc, argv, "--out");
-    int do_enc = has_flag(argc, argv, "--encrypt");
-    int do_dec = has_flag(argc, argv, "--decrypt");
-    /* TODO #377: both mode flags used to encrypt; Python and Java refused. */
-    if (do_enc == do_dec) die("fpe: exactly one of --encrypt or --decrypt required");
-    if (!key_path) die("fpe: --key required");
-    if (!in_path)  die("fpe: --in required");
-    if (!ctx_str)  ctx_str = "";
-
-    BitArray K = BA_INIT;
-    load_sym_key(&K, key_path, "fpe");
-
-    size_t in_len;
-    uint8_t *in_buf = read_binary_file(in_path, &in_len);
-    block32_ok("fpe", in_len);
-    BitArray P = BA_INIT;
-    make_msg_ba(&P, in_buf, in_len);
-    free(in_buf);
-
-    /* --v3 selects the NL-FSCX v3 round (TODO #255).  Separate subkey domain,
-     * so v3 output is not v2 output; decrypt with --v3 too. */
-    const int v3 = has_flag(argc, argv, "--v3");
-    BitArray R = BA_INIT;
-    if (do_enc)
-        (v3 ? fpe_v3_encrypt : fpe_encrypt)(
-            &P, K.b, KEYBYTES, (const uint8_t *)ctx_str, strlen(ctx_str), &R);
-    else
-        (v3 ? fpe_v3_decrypt : fpe_decrypt)(
-            &P, K.b, KEYBYTES, (const uint8_t *)ctx_str, strlen(ctx_str), &R);
-
-    write_binary_file(out_path, R.b, KEYBYTES);
+    die("fpe: renamed to `twk --context STR` in v22.0.0 (TODO #443): it was never "
+        "format-preserving encryption in the SP 800-38G sense -- no radix, no domain, "
+        "32 bytes in and 32 raw bytes out.  The construction is unchanged, so "
+        "`twk --context STR` reproduces and decrypts every ciphertext `fpe` wrote "
+        "(pass --v3 if the original did); `fpe` with no --context is `twk --context \"\"`.");
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -6246,6 +6259,7 @@ static void cmd_fpe(int argc, char **argv)
 static void cmd_twk(int argc, char **argv)
 {
     const char *key_path    = get_arg(argc, argv, "--key");
+    const char *ctx_str     = get_arg(argc, argv, "--context");
     const char *sector_str  = get_arg(argc, argv, "--sector");
     const char *bidx_str    = get_arg(argc, argv, "--bidx");
     const char *in_path     = get_arg(argc, argv, "--in");
@@ -6256,6 +6270,14 @@ static void cmd_twk(int argc, char **argv)
     if (do_enc == do_dec) die("twk: exactly one of --encrypt or --decrypt required");
     if (!key_path)   die("twk: --key required");
     if (!in_path)    die("twk: --in required");
+    /* TODO #443: --context is the former `fpe` tweak.  Its own tag (0x20, 0x22
+     * under --v3) and its own derivation, so it is a DIFFERENT permutation from
+     * the (sector, bidx) tweak -- which is why the two forms are refused
+     * together rather than merged. */
+    if (ctx_str && (sector_str || bidx_str))
+        die("twk: --context takes neither --sector nor --bidx (TODO #443): they are "
+            "separate tweak forms under separate tags, so no one value of the tweak "
+            "could serve both");
     /* TODO #375: the tweak is sector_be64 || bidx_be32.  strtoull/strtoul with
      * no end check read "abc" as 0 and a cast wrapped --bidx mod 2^32, so two
      * command lines naming different blocks encrypted under one tweak. */
@@ -6274,7 +6296,14 @@ static void cmd_twk(int argc, char **argv)
 
     const int v3 = has_flag(argc, argv, "--v3");
     BitArray R = BA_INIT;
-    if (do_enc)
+    if (ctx_str) {
+        if (do_enc)
+            (v3 ? fpe_v3_encrypt : fpe_encrypt)(
+                &P, K.b, KEYBYTES, (const uint8_t *)ctx_str, strlen(ctx_str), &R);
+        else
+            (v3 ? fpe_v3_decrypt : fpe_decrypt)(
+                &P, K.b, KEYBYTES, (const uint8_t *)ctx_str, strlen(ctx_str), &R);
+    } else if (do_enc)
         (v3 ? twk_v3_encrypt : twk_encrypt)(&P, K.b, KEYBYTES, sector, bidx, &R);
     else
         (v3 ? twk_v3_decrypt : twk_decrypt)(&P, K.b, KEYBYTES, sector, bidx, &R);
@@ -7039,20 +7068,24 @@ static void usage(void)
 "    --seed instantiates; --state resumes/checkpoints a HERRADURA HDRBG STATE PEM.\n"
 "    Same seed+personalization+N is byte-identical across the Python/C/Go CLIs.\n"
 "\n"
-"  fpe (--encrypt|--decrypt) --key SK --context CTX --in FILE\n"
-"    Encrypt/decrypt a 32-byte block with a key+context tweak (78.A).\n"
-"    NOT format-preserving in the FF1/FF3-1 sense: no radix, no domain --\n"
-"    32 bytes in, 32 raw bytes out.  See SECURITY.md.\n"
-"    Key: HERRADURA SESSION KEY PEM.  CTX: arbitrary context string.\n"
-"    --v3: use the NL-FSCX v3 round (TODO #255).  Separate subkey domain, so v3\n"
-"    output is not v2 output; decrypt with --v3 too.\n"
-"\n"
-"  twk (--encrypt|--decrypt) --key SK [--sector N] [--bidx N] --in FILE\n"
-"    Tweakable wide-block cipher (78.B).  Unique tweak per (sector, block-index).\n"
-"    --sector: decimal 0..2^64-1, --bidx: decimal 0..2^32-1 (default 0 each);\n"
-"    any other value is refused, never wrapped.\n"
+"  twk (--encrypt|--decrypt) --key SK (--context CTX | [--sector N] [--bidx N]) --in FILE\n"
+"    Tweakable wide-block cipher over one 32-byte block, in TWO tweak forms:\n"
+"      --context CTX        arbitrary-length context tweak (78.A, tag 0x20).\n"
+"                           This was the `fpe` subcommand until v22.0.0\n"
+"                           (TODO #443); `fpe` is now refused by name.  The\n"
+"                           construction did not change, so this reproduces and\n"
+"                           decrypts every ciphertext `fpe` wrote.  It is NOT\n"
+"                           format-preserving in the FF1/FF3-1 sense: no radix,\n"
+"                           no domain -- 32 bytes in, 32 raw bytes out, which is\n"
+"                           why the old name retired.  See SECURITY.md.\n"
+"      --sector N --bidx N  per-(sector, block-index) tweak (78.B, tag 0x21).\n"
+"                           Decimal 0..2^64-1 and 0..2^32-1 (default 0 each);\n"
+"                           any other value is refused, never wrapped.\n"
+"    The two forms are DIFFERENT permutations under different tags, so passing\n"
+"    --context with --sector or --bidx is refused.\n"
 "    Key: HERRADURA SESSION KEY PEM.\n"
-"    --v3: use the NL-FSCX v3 round (TODO #255), as for fpe.\n"
+"    --v3: use the NL-FSCX v3 round (TODO #255), either form.  Separate subkey\n"
+"    domain, so v3 output is not v2 output; decrypt with --v3 too.\n"
 "\n"
 "  oprf-blind -> oprf-eval -> oprf-unblind\n"
 "    Client blinds its input (OPRF CLIENT STATE PEM); the server evaluates it\n"
@@ -7090,7 +7123,7 @@ int main(int argc, char **argv)
     if (strcmp(cmd, "rand")    == 0) { cmd_rand(argc, argv);    return 0; }
     if (strcmp(cmd, "encfile") == 0) { cmd_encfile(argc, argv); return 0; }
     if (strcmp(cmd, "decfile") == 0) { cmd_decfile(argc, argv); return 0; }
-    if (strcmp(cmd, "fpe")          == 0) { cmd_fpe(argc, argv);          return 0; }
+    if (strcmp(cmd, "fpe")          == 0) { fpe_renamed();                return 0; }
     if (strcmp(cmd, "twk")          == 0) { cmd_twk(argc, argv);          return 0; }
     if (strcmp(cmd, "oprf-blind")    == 0) { cmd_oprf_blind(argc, argv);    return 0; }
     if (strcmp(cmd, "oprf-eval")     == 0) { cmd_oprf_eval(argc, argv);     return 0; }

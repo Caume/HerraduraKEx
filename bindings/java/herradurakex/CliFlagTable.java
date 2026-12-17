@@ -24,7 +24,6 @@ final class CliFlagTable {
         m.put("dgst", new HashSet<>(Arrays.asList("algo", "in", "out")));
         m.put("enc", new HashSet<>(Arrays.asList("ad", "aead", "algo", "in", "key", "out", "pubkey")));
         m.put("encfile", new HashSet<>(Arrays.asList("algo", "in", "key", "out")));
-        m.put("fpe", new HashSet<>(Arrays.asList("context", "decrypt", "encrypt", "in", "key", "out", "v3")));
         m.put("genpkey", new HashSet<>(Arrays.asList("algo", "bits", "kdf-iterations", "level", "out", "passphrase", "passphrase-file", "xmss-height")));
         m.put("kex", new HashSet<>(Arrays.asList("algo", "kdf", "our", "our-kem", "out", "their", "their-kem")));
         m.put("oprf-blind", new HashSet<>(Arrays.asList("bits", "in", "out")));
@@ -39,7 +38,7 @@ final class CliFlagTable {
         m.put("threshold-combine", new HashSet<>(Arrays.asList("aggregate", "out", "partial", "partials")));
         m.put("threshold-commit", new HashSet<>(Arrays.asList("commit-out", "key", "nonce-out")));
         m.put("threshold-respond", new HashSet<>(Arrays.asList("aggregate", "commit", "commits", "key", "nonce", "out")));
-        m.put("twk", new HashSet<>(Arrays.asList("bidx", "decrypt", "encrypt", "in", "key", "out", "sector", "v3")));
+        m.put("twk", new HashSet<>(Arrays.asList("bidx", "context", "decrypt", "encrypt", "in", "key", "out", "sector", "v3")));
         m.put("verify", new HashSet<>(Arrays.asList("algo", "digest", "in", "min-rounds", "pubkey", "ring", "sig")));
         FLAGS = Collections.unmodifiableMap(m);
     }
@@ -75,7 +74,6 @@ final class CliFlagTable {
         "                               hpke-nl3 hpke-stern-kem\n" +
         "  encfile              --algo --in --key --out\n" +
         "                       --algo: hske-nla1\n" +
-        "  fpe                  --context --decrypt --encrypt --in --key --out --v3\n" +
         "  genpkey              --algo --bits --kdf-iterations --level --out\n" +
         "                       --passphrase --passphrase-file --xmss-height\n" +
         "                       --algo: hcred hkex-gf hkex-rnl hpke hpke-nl hpke-nl3\n" +
@@ -99,8 +97,8 @@ final class CliFlagTable {
         "  threshold-combine    --aggregate --out --partial --partials\n" +
         "  threshold-commit     --commit-out --key --nonce-out\n" +
         "  threshold-respond    --aggregate --commit --commits --key --nonce --out\n" +
-        "  twk                  --bidx --decrypt --encrypt --in --key --out --sector\n" +
-        "                       --v3\n" +
+        "  twk                  --bidx --context --decrypt --encrypt --in --key --out\n" +
+        "                       --sector --v3\n" +
         "  verify               --algo --digest --in --min-rounds --pubkey --ring --sig\n" +
         "                       --algo: hpks hpks-nl hpks-stern rnl-sigma nl-zkboo\n" +
         "                               nl-zkbpp hpks-xmss hpks-wots hpks-ring hpks-t\n";

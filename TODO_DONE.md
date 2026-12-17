@@ -30371,3 +30371,252 @@ No identifier, section title, protocol name or rating changed, so no spec census
 cross-language check is affected.
 
 Status: **DONE v21.0.2** — purpose stated in SECURITY.md, SecurityProofs.md and the gate runner; terminology left as the literature's, with the reasoning recorded above.
+
+---
+
+### #456: a reused long-lived HKEX-RNL key is recovered from the reconciliation hint
+
+Found while settling TODO #451's second prerequisite, and verified end-to-end:
+`SecurityProofsCode/rnl_key_reuse.py` recovers **every coefficient** of a long-lived
+HKEX-RNL private key in TWO handshakes, through the C, Go and Python CLIs on the real PEM
+wire, at `n = 256` and at the deployed `n = 1024`, for `--algo hkex-rnl` and (in C) for
+`--algo hybrid-rnl-stern`.  One handshake recovers exactly half.  The analysis is
+SecurityProofs-5.md §11.8.13 item 2; the mechanism:
+
+- the responder publishes `hint[i] = floor((8*K_poly[i] + q/4) / q) mod 4` for `n/2`
+  coefficients of `K_poly = s_B * lift(C_A)`, and `C_A` is PEER-SUPPLIED;
+- a `C_A` with one coefficient at `3p/8` — an odd eighth of `q`, so `+1` and `-1` land in
+  buckets differing mod 4 — and ones elsewhere turns each hint value into a direct readout
+  of one secret coefficient (`0 -> 0`, `3 -> +1`, `1 -> -1`), the fillers perturbing the
+  product by a few hundred against a bucket width of `q/8 = 8192`;
+- a second query moves the large coefficient to `x^(n/2)` and reads the rest through the
+  negacyclic wrap;
+- `rnl_validate_pub` and `rnl_validate_m_blind` both ACCEPT it: they bound non-sparseness
+  and range, which this `C_A` clears.
+
+**This is not a weakness in Ring-LWR and an ephemeral responder key is untouched.**  It is
+a protocol fact about publishing a reconciliation signal computed with a long-lived secret
+on attacker-chosen input, and the shipped usage is the vulnerable one: `genpkey --algo
+hkex-rnl` writes a key FILE, `kex` consumes it with `--our`, and no document requires it to
+be single-use.  SECURITY.md's HKEX-RNL row names the unauthenticated hint and `m_blind`'s
+dependence on the initiator's RNG, and says nothing about key lifetime.
+
+**This is a maintainer decision, and the rating hangs on it.**  TODO #451 left the HKEX-RNL
+row's "Production-track (conjectured PQ-resistant)" rating untouched on purpose, because
+the options are protocol changes rather than wording:
+
+- **document ephemerality only** — state that an HKEX-RNL private key is single-use and
+  that reuse is out of model.  Cheapest, and leaves a footgun the CLI does not prevent;
+- **enforce it** — make the responder refuse a key it has already answered with, or drop
+  long-lived RNL keys from `kex` entirely.  MAJOR: it removes a shipped usage;
+- **narrow the hint** — publish only the `key_bits/2 = 128` coefficients reconciliation
+  actually consumes instead of `n/2 = 512`.  Reduces the margin by 4x and is a wire-format
+  change (MAJOR), but does NOT fix the attack: 128 coefficients per query still recover the
+  key in eight.
+- **screen `C_A` for structure** — strengthen `rnl_validate_pub` beyond non-sparseness and
+  range.  Unproven: this `C_A` is easy to spot, but nothing bounds a stealthier one, and a
+  guard that must distinguish honest from adversarial ring elements is the hard shape.
+
+One thing is unresolved and should be settled before choosing, since it decides whether
+the first option is tenable:
+
+- whether an honest-looking UNIFORM `C_A` leaks recoverably over many sessions.  Each
+  session hands the attacker `1024` bits about `s_B` at the deployed `n` against a secret
+  of about `1536` bits of entropy, so the information is there; turning it into a recovery
+  needs lattice/belief-propagation work nobody has done here.  If it does, ephemerality is
+  not merely advisable but mandatory, and passive observation suffices.
+
+SETTLED (v21.0.2):
+
+- The second question — which callers reuse a key — is answered: ONLY `kex --our <key
+  file>` does, in all four CLIs and therefore through the MCP server.  `hpake_login_demo`
+  and the suite's `kex` demo both draw a fresh RNL keypair per call (`_rnl_keygen` on a
+  freshly sampled `m_blind`), so the inline reconciliation users are ephemeral and
+  untouched.  The exposure is exactly the long-lived key FILE.
+- The failure rate was re-derived exactly, replacing TODO #451's Hoeffding bound (loose by
+  17 orders of magnitude).  A read fails only if the filler sum `T` reaches `+-128`; `T` is
+  exactly `CBD(n/4)`, giving **0 at `n = 256`**, `2^-258` at `n = 512`, `2^-101.7` at the
+  deployed `n = 1024`.  `rnl_key_reuse.py` now computes it (`misread_probability`), attacks
+  the deployed `n = 1024` under `--quick` (CI never did), and adds a §8 per-read model
+  check with a stressed-filler case and a sign-dropped control.  Gate rate corrected to
+  5.1e-28.  None of this changes the remediation decision, which stays open below.
+
+RESOLVED (v22.0.0) — **enforce it**, the maintainer's choice among the four options, in
+the form that removes the key rather than detecting its reuse:
+
+- **The uniform-`C_A` question is settled, and it closed the screening option.**
+  `SecurityProofsCode/rnl_uniform_differential.py` (new findings gate) recovers every
+  coefficient of a reused `s_B` from `C_A`'s that are each INDIVIDUALLY UNIFORM over
+  `Z_p^n` — a base and two copies shifted by `3p/8`, so the structure is in their
+  DIFFERENCE: `K_1[i] - K_0[i] = ±L·s_B[(i-k) mod n]` with `L ≈ 3q/8` an ODD eighth, so
+  the published bucket index shifts by exactly 3, 1 or 0 for `s = +1, -1, 0`,
+  independently of the unknown base product.  Three handshakes, no lattice work, at
+  `n = 256` and the deployed `n = 1024`.  So **"screen `C_A` for structure" is not merely
+  unproven but unavailable**: a guard sees one ring element at a time, every query passes
+  `rnl_validate_pub`, and an octant chi-square puts them at 3–12 on 7 df beside 1776–7152
+  for the crafted `C_A`, against a 1% point of 18.48.  "Narrow the hint" still only
+  multiplies the query count.  SecurityProofs-5.md §11.8.14.
+- **What shipped.**  `kex --algo hkex-rnl` and `--algo hybrid-rnl-stern` REFUSE `--our` on
+  the responder step in all four CLIs and sample `(s_B, C_B)` per handshake.  Refused
+  rather than ignored, so an old script fails loudly rather than quietly passing a key
+  that is no longer read.  The responder never needed a stored key:
+  `C_B = round_p(m_A·s_B)` comes from the INITIATOR's `m_blind`.  The initiator's key is
+  untouched (she publishes no hint) and `--our` is still required for her completing step
+  and for `hkex-gf`.  MAJOR, `MIGRATING.md` §63; no stored artifact changes and a v21
+  initiator interoperates with a v22 responder both ways.
+- **Held by** `CliTest/test_rnl_responder_ephemeral.sh` (accept-control, the refusal by
+  name, the initiator's `--our`, freshness on the wire, a cross-CLI matrix) and by §7 of
+  both findings gates, which flipped from driving the attack to checking the path is gone.
+- **One capability traded away, knowingly:** the responder's ring width came from its own
+  key, so TODO #383 had it refuse a peer key at another width.  With no key it ADOPTS the
+  peer's ring instead; `test_width_matrix.sh`'s mixed-ring block now asserts that (answer
+  at the peer's ring, the matching initiator completes, a mismatched one is refused) in
+  place of the old responder-side refusal.  #383 stage 4 survives on the COMPLETE side,
+  which is where a stored key is still read, so an initiator can only downgrade itself.
+- **Left open deliberately:** the PASSIVE question (an attacker who only observes honest
+  sessions) still needs lattice or belief-propagation work, and is moot for the CLIs now
+  that no responder key outlives its handshake.  A library caller driving `rnl_agree` in
+  the responder role must still use its secret once; `SECURITY.md`'s HKEX-RNL row says so.
+
+Status: **DONE v22.0.0** — the responder's `--our` is refused and its keypair sampled per handshake, after a uniform-`C_A` differential showed no peer-value guard can work.
+
+---
+
+### #443: rename `fpe` to `twk --context`
+
+`fpe` is still not format-preserving encryption in the SP 800-38G sense: there is no
+radix and no domain, and it maps 32 bytes to 32 raw bytes (`MIGRATING.md` ~570,
+`SecurityProofs-7.md` §11.24, `SECURITY.md`'s `fpe` row, "broken as named").  TODO #242
+fixed its collision with `twk` and its subkey derivation, but scoped the naming out on
+purpose.  The construction is the same 192-step permutation as `twk` under its own tag
+(`0x20`; `0x22` for `--v3`), so only the name is wrong.
+
+**Options compared.**  Each changes the CLI surface 2.0.0 froze, so each is MAJOR with a
+`MIGRATING.md` entry.
+
+1. **Rename (recommended).**  Keeps every stored ciphertext readable if the tags stay.
+2. **Remove.**  This item used to say `twk` already covers the shape; that is only partly
+   true.  `fpe` takes a context of any length and `twk` only `(sector, bidx)`, and their
+   tags differ, so `twk` cannot decrypt `fpe` output.  Removal strands stored ciphertexts
+   and loses the arbitrary-length tweak.
+3. **Implement a real radix/length domain.**  FF1 is specified over AES, so one over this
+   suite's primitives would be "FF1-style", not FF1, and small domains need their own
+   analysis.  If it is ever wanted, file it separately under its own name.  Check the
+   status of FF3-1 in NIST's current SP 800-38G revision first.
+
+**Work for option 1.**
+
+- `twk --context STR` in all four CLIs, byte-identical to today's `fpe --context STR`
+  with and without `--v3`: the tags `0x20` / `0x22` and the derivation do not change.
+  It is refused together with `--sector` or `--bidx`.
+- `fpe` becomes a refused alias: non-zero exit, with the replacement command in the
+  message.  An `fpe` call with no context maps to `twk --context ""`, since plain `twk`
+  already means sector 0, block 0.
+- Decide whether the library functions (`fpe_encrypt`, `FpeEncrypt`, `FpeTwk.java`) and
+  the three 32-bit `fpe` demos are renamed in the same release.
+- Pin ciphertexts made by the old `fpe`, v2 and v3, and require `twk --context` to
+  reproduce and decrypt them in all four CLIs (`CliTest/test_fpe_twk.sh`,
+  `CliTest/test_v3_family.sh`).  Keep the `fpe`/`twk` non-collision test from #242.
+- Merge `SECURITY.md`'s FPE and FPE-V3 rows into the `twk` rows.  First confirm that
+  `twk`'s STPRP argument carries over to an arbitrary-length context; the
+  length-prefixed key makes `key || ctx` unambiguous, which is what it should need.
+- The `MIGRATING.md` entry changes commands only: no data needs re-encrypting.
+- Correct the `fpe` notes in `spec/generate_spec.py`, then regenerate.  They still say
+  `fpe` is "the SAME FUNCTION as twk" for a 12-byte context, which v4.0.0 fixed.  This
+  is wrong today, whichever option is taken.
+
+**RESOLVED (v22.0.0), option 1.**
+
+- **What shipped.**  `twk --context STR` in all four CLIs, byte-identical to the former
+  `fpe --context STR` with and without `--v3`: same derivation, same tags (`0x20`,
+  `0x22`), same 192 steps.  `fpe` exits non-zero naming the replacement, answered
+  BEFORE argument parsing so the old flags cannot turn the rename into a usage error,
+  and it is no longer a subcommand in any CLI -- the spec's extractors report
+  `twk --context`, which is what regenerated `cli_flag_table.h` and the three help
+  synopses.  `--context` is refused with `--sector`/`--bidx` (different permutations,
+  different tags); `--context ""` is the former `fpe` with no context, so the selector
+  is whether the flag was GIVEN.
+- **The library was NOT renamed**, which was the open sub-decision here: `fpe_encrypt`,
+  `FpeEncrypt`, `FpeTwk.java` and the three 32-bit `fpe` demos keep their names, since
+  the CLI surface was the thing the wrong name misled through.  `llms.txt` records the
+  divergence where it lists the symbol prefixes.
+- **Pinned**, as this item asked: `CliTest/test_fpe_twk.sh` carries three ciphertexts
+  made by the **v21 build's** `fpe` (v2, v3, empty context) under a fixed session key,
+  and every CLI must reproduce them byte for byte and decrypt them back.  That is the
+  whole claim the rename rests on, so the vectors deliberately come from the old build
+  rather than the new one.  The #242 non-collision test is kept, re-labelled by tweak
+  form; `test_v3_family.sh`, `test_sym_width.sh` and `test_arg_hygiene.sh` follow.
+  `test_sym_width.sh` mattered most: spelled as `fpe`, its "refuses a 128-bit key" rows
+  would have passed on the RENAME message instead of on the width check -- its own
+  accept-control caught that.
+- **SECURITY.md rows merged**, with the precondition this item set confirmed first:
+  both tweak forms call one `_fpe_twk_derive_b(ds, key, tweak)` differing only in `ds`,
+  with the key length-prefixed, so `key || tweak` is unambiguous at an arbitrary tweak
+  length and twk's STPRP argument carries over verbatim.  FPE and FPE-V3 fold into the
+  `twk` and `twk --v3` rows and the verdict "Broken as named" retires with the name.
+  **That is a rating change** -- the context form now sits at twk's production-track
+  (conjectured) rating at both versions, and `spec/`'s two `broken` statuses move with
+  it -- earned by the rename alone, not by any change to the cipher.  Recorded in
+  `MIGRATING.md` §64 so a deployment that relied on the FPE row sees it.
+- **Option 3 stays open under its own name:** a real radix/length domain would be
+  "FF1-style" over this suite's primitives, not FF1, and small domains need their own
+  analysis.  Nothing here forecloses it.
+- Corrected on the way through: `spec/generate_spec.py`'s `fpe` note claimed it was
+  "the SAME FUNCTION as twk" at a 12-byte context, false since v4.0.0's tag split and
+  wrong whichever option was taken.
+
+Status: **DONE v22.0.0** — renamed to `twk --context`; `fpe` refused by name, every old ciphertext still reproduces and decrypts, and SECURITY.md's two FPE rows merged into the `twk` rows.
+
+### #453: send HKEX-RNL's `m_blind` as a seed, not in full (low priority)
+
+**Priority: low.**  A wire-size improvement with no security finding behind it; do it
+only alongside another HKEX-RNL wire-format change, or when message size matters to a
+deployment.
+
+TODO #446's benchmark (`docs/BENCHMARKS.md`, "HKEX-RNL vs. ML-KEM") found that most of
+HKEX-RNL's byte gap against ML-KEM is `m_blind`.  The initiator's PUBLIC KEY carries it in
+full: 1024 coefficients at 4 bytes each, 4096 of its 6176 bytes.  ML-KEM sends a 32-byte
+seed and expands its public matrix from it.  Doing the same here would cut the initiator's
+message to about 2100 bytes (C at 2048, the seed, the nonce).  The total for an exchange
+would drop from 8384 to about 4300 bytes, still above ML-KEM-1024's 3136.
+
+What it involves:
+- Sample `a_rand` from a 32-byte seed through an expander instead of `rnl_rand_poly`'s
+  direct `/dev/urandom` reads, in all four ports.  The expander should be the suite's own
+  HFSCX-256-DS in counter mode under a new domain tag, with rejection sampling to
+  `[0, q)` as today.  Pin it in `KAT/sampler_replay.json`.
+- `m_blind`'s uniformity then rests on that expander as well as the initiator's RNG
+  (today only the RNG, TODO #89).  Write that down in SECURITY.md's HKEX-RNL row and
+  SecurityProofs-4.md, without changing the rating unless the argument requires it.
+- The PUBLIC KEY layout changes (`PEM_DER_ITEMS`, `PEM_DER_FIELD_CAPS`, the value rules,
+  `KAT/pem/`, `CliTest/` fixtures), and HYBRID-RNL-STERN's public key with it.  The
+  responder recomputes `m_blind` from the seed.
+- This breaks every stored HKEX-RNL public key, so it is **MAJOR**, with a `MIGRATING.md`
+  entry.
+- Optionally bit-pack C (12 bits a coefficient, 1536 bytes instead of 2048) in the same
+  break, which would bring the exchange to about 3300 bytes.
+
+**Cancelled (2026-12-17), by maintainer decision.**  The one condition the entry set for
+doing the work -- "do it only alongside another HKEX-RNL wire-format change" -- came up in
+v22.0.0 and was declined.  v22.0.0 is a MAJOR bump that touches HKEX-RNL (TODO #456 removed
+the responder's long-lived key), so the wire break could have ridden it at no extra cost in
+version numbers.  It was not taken, because v22.0.0 deliberately keeps the HKEX-RNL wire
+unchanged: a v21 initiator and a v22 responder interoperate in both directions, tested, and
+that property is worth more than the byte saving behind an item with no security finding.
+
+The analysis stands and nothing in it was refuted; what is cancelled is the plan to ship it.
+Two things a future item would inherit:
+
+* **The size figures remain correct.**  `m_blind` is still 4096 of the initiator's 6176
+  bytes (`docs/BENCHMARKS.md`, TODO #446), and a seed would still cut the exchange from
+  8384 to about 4300 bytes, or about 3300 with 12-bit packing of `C`.
+* **TODO #455 does not depend on this.**  Its reference to a seed-expanded `m_blind` was an
+  optimisation that would apply to a ring KEM too, not a prerequisite; that cross-reference
+  was reworded when this entry was cancelled so it no longer points at cancelled work.
+
+Reopening it means filing a new item, since the next HKEX-RNL wire break is where it
+belongs, and that break does not currently exist.
+
+Status: **DEPRECATED** — cancelled by maintainer decision; the HKEX-RNL wire stays as it is.
+The v22.0.0 break it could have ridden was declined on purpose to keep v21/v22 HKEX-RNL
+interoperability.  Analysis and size figures recorded above for any future wire break.

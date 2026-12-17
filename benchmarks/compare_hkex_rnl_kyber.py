@@ -148,9 +148,10 @@ def hkex_rnl_wire(tmp):
     run = lambda *a: subprocess.run([CLI, *a], check=True, capture_output=True)  # noqa: E731
     run("genpkey", "--algo", "hkex-rnl", "--out", p("a.pem"))
     run("pkey", "--in", p("a.pem"), "--pubout", "--out", p("a_pub.pem"))
-    run("genpkey", "--algo", "hkex-rnl", "--out", p("b.pem"))
-    run("kex", "--algo", "hkex-rnl", "--our", p("b.pem"), "--their", p("a_pub.pem"),
-        "--out", p("resp.pem"))
+    # TODO #456: the responder holds no long-lived key -- it samples one for the
+    # handshake -- so there is no b.pem to generate and `kex` refuses `--our` here.
+    # The measured sizes are unaffected: both come from a_pub.pem and resp.pem.
+    run("kex", "--algo", "hkex-rnl", "--their", p("a_pub.pem"), "--out", p("resp.pem"))
     # PUBLIC KEY = (C, m_blind, n, nonce); RESPONSE = (K_B, C_B, hint, n, hint_len, n_B).
     pub = _pem_fields(p("a_pub.pem"))
     resp = _pem_fields(p("resp.pem"))

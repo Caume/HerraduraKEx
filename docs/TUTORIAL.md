@@ -827,17 +827,17 @@ BigInteger rc3 = HerraduraNl.nlFscxRevolveV3Inv(ct3, key3, HerraduraNl.R3_VALUE)
 
 The primitive above ships with five constructions on top of it, each added
 alongside its v2 counterpart rather than replacing it. Three are `--algo`
-values; `fpe` and `twk` take a `--v3` flag instead, because both are already
-reached by subcommand rather than by tag and a second pair of subcommands would
-have doubled that surface.
+values; `twk`'s two tweak forms take a `--v3` flag instead, because both are
+already reached by subcommand rather than by tag and a second pair of
+subcommands would have doubled that surface.
 
 | v2 | v3 | how | implementations |
 |---|---|---|---|
 | `hske-nla2` | `hske-nla3` | `--algo` | C, Go, Python, Java |
 | `hpke-nl` | `hpke-nl3` | `--algo`, own PEM labels | C, Go, Python, Java |
 | `hske-duplex` | `hske-duplex3` | `--algo` | C, Go, Python, Java |
-| `fpe` | `fpe --v3` | flag | C, Go, Python, Java |
-| `twk` | `twk --v3` | flag | C, Go, Python, Java |
+| `twk --context` | `twk --context --v3` | flag | C, Go, Python, Java |
+| `twk --sector/--bidx` | `twk --v3` | flag | C, Go, Python, Java |
 
 ```bash
 # alice_sk.pem is the HKEX-GF session key from the quickstart; msg.bin is any file
@@ -862,14 +862,17 @@ $CLI dec --algo hske-duplex3 --key alice_sk.pem --in ct.pem  --ad hdr --out out.
 # The two flag-selected variants.  --v3 changes the subkey domain as well as the
 # round, so a v3 ciphertext will not decrypt without --v3 — and, being an
 # unauthenticated permutation, it fails by returning wrong bytes, not an error.
-$CLI fpe --v3 --encrypt --key alice_sk.pem --context ctx --in msg.bin --out ct.bin
-$CLI fpe --v3 --decrypt --key alice_sk.pem --context ctx --in ct.bin  --out out.bin
+# TODO #443 (v22.0.0): this was `fpe --v3` until v22; `fpe` is now refused by
+# name, and the construction and its tag are unchanged, so old ciphertexts
+# still decrypt here.
+$CLI twk --v3 --encrypt --key alice_sk.pem --context ctx --in msg.bin --out ct.bin
+$CLI twk --v3 --decrypt --key alice_sk.pem --context ctx --in ct.bin  --out out.bin
 $CLI twk --v3 --encrypt --key alice_sk.pem --sector 7 --bidx 3 --in msg.bin --out ct.bin
 $CLI twk --v3 --decrypt --key alice_sk.pem --sector 7 --bidx 3 --in ct.bin  --out out.bin
 ```
 
 **Cost.** In the shipped C implementation the v3 round is about 1.16× the v2
-round, so at 160 rounds against v2's 192 `hske-nla3`, `fpe --v3` and `twk --v3`
+round, so at 160 rounds against v2's 192 `hske-nla3`, `twk --context --v3` and `twk --v3`
 come out at roughly 0.97× — no slower. The two exceptions are `hske-duplex3`,
 ~1.45× because its sponge runs 80 permutation rounds against v2's 64, and
 `hpke-nl3`, ~2.92× because `hpke-nl`'s deployed wire format runs only
@@ -1034,8 +1037,10 @@ $CLI genpkey --algo hkex-rnl --out alice_rnl.pem
 $CLI pkey    --in alice_rnl.pem --pubout --out alice_rnl_pub.pem
 $CLI genpkey --algo hkex-rnl --out bob_rnl.pem
 
-# Round 1 — Bob sees Alice's public key and produces a RESPONSE PEM
-$CLI kex --algo hkex-rnl --our bob_rnl.pem --their alice_rnl_pub.pem \
+# Round 1 — Bob sees Alice's public key and produces a RESPONSE PEM.
+# No --our: Bob's RNL private key is sampled for this handshake and discarded
+# (TODO #456 — a reused responder key is recovered from the hint it publishes).
+$CLI kex --algo hkex-rnl --their alice_rnl_pub.pem \
          --out bob_resp.pem
 
 # Round 2 — Alice sees Bob's response and derives the session key

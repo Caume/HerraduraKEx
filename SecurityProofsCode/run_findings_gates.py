@@ -386,6 +386,26 @@ SAMPLED_GATES = {
         "section 8's sign-dropped control are exact; section 8 also predicts each "
         "read from s_B directly and requires it to match, right or wrong, which at "
         "a stressed filler holds across hundreds of real misreads"),
+    "rnl_uniform_differential.py": ("negligible", 3.2e-6,
+        "Section 3's verdict is an exact count of recovered coefficients, so it "
+        "fails only when a READING is wrong, and a reading is wrong only at the "
+        "q/8 boundary: q is odd, 8*lift(3p/8) misses 3q by a band of 3, and the "
+        "reading flips when (8*K_0[i] + q/4) mod q lands in that band AND the "
+        "coefficient is non-zero -- p1 = 0.5 * 3/65537 = 2.3e-5 per reading "
+        "(`boundary_rate`).  That event depends on the BASE product alone, so a "
+        "second delta off the same base repeats it; the gate therefore votes "
+        "THREE INDEPENDENT bases, wrong at 3*p1^2 = 1.6e-9 per coefficient, and "
+        "section 3 runs at n = 256 and n = 1024: 1.6e-6 + 4.0e-7 = 2.0e-6.  "
+        "Section 6 measures p1 itself on a SINGLE base and bounds its count by "
+        "that Binomial's 1e-9 upper tail, so it adds 1e-9 and fails a model "
+        "wrong by an order of magnitude rather than tolerating one.  Section 2's "
+        "chi-square is a 1% point over 7 df on uniform draws: 0.01 per query "
+        "would dominate everything, so it is scored against the CRAFTED C_A's "
+        "contrast (chi-square > 100 against the 18.48 point, a 1e-3 margin at "
+        "the widths run, and 1776-7152 measured) rather than on the queries' own "
+        "absolute values -- call it 1.2e-6 together.  Sections 1, 4, 5 and 7 are "
+        "exact: an accept-control, two controls whose thresholds are n/2 against "
+        "measured values near n/4, and the CLI refusals"),
     "hkex_gf_test.py": ("negligible", 1.2e-6,
         "Test 3 gates `hits == 0` where Eve's linear attack succeeds only by "
         "collision, at 2^-n over TRIALS = 5000 at n = 32: 5000 * 2^-32.  Its "

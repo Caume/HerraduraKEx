@@ -154,7 +154,7 @@ ${CLI[py]} pkey --in "$TMP/ra.pem" --pubout --out "$TMP/rap.pem" >/dev/null 2>&1
 ${CLI[py]} genpkey --algo hkex-rnl --out "$TMP/rb.pem" >/dev/null 2>&1
 
 for r in "${LANGS[@]}"; do
-    if ! ${CLI[$r]} kex --algo hkex-rnl --kdf hfscx-256 --our "$TMP/rb.pem" \
+    if ! ${CLI[$r]} kex --algo hkex-rnl --kdf hfscx-256 \
              --their "$TMP/rap.pem" --out "$TMP/resp_$r.pem" >/dev/null 2>&1; then
         fail "hkex-rnl responder $r: --kdf hfscx-256 response failed"
         continue
@@ -184,7 +184,7 @@ done
 # sides passing the same --kdf is a protocol requirement, not a formality.
 echo "=== hkex-rnl: mismatched --kdf must not agree ==="
 for l in "${LANGS[@]}"; do
-    ${CLI[$l]} kex --algo hkex-rnl --kdf hfscx-256 --our "$TMP/rb.pem" \
+    ${CLI[$l]} kex --algo hkex-rnl --kdf hfscx-256 \
                --their "$TMP/rap.pem" --out "$TMP/mm_resp_$l.pem" >/dev/null 2>&1
     ${CLI[$l]} kex --algo hkex-rnl --our "$TMP/ra.pem" \
                --their "$TMP/mm_resp_$l.pem" --out "$TMP/mm_sess_$l.pem" >/dev/null 2>&1
@@ -216,7 +216,7 @@ done
 # for a CLI that refuses the value everywhere -- and refuse it on hkex-gf, where
 # it is undefined.  Whether the keys AGREE is test_rnl_sp800227_kdf.sh's job.
 for l in "${LANGS[@]}"; do
-    if ${CLI[$l]} kex --algo hkex-rnl --kdf sp800227 --our "$TMP/rb.pem" \
+    if ${CLI[$l]} kex --algo hkex-rnl --kdf sp800227 \
                  --their "$TMP/rap.pem" --out "$TMP/sp_$l.pem" >/dev/null 2>&1; then
         pass "kex $l: --kdf sp800227 accepted on hkex-rnl (accept-control)"
     else
