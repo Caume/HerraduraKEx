@@ -30566,3 +30566,57 @@ purpose.  The construction is the same 192-step permutation as `twk` under its o
   wrong whichever option was taken.
 
 Status: **DONE v22.0.0** — renamed to `twk --context`; `fpe` refused by name, every old ciphertext still reproduces and decrypts, and SECURITY.md's two FPE rows merged into the `twk` rows.
+
+### #453: send HKEX-RNL's `m_blind` as a seed, not in full (low priority)
+
+**Priority: low.**  A wire-size improvement with no security finding behind it; do it
+only alongside another HKEX-RNL wire-format change, or when message size matters to a
+deployment.
+
+TODO #446's benchmark (`docs/BENCHMARKS.md`, "HKEX-RNL vs. ML-KEM") found that most of
+HKEX-RNL's byte gap against ML-KEM is `m_blind`.  The initiator's PUBLIC KEY carries it in
+full: 1024 coefficients at 4 bytes each, 4096 of its 6176 bytes.  ML-KEM sends a 32-byte
+seed and expands its public matrix from it.  Doing the same here would cut the initiator's
+message to about 2100 bytes (C at 2048, the seed, the nonce).  The total for an exchange
+would drop from 8384 to about 4300 bytes, still above ML-KEM-1024's 3136.
+
+What it involves:
+- Sample `a_rand` from a 32-byte seed through an expander instead of `rnl_rand_poly`'s
+  direct `/dev/urandom` reads, in all four ports.  The expander should be the suite's own
+  HFSCX-256-DS in counter mode under a new domain tag, with rejection sampling to
+  `[0, q)` as today.  Pin it in `KAT/sampler_replay.json`.
+- `m_blind`'s uniformity then rests on that expander as well as the initiator's RNG
+  (today only the RNG, TODO #89).  Write that down in SECURITY.md's HKEX-RNL row and
+  SecurityProofs-4.md, without changing the rating unless the argument requires it.
+- The PUBLIC KEY layout changes (`PEM_DER_ITEMS`, `PEM_DER_FIELD_CAPS`, the value rules,
+  `KAT/pem/`, `CliTest/` fixtures), and HYBRID-RNL-STERN's public key with it.  The
+  responder recomputes `m_blind` from the seed.
+- This breaks every stored HKEX-RNL public key, so it is **MAJOR**, with a `MIGRATING.md`
+  entry.
+- Optionally bit-pack C (12 bits a coefficient, 1536 bytes instead of 2048) in the same
+  break, which would bring the exchange to about 3300 bytes.
+
+**Cancelled (2026-12-17), by maintainer decision.**  The one condition the entry set for
+doing the work -- "do it only alongside another HKEX-RNL wire-format change" -- came up in
+v22.0.0 and was declined.  v22.0.0 is a MAJOR bump that touches HKEX-RNL (TODO #456 removed
+the responder's long-lived key), so the wire break could have ridden it at no extra cost in
+version numbers.  It was not taken, because v22.0.0 deliberately keeps the HKEX-RNL wire
+unchanged: a v21 initiator and a v22 responder interoperate in both directions, tested, and
+that property is worth more than the byte saving behind an item with no security finding.
+
+The analysis stands and nothing in it was refuted; what is cancelled is the plan to ship it.
+Two things a future item would inherit:
+
+* **The size figures remain correct.**  `m_blind` is still 4096 of the initiator's 6176
+  bytes (`docs/BENCHMARKS.md`, TODO #446), and a seed would still cut the exchange from
+  8384 to about 4300 bytes, or about 3300 with 12-bit packing of `C`.
+* **TODO #455 does not depend on this.**  Its reference to a seed-expanded `m_blind` was an
+  optimisation that would apply to a ring KEM too, not a prerequisite; that cross-reference
+  was reworded when this entry was cancelled so it no longer points at cancelled work.
+
+Reopening it means filing a new item, since the next HKEX-RNL wire break is where it
+belongs, and that break does not currently exist.
+
+Status: **DEPRECATED** — cancelled by maintainer decision; the HKEX-RNL wire stays as it is.
+The v22.0.0 break it could have ridden was declined on purpose to keep v21/v22 HKEX-RNL
+interoperability.  Analysis and size figures recorded above for any future wire break.
