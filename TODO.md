@@ -109,4 +109,31 @@ Answer in a short analysis before any code:
 
 **This is a maintainer decision** once the analysis exists.
 
+**The analysis exists as of v22.0.1** -- SecurityProofs-10.md §11.99, gated by
+`SecurityProofsCode/rnl_kem_lwr.py`.  Every question above is answered; what is left is
+the decision.  In brief:
+
+- **Construction and moduli.** Saber's shape, one message bit per coefficient at scale
+  (q+1)/2, with (p, T) = (1024, 8).
+- **Failure rate.** Bounded below 2^-307 per ciphertext against the FO proof's 2^-128
+  bar, by Chernoff over laws enumerated across all 65537 residues (an upper bound, which
+  is the direction the proof needs).  p = 512 clears nothing at any T, so p = 1024 is the
+  smallest power of two that works.  The finding behind it: HKEX-RNL needs p = 4096 for
+  RECONCILIATION, not for the ring -- a KEM's error budget is q/4 rather than q/8.
+- **Hardness.** The existing Core-SVP estimate transfers: beta is unchanged at m = 2n, so
+  the ciphertext's second sample does not help the binding attack.  The lower modulus
+  raises the estimate to ~241 classical / ~219 quantum bits.  It also inherits that
+  estimate's caveats, being the same in-repo estimator.
+- **Hashes.** Tags 0x16-0x19 are free for G, H, K and the expander.  An expander is
+  REQUIRED here (FO re-encrypts, so s' must be a function of m), which is what #453's
+  cancelled seed expansion would have been; `_HcredTape` already has the shape.
+- **The hybrid.** Answered as a prohibition: this KEM must NOT become HYBRID-RNL-STERN's
+  second half, because both halves would then rest on the same ring at the same q.  #451's
+  resolution is untouched.
+- **Sizes.** pk 1312 B, ct 1376 B bit-packed -- both under ML-KEM-1024's 1568.
+
+So the decision is: build it as a new `--algo` (MINOR, four ports, PEM labels, KATs, spec
+rows, plus the tagged expander), or record that the ring will not carry a KEM and close
+this.  Nothing ships until that is made.
+
 Status: **OPEN**

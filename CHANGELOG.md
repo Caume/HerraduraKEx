@@ -2,6 +2,52 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [22.0.1] - 2026-12-17
+
+**TODO #455 (analysis landed; the decision is still open): a KEM on HKEX-RNL's ring.**
+SecurityProofs-10.md gains §11.99 and `SecurityProofsCode/rnl_kem_lwr.py` joins the
+findings gates (135 now).  The question was whether the deployed ring -- n = 1024,
+q = 65537, CBD(1) secrets -- carries a Saber-style LWR KEM, reusing its ~206 Core-SVP
+bits instead of adding a problem family.  It does, and the useful part is which modulus
+it carries one at.
+
+- **Reconciliation, not the ring, is what forces p = 4096.**  The suite holds HKEX-RNL
+  there because p = 1024 costs it "~1 failure in 1500".  A KEM does not reconcile: it
+  needs its error inside q/4 rather than an eighth of q, and publishes no hint.  At
+  p = 1024 the same ring, secrets and arithmetic give a decapsulation-failure rate
+  bounded below 2^-307 against the FO proof's 2^-128 bar.  p = 512 clears nothing at
+  any compression level, so p = 1024 is the smallest power of two that works -- and it
+  works by about 180 bits.
+- **The bound is an upper bound by construction.**  q is prime, so the rounding error
+  is not uniform on a window; the gate walks all 65537 residues for its exact law, then
+  bounds the tail by Chernoff over the exact MGF.  That can only overstate the failure
+  rate, which is the direction an FO proof needs.
+- **The ciphertext's second LWR sample does not move Core-SVP**, and the lower modulus
+  raises it.  beta is identical at m = n and m = 2n at both moduli -- the primal
+  attack's optimal embedding already wants fewer than n samples -- so the existing
+  estimate transfers rather than needing redoing.  At p = 1024 the KEM sits at ~241
+  classical / ~219 quantum bits against the key exchange's ~206 / ~187.  Both figures
+  come from the same in-repo estimator, so the KEM also inherits its caveats, including
+  that it is not externally reviewed.
+- **A prohibition for the hybrid.**  HYBRID-RNL-STERN's value is that its halves rest on
+  different problem families.  Pairing this KEM with HKEX-RNL would put both halves on
+  the same ring at the same q, so one lattice advance would take both -- a two-key
+  construction, not a hybrid.  Its place is as an alternative to HKEX-RNL or beside a
+  code-based half, never as HKEX-RNL's partner.  TODO #451's resolution is untouched.
+- **What it would need that the key exchange does not:** a deterministic expander.  FO
+  re-encrypts and compares, so s' must be a function of m, where HKEX-RNL samples from
+  the OS.  That makes TODO #453's seed expansion -- cancelled in v22.0.0 as an optional
+  wire saving -- mandatory for a KEM.  The shape already ships: `_HcredTape` is a
+  counter-mode HFSCX-256 expander over this same q, needing only a DS tag of its own.
+  Tags 0x16-0x19 are free for G, H, K and the expander, following #450's method.
+- Sizes, bit-packed, at (p, T) = (1024, 8): public key 1312 B, ciphertext 1376 B -- both
+  under ML-KEM-1024's 1568, and about a quarter of HKEX-RNL's 6176-byte initiator
+  message.  Most of that last gap is #453's subject, not this construction's doing.
+
+No rating moves and no code ships: whether to build it is the maintainer's decision, so
+#455 stays OPEN with its analysis question answered.  Part 10 is now §11.43-§11.99 (189
+math expressions); findings gates: 135.
+
 ## [22.0.0] - 2026-12-16
 
 Two closed items, both breaking the CLI surface 2.0.0 froze, folded into one MAJOR
