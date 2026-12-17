@@ -618,7 +618,7 @@ For the Herradura NL variants, non-linearity is introduced by **NL-FSCX**:
 - **NL-FSCX v2** (used in HSKE-NL-A2, HPKE-NL): an invertible non-linear map
   applied at the start and end of the orbit, composing with the linear FSCX core
   to yield an overall non-linear permutation.
-- **NL-FSCX v3** (used in HSKE-NL-A3, `twk --v3`, `fpe --v3`, `hpke-nl3`): v2's
+- **NL-FSCX v3** (used in HSKE-NL-A3, `twk --v3`, `twk --context --v3`, `hpke-nl3`): v2's
   round with a χ layer added (the non-linear step Keccak uses), applied to
   disjoint rows of 5 and 7 bits.  Every row is active in every round, which is
   what let its trail bound be proven at the deployed width (TODO #257); it is the

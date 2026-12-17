@@ -4632,26 +4632,27 @@ def _block32_in(path, cmd):
     return data
 
 
-def cmd_fpe(args):
-    key_int, nbits = _load_key(args.key)
-    _sym256_ok(nbits, 'fpe')
-    key_bytes = _fit(key_int, nbits // 8, 'key', 'pem')
-    ctx_bytes = args.context.encode() if args.context else b''
-    in_bytes  = _block32_in(getattr(args, 'in'), 'fpe')
-    P = BitArray(KEYBITS, int.from_bytes(in_bytes, 'big'))
-    v3 = getattr(args, 'v3', False)
-    if args.encrypt:
-        R = fpe_v3_encrypt(P, key_bytes, ctx_bytes) if v3 else \
-            fpe_encrypt(P, key_bytes, ctx_bytes)
-    else:
-        R = fpe_v3_decrypt(P, key_bytes, ctx_bytes) if v3 else \
-            fpe_decrypt(P, key_bytes, ctx_bytes)
-    out_bytes = R.uint.to_bytes(KEYBITS // 8, 'big')
-    if args.out == '-':
-        sys.stdout.buffer.write(out_bytes)
-    else:
-        with _open_out(args.out, 'wb') as f:
-            f.write(out_bytes)
+# TODO #443: `fpe` was never format-preserving encryption -- no radix, no
+# domain, 32 bytes to 32 raw bytes -- so it is renamed, not reimplemented.  The
+# construction and its tags (0x20, 0x22 under --v3) are unchanged and now live
+# under `twk --context`, so every ciphertext `fpe` ever wrote still decrypts.
+# Refused rather than silently aliased: a script that keeps calling `fpe` would
+# otherwise never learn the name it should be using.
+_FPE_RENAMED = (
+    "fpe: renamed to `twk --context STR` in v22.0.0 (TODO #443): it was never "
+    "format-preserving encryption in the SP 800-38G sense -- no radix, no domain, "
+    "32 bytes in and 32 raw bytes out.  The construction is unchanged, so "
+    "`twk --context STR` reproduces and decrypts every ciphertext `fpe` wrote "
+    "(pass --v3 if the original did); `fpe` with no --context is `twk --context \"\"`.")
+
+
+def _fpe_renamed(argv):
+    """Answer the retired `fpe` name before argparse does.  It runs ahead of
+    parse_args() on purpose: `fpe --key k --encrypt ...` would otherwise die as
+    an argparse usage error naming a flag, which says nothing about where the
+    subcommand went."""
+    if len(argv) > 1 and argv[1] == 'fpe':
+        sys.exit(_FPE_RENAMED)
 
 
 # ---------------------------------------------------------------------------
@@ -4659,10 +4660,42 @@ def cmd_fpe(args):
 # ---------------------------------------------------------------------------
 
 def cmd_twk(args):
+    ctx = getattr(args, 'context', None)
+    if ctx is not None:
+        # TODO #443: the context tweak, formerly the `fpe` subcommand.  Its own
+        # tag (0x20, 0x22 under --v3) and its own derivation, so it is a
+        # DIFFERENT permutation from the (sector, bidx) tweak below -- which is
+        # why the two tweak forms are refused together rather than merged.
+        if args.sector is not None or args.bidx is not None:
+            sys.exit('twk: --context takes neither --sector nor --bidx (TODO #443): '
+                     'they are separate tweak forms under separate tags, so no one '
+                     'value of the tweak could serve both')
+        ctx_bytes = ctx.encode()
+        in_bytes  = _block32_in(getattr(args, 'in'), 'twk')
+        key_int, nbits = _load_key(args.key)
+        _sym256_ok(nbits, 'twk')
+        key_bytes = _fit(key_int, nbits // 8, 'key', 'pem')
+        P = BitArray(KEYBITS, int.from_bytes(in_bytes, 'big'))
+        v3 = getattr(args, 'v3', False)
+        if args.encrypt:
+            R = fpe_v3_encrypt(P, key_bytes, ctx_bytes) if v3 else \
+                fpe_encrypt(P, key_bytes, ctx_bytes)
+        else:
+            R = fpe_v3_decrypt(P, key_bytes, ctx_bytes) if v3 else \
+                fpe_decrypt(P, key_bytes, ctx_bytes)
+        out_bytes = R.uint.to_bytes(KEYBITS // 8, 'big')
+        if args.out == '-':
+            sys.stdout.buffer.write(out_bytes)
+        else:
+            with _open_out(args.out, 'wb') as f:
+                f.write(out_bytes)
+        return
     # TODO #375: the tweak is sector_be64 || bidx_be32.  argparse int took
     # -1 and 2^32 here and the suite then died with an OverflowError traceback.
-    sector = _dec_range_arg(args.sector, 0, 2**64 - 1, 'twk', '--sector')
-    bidx = _dec_range_arg(args.bidx, 0, 2**32 - 1, 'twk', '--bidx')
+    sector = _dec_range_arg(args.sector if args.sector is not None else '0',
+                            0, 2**64 - 1, 'twk', '--sector')
+    bidx = _dec_range_arg(args.bidx if args.bidx is not None else '0',
+                          0, 2**32 - 1, 'twk', '--bidx')
     key_int, nbits = _load_key(args.key)
     _sym256_ok(nbits, 'twk')
     key_bytes = _fit(key_int, nbits // 8, 'key', 'pem')
@@ -5211,33 +5244,22 @@ def build_parser():
     rd.add_argument('--out', default='-',
                     help='Output file (default: - = stdout)')
 
-    # fpe (78.A)
-    fp = sub.add_parser('fpe',
-                        help='Encrypt/decrypt a 256-bit block with a key+context tweak (78.A). NOT format-preserving in the FF1/FF3-1 sense: no radix, no domain — 32 bytes in, 32 raw bytes out. See SECURITY.md.')
-    fp.add_argument('--key',     required=True,
-                    help='256-bit session key: a SESSION KEY PEM or a 0x hex file')
-    fp.add_argument('--context', default='',
-                    help='Context/tweak string (optional)')
-    fp.add_argument('--in',     required=True, dest='in',
-                    help='Input file (exactly 32 bytes)')
-    fp.add_argument('--out',    default='-',
-                    help='Output file (raw 32 bytes); - for stdout')
-    fp.add_argument('--v3', action='store_true',
-                    help='Use the NL-FSCX v3 round (TODO #255) instead of v2. '
-                         'Separate subkey domain, so v3 output is not v2 output; '
-                         'decrypt with --v3 too.')
-    fp_mode = fp.add_mutually_exclusive_group(required=True)
-    fp_mode.add_argument('--encrypt', action='store_true')
-    fp_mode.add_argument('--decrypt', action='store_true')
+    # fpe (78.A) is no longer a subcommand: renamed to `twk --context` in
+    # v22.0.0 (TODO #443) and answered by _fpe_renamed() in main(), before
+    # argparse, so the old flags cannot turn the rename into a usage error.
 
     # twk (78.B)
     tw = sub.add_parser('twk',
-                        help='Tweakable wide-block encrypt/decrypt a 256-bit block (78.B)')
+                        help='Tweakable wide-block encrypt/decrypt a 256-bit block (78.B). The tweak is either --context STR (the former `fpe`, tag 0x20) or --sector/--bidx (tag 0x21), never both.')
     tw.add_argument('--key',    required=True,
                     help='256-bit session key: a SESSION KEY PEM or a 0x hex file')
-    tw.add_argument('--sector', default='0',
+    tw.add_argument('--context', default=None,
+                    help='Context/tweak string of any length — the former `fpe` tweak '
+                         '(TODO #443). Refused together with --sector/--bidx. Given '
+                         'empty it is the former `fpe` with no --context.')
+    tw.add_argument('--sector', default=None,
                     help='Sector number, decimal 0 to 2^64-1 (default 0)')
-    tw.add_argument('--bidx',   default='0',
+    tw.add_argument('--bidx',   default=None,
                     help='Block index within sector, decimal 0 to 2^32-1 (default 0)')
     tw.add_argument('--in',    required=True, dest='in',
                     help='Input file (exactly 32 bytes)')
@@ -5367,7 +5389,6 @@ _DISPATCH = {
     'decfile': cmd_decfile,
     'dgst':    cmd_dgst,
     'rand':         cmd_rand,
-    'fpe':          cmd_fpe,
     'twk':          cmd_twk,
     'oprf-blind':     cmd_oprf_blind,
     'oprf-eval':      cmd_oprf_eval,
@@ -5385,6 +5406,7 @@ _DISPATCH = {
 
 
 def main():
+    _fpe_renamed(sys.argv)          # TODO #443, before argparse
     parser = build_parser()
     args   = parser.parse_args()
     # TODO #422: HPKS-Ring is forgeable with no secret key (#415); sign and

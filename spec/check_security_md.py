@@ -72,8 +72,12 @@ ROW_PROTOCOLS = {
     "HCRED":                                ["hcred"],
     # TODO #241 split the former "HDRBG / FPE / tweakable-wide-block" placeholder
     # row into three real rows, one verdict each -- they turned out not to share one.
-    "FPE":                                  ["fpe"],
-    "Tweakable wide-block":                 ["twk"],
+    # TODO #443 (v22.0.0) merged FPE back into the `twk` rows: `fpe` became
+    # `twk --context`, and "broken as named" was a verdict on the NAME, so after
+    # the rename the two tweak forms share one rating again.  Not a reversal of
+    # #241: that split a placeholder covering THREE unrelated constructions,
+    # and HDRBG still has its own row.
+    "Tweakable wide-block":                 ["twk", "fpe"],
     "HDRBG":                                ["hdrbg"],
     # TODO #255: the NL-FSCX v3 family.  Each is a separate construction with a
     # separate subkey domain and its own rating, so each gets its own row rather
@@ -81,8 +85,7 @@ ROW_PROTOCOLS = {
     "HSKE-NL-A3":                           ["hske-nla3"],
     "HSKE-Duplex-V3":                       ["hske-duplex3"],
     "HPKE-NL3":                             ["hpke-nl3"],
-    "FPE-V3":                               ["fpe-v3"],
-    "Tweakable wide-block V3":              ["twk-v3"],
+    "Tweakable wide-block V3":              ["twk-v3", "fpe-v3"],
 }
 
 # SECURITY.md status prose -> the spec/ status values compatible with it.  Matched

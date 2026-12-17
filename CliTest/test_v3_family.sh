@@ -5,7 +5,8 @@
 #   hske-nla3      C, Go, Python, Java   (--algo)
 #   hpke-nl3       C, Go, Python, Java   (--algo, own PEM labels)
 #   hske-duplex3   C, Go, Python, Java   (--algo; TODO #260 added Java's duplex in v5.3.8)
-#   fpe --v3       C, Go, Python, Java   (flag; TODO #260 added Java's fpe/twk in v5.3.6)
+#   twk --context --v3  C, Go, Python, Java  (flag; TODO #260 added Java's fpe/twk
+#                                         in v5.3.6, TODO #443 renamed fpe in v22.0.0)
 #   twk --v3       C, Go, Python, Java   (flag)
 #
 # Java columns above degrade to a NOTE rather than failing outright if
@@ -13,12 +14,12 @@
 # coverage-guard step, which still requires this script be claimed by
 # exactly one native-* job regardless.
 #
-# WHY A FLAG AND NOT A SUBCOMMAND, for fpe/twk: recorded in TODO #255 and
+# WHY A FLAG AND NOT A SUBCOMMAND, for twk's two tweak forms: recorded in TODO #255 and
 # SECURITY.md's FPE-V3 row.  Both are already filed in spec/ by CLI binding
 # rather than by --algo tag, the flag keeps every other option identical between
 # the two variants, and a second pair of subcommands would have doubled a
 # surface TODO #241 already found confusing.  This script therefore exercises
-# them as `fpe --v3` / `twk --v3`, and asserts the flag actually changes the
+# them as `twk --context --v3` / `twk --v3`, and asserts the flag actually changes the
 # output -- a flag that parses and is then ignored would round-trip perfectly.
 #
 # What this guards, in order of what would hurt most if it broke:
@@ -27,7 +28,8 @@
 #   2. every v3 variant is domain-separated from its v2 counterpart, and the
 #      duplex is separated at the PARSER (format tag 4 vs 3) rather than only by
 #      a tag mismatch 160 rounds later.
-#   3. fpe --v3 and twk --v3 do not collide at a 12-byte context -- the exact
+#   3. the context and sector tweak forms do not collide at --v3 either, at a
+#      12-byte context -- the exact
 #      shape of the TODO #241 bug, in new code.
 #   4. round-trips, including across implementations.
 set -euo pipefail
@@ -164,7 +166,7 @@ for l in $sym_langs; do
                  --ad "v3-header" --out "$TMP/void.bin"
 done
 
-# ── 4. fpe --v3 / twk --v3 ───────────────────────────────────────────────────
+# ── 4. twk --context --v3 / twk --v3 (TODO #443) ──────────────────────────────
 # Same colliding shape test_fpe_twk.sh uses: ctx is exactly the 12 bytes
 # sector_be64 || bidx_be32, all printable so it can be passed as --context.
 COLLIDE_CTX='0123456789:;'
@@ -173,11 +175,11 @@ COLLIDE_BIDX=943274555                # int.from_bytes(b'89:;',     'big')
 
 for l in $sym_langs; do
     CLI=$(cli_for "$l")
-    $CLI fpe --v3 --key "$TMP/sk.pem" --context "$COLLIDE_CTX" \
+    $CLI twk --v3 --key "$TMP/sk.pem" --context "$COLLIDE_CTX" \
              --encrypt --in "$TMP/pt.bin" --out "$TMP/fpe3_$l.bin"
-    $CLI fpe --v3 --key "$TMP/sk.pem" --context "$COLLIDE_CTX" \
+    $CLI twk --v3 --key "$TMP/sk.pem" --context "$COLLIDE_CTX" \
              --decrypt --in "$TMP/fpe3_$l.bin" --out "$TMP/fpe3_rt_$l.bin"
-    same "[$l] fpe --v3 round-trip" "$TMP/pt.bin" "$TMP/fpe3_rt_$l.bin"
+    same "[$l] twk --context --v3 round-trip" "$TMP/pt.bin" "$TMP/fpe3_rt_$l.bin"
 
     $CLI twk --v3 --key "$TMP/sk.pem" --sector "$COLLIDE_SECTOR" --bidx "$COLLIDE_BIDX" \
              --encrypt --in "$TMP/pt.bin" --out "$TMP/twk3_$l.bin"
@@ -186,27 +188,27 @@ for l in $sym_langs; do
     same "[$l] twk --v3 round-trip" "$TMP/pt.bin" "$TMP/twk3_rt_$l.bin"
 
     # The v2 forms, for the separation assertions below.
-    $CLI fpe --key "$TMP/sk.pem" --context "$COLLIDE_CTX" \
+    $CLI twk --key "$TMP/sk.pem" --context "$COLLIDE_CTX" \
              --encrypt --in "$TMP/pt.bin" --out "$TMP/fpe2_$l.bin"
     $CLI twk --key "$TMP/sk.pem" --sector "$COLLIDE_SECTOR" --bidx "$COLLIDE_BIDX" \
              --encrypt --in "$TMP/pt.bin" --out "$TMP/twk2_$l.bin"
 
     # A flag that parses and is then ignored would pass every round-trip above.
-    diff_ "[$l] fpe --v3 output differs from fpe" "$TMP/fpe3_$l.bin" "$TMP/fpe2_$l.bin"
+    diff_ "[$l] twk --context --v3 output differs from twk --context" "$TMP/fpe3_$l.bin" "$TMP/fpe2_$l.bin"
     diff_ "[$l] twk --v3 output differs from twk" "$TMP/twk3_$l.bin" "$TMP/twk2_$l.bin"
     # TODO #241's bug, in new code: the two must not collide at a 12-byte ctx.
-    diff_ "[$l] fpe --v3 and twk --v3 are domain-separated" \
+    diff_ "[$l] --context --v3 and --sector --v3 are domain-separated" \
           "$TMP/fpe3_$l.bin" "$TMP/twk3_$l.bin"
     # ...nor across the version boundary, in either direction.
-    diff_ "[$l] fpe --v3 does not collide with twk (v2)" \
+    diff_ "[$l] --context --v3 does not collide with --sector (v2)" \
           "$TMP/fpe3_$l.bin" "$TMP/twk2_$l.bin"
-    diff_ "[$l] twk --v3 does not collide with fpe (v2)" \
+    diff_ "[$l] --sector --v3 does not collide with --context (v2)" \
           "$TMP/twk3_$l.bin" "$TMP/fpe2_$l.bin"
 done
 
 for l in $sym_langs; do
     [ "$l" = py ] && continue
-    same "fpe --v3: python vs $l byte-identical" "$TMP/fpe3_py.bin" "$TMP/fpe3_$l.bin"
+    same "twk --context --v3: python vs $l byte-identical" "$TMP/fpe3_py.bin" "$TMP/fpe3_$l.bin"
     same "twk --v3: python vs $l byte-identical" "$TMP/twk3_py.bin" "$TMP/twk3_$l.bin"
 done
 
@@ -214,9 +216,9 @@ for enc in $sym_langs; do
     for dec in $sym_langs; do
         [ "$enc" = "$dec" ] && continue
         DCLI=$(cli_for "$dec")
-        $DCLI fpe --v3 --key "$TMP/sk.pem" --context "$COLLIDE_CTX" \
+        $DCLI twk --v3 --key "$TMP/sk.pem" --context "$COLLIDE_CTX" \
                   --decrypt --in "$TMP/fpe3_$enc.bin" --out "$TMP/fx.bin"
-        same "fpe --v3: $enc encrypt -> $dec decrypt" "$TMP/pt.bin" "$TMP/fx.bin"
+        same "twk --context --v3: $enc encrypt -> $dec decrypt" "$TMP/pt.bin" "$TMP/fx.bin"
         $DCLI twk --v3 --key "$TMP/sk.pem" --sector "$COLLIDE_SECTOR" \
                   --bidx "$COLLIDE_BIDX" --decrypt --in "$TMP/twk3_$enc.bin" \
                   --out "$TMP/ty.bin"
@@ -227,9 +229,9 @@ done
 # Decrypting a v3 artifact WITHOUT --v3 must not recover the plaintext.  These
 # are unauthenticated permutations, so there is no error to raise -- the only
 # observable is that the output is wrong, which is exactly what to assert.
-$CLI_PY fpe --key "$TMP/sk.pem" --context "$COLLIDE_CTX" \
+$CLI_PY twk --key "$TMP/sk.pem" --context "$COLLIDE_CTX" \
             --decrypt --in "$TMP/fpe3_py.bin" --out "$TMP/fpe_wrongver.bin"
-diff_ "fpe without --v3 does not undo fpe --v3" "$TMP/pt.bin" "$TMP/fpe_wrongver.bin"
+diff_ "twk --context without --v3 does not undo it with --v3" "$TMP/pt.bin" "$TMP/fpe_wrongver.bin"
 $CLI_PY twk --key "$TMP/sk.pem" --sector "$COLLIDE_SECTOR" --bidx "$COLLIDE_BIDX" \
             --decrypt --in "$TMP/twk3_py.bin" --out "$TMP/twk_wrongver.bin"
 diff_ "twk without --v3 does not undo twk --v3" "$TMP/pt.bin" "$TMP/twk_wrongver.bin"

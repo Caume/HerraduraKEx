@@ -4,6 +4,50 @@ All notable changes to the Herradura Cryptographic Suite are documented here.
 
 ## [22.0.0] - 2026-12-16
 
+Two closed items, both breaking the CLI surface 2.0.0 froze, folded into one MAJOR
+release: #456 (the HKEX-RNL responder key) and #443 (the `fpe` rename).  Neither
+changes a stored artifact.
+
+**TODO #443 (closed): `fpe` is renamed to `twk --context`.**  `fpe` was never
+format-preserving encryption in the SP 800-38G sense -- no radix, no length, no domain,
+32 bytes to 32 raw bytes -- and TODO #242 (v4.0.0) had fixed everything about it except
+the name.  The construction moves under `twk` unchanged and the old name is refused.
+**MAJOR -- a subcommand is gone; see `MIGRATING.md` §64.**
+
+- **The rename, not a reimplementation.**  `twk --context STR` is the former
+  `fpe --context STR`, with the same subkey derivation, the same domain tags (`0x20`,
+  `0x22` under `--v3`) and the same 192 steps, so it reproduces and decrypts every
+  ciphertext `fpe` ever wrote.  `CliTest/test_fpe_twk.sh` pins three of them -- v2, v3
+  and the empty context -- produced by the **v21 build**, and requires all four CLIs to
+  reproduce them byte for byte and decrypt them back; regenerating those from the
+  current build would have left the test saying only that the code agrees with itself.
+- **`fpe` is refused, not aliased.**  All four CLIs exit non-zero naming the
+  replacement, so a script that keeps calling it learns the new spelling instead of
+  silently working.  It is answered before argument parsing, so `fpe --key ...` gets the
+  rename rather than a usage error about a flag, and it is no longer a subcommand at
+  all: the spec's own extractors now report `twk --context`, which is what keeps
+  `cli_flag_table.h` and the three generated help synopses honest.
+- **The two tweak forms are refused together.**  `--context` with `--sector` or `--bidx`
+  exits non-zero: they are different permutations under different tags, so no one value
+  of the tweak could serve both.  An empty `--context ""` still selects the context form
+  (it is the former `fpe` with no context), so the selector is whether the flag was
+  GIVEN, not whether it is non-empty.
+- **The library is untouched.**  `fpe_encrypt` / `FpeEncrypt` / `FpeTwk.fpeEncrypt` keep
+  their names in all four ports, as do the 32-bit `fpe` demos; renaming the API is a
+  separate decision, and `llms.txt` now says so where it lists the prefixes, so the
+  divergence reads as intended rather than as drift.
+- **A rating change, stated plainly.**  SECURITY.md's FPE and FPE-V3 rows are merged
+  into the `twk` and `twk --v3` rows, and the verdict "Broken as named -- do not use"
+  retires with the name it judged.  The context form is now carried at `twk`'s rating
+  (production-track, conjectured) at both versions, and `spec/`'s two `broken` statuses
+  move with it.  **No code changed to earn that**: the precondition TODO #443 set --
+  that twk's STPRP argument carries to an arbitrary-length context -- was confirmed
+  against the source, where both forms call one `_fpe_twk_derive_b` with the key
+  LENGTH-PREFIXED, which is what makes `key || tweak` unambiguous at any tweak length.
+- **Also corrected.**  `spec/generate_spec.py`'s `fpe` note still claimed it was "the
+  SAME FUNCTION as twk" for a 12-byte context, which v4.0.0's tag separation had made
+  false and which was wrong whichever option #443 took.
+
 **TODO #456 (closed): the HKEX-RNL responder holds no long-lived key.**  A reused responder
 key is recovered from the reconciliation hint, and no guard on the peer's value can prevent
 it, so `kex` no longer takes a responder key at all.  **MAJOR — a CLI flag is refused where

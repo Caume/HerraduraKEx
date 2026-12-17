@@ -218,8 +218,8 @@ def _resolve_flags(bodies, fn, flag_patterns, call_re, seen=None):
 def extract_flags_python(py_src):
     """argparse: `xx = sub.add_parser('name')` then `xx.add_argument('--flag')`.
 
-    Mutually-exclusive groups (`fp_mode = fp.add_mutually_exclusive_group()`)
-    are followed, or `fpe`/`twk` would lose --encrypt/--decrypt."""
+    Mutually-exclusive groups (`tw_mode = tw.add_mutually_exclusive_group()`)
+    are followed, or `twk` would lose --encrypt/--decrypt."""
     flags, var_sub = {}, {}
     for line in py_src.splitlines():
         m = re.match(r"\s*(\w+)\s*=\s*sub\.add_parser\('([a-z0-9\-]+)'", line)
@@ -788,26 +788,41 @@ SECURITY = {
                                "SecurityProofsCode/nl_fscx_v1_ratchet_collision.py",
                                "SecurityProofsCode/rand_fpe_twk_analysis.py",
                                "SECURITY.md", "SecurityProofs-7.md 11.24"]),
-    "fpe":       dict(status="broken", quantum_resistant="conjectured",
-                       notes="Reached through the `fpe` subcommand rather than an --algo tag. "
-                             "BROKEN AS NAMED: this is not format-preserving encryption in the "
-                             "SP 800-38G (FF1/FF3-1) sense. It has no radix, no length and no "
+    # TODO #443 (v22.0.0): status was "broken" for as long as this was the `fpe`
+    # subcommand, and the reason recorded in SECURITY.md was always "BROKEN AS
+    # NAMED" -- a verdict on the name, not on the construction, which v4.0.0
+    # had already fixed.  The rename removes the name, and the construction is
+    # twk's own derivation under tag 0x20 (same code path, key length-prefixed),
+    # so it takes twk's rating.  Nothing about the cipher changed in v22.0.0.
+    "fpe":       dict(status="production", quantum_resistant="conjectured",
+                       notes="The arbitrary-length CONTEXT tweak, reached as `twk --context STR` "
+                             "rather than an --algo tag; it was its own `fpe` subcommand until "
+                             "TODO #443 (v22.0.0) renamed it and left `fpe` refused by name in "
+                             "all four CLIs. The construction and its tag (0x20) did not change, "
+                             "so `twk --context` reproduces and decrypts every ciphertext `fpe` "
+                             "wrote. BROKEN AS NAMED is what the old name claimed: this is not "
+                             "format-preserving encryption in the SP 800-38G (FF1/FF3-1) sense. "
+                             "It has no radix, no length and no "
                              "domain -- it maps exactly 32 bytes to 32 bytes (any other length is refused since v16.0.0, TODO #377) and "
                              "returns raw binary, so a 16-digit card number comes back as 32 bytes "
-                             "of binary. It is additionally the SAME FUNCTION as twk whenever the "
-                             "context is 12 bytes: both derive their subkey as the unseparated "
-                             "HFSCX-256(key || tweak), so `twk --decrypt` undoes `fpe --encrypt`, "
-                             "verified byte-identical across the C, Go and Python CLIs. As a "
+                             "of binary; that is why the rename was the fix rather than a radix. "
+                             "It is NOT the same function as the (sector, bidx) tweak at any "
+                             "context length: TODO #242 (v4.0.0) separated them with tag 0x20 "
+                             "against twk's 0x21 and length-encoded the key/tweak boundary, so "
+                             "`twk --sector/--bidx --decrypt` does not undo `twk --context "
+                             "--encrypt` -- which is why the two tweak forms are refused together "
+                             "on one command line. (Before v4.0.0 both derived their subkey as the "
+                             "unseparated HFSCX-256(key || tweak) and a 12-byte context DID "
+                             "collide; that is history, not behaviour.) As a "
                              "construction it is HSKE-NL-A2's nl_fscx_revolve_v2. Do not use "
-                             "where the output format must survive. TODO #242 (v4.0.0) fixed "
-                             "everything about it except the name: it is now domain-separated from "
-                             "twk with tag 0x20, its key/tweak boundary is length-encoded, its "
-                             "derived subkey is rejection-sampled away from the degenerate affine "
-                             "class, and it runs at R_VALUE=192 rather than I_VALUE=64. Renaming "
-                             "it, re-scoping it, or implementing a real FF1/FF3-1 domain is a "
-                             "separate decision and remains open. Wire-format breaking in v4.0.0 -- "
+                             "where the output format must survive. v4.0.0 also rejection-samples "
+                             "the derived subkey away from the degenerate affine "
+                             "class, and runs it at R_VALUE=192 rather than I_VALUE=64. "
+                             "Implementing a real FF1/FF3-1 domain is still open and belongs under "
+                             "its own name (TODO #443 option 3). Wire-format breaking in v4.0.0 -- "
                              "every earlier fpe ciphertext is undecryptable, silently, since the "
-                             "output is an unauthenticated permutation; see MIGRATING.md section 8.",
+                             "output is an unauthenticated permutation; see MIGRATING.md section 8. "
+                             "The v22.0.0 rename breaks no ciphertext: only the command name.",
                        source=["Herradura cryptographic suite.py fpe_encrypt/fpe_decrypt",
                                "herradura.h fpe_encrypt", "herradura/herradura.go FpeEncrypt",
                                "SecurityProofsCode/rand_fpe_twk_analysis.py",
@@ -815,7 +830,10 @@ SECURITY = {
     "twk":       dict(status="production", quantum_resistant="conjectured",
                        notes="Per-(sector, block-index) tweaked 256-bit permutation, reached through the `twk`"
                              " subcommand rather than an --algo tag; per-tweak determinism is the expected "
-                             "XTS-style property. Domain-separated from fpe with tag 0x21, length-encoded "
+                             "XTS-style property. Since TODO #443 (v22.0.0) the same subcommand also carries "
+                             "the arbitrary-length context tweak as `twk --context STR` (the former `fpe`, "
+                             "filed as the `fpe` row): a SEPARATE construction under tag 0x20, refused on the "
+                             "same command line as --sector/--bidx. Domain-separated from it with tag 0x21, length-encoded "
                              "key||tweak, nl_fscx_revolve_v2 at R_VALUE=192 (TODO #242). In the random-oracle "
                              "model twk is an STPRP exactly if nl_fscx_revolve_v2 is an SPRP under a uniform "
                              "key, so it moves with hske-nla2: promoted from demo-only by TODO #345 (v9.5.66) "
@@ -882,8 +900,11 @@ SECURITY = {
                              "there is no affine-degenerate key class to sample past.",
                        source=["TODO.md #255", "TODO_DONE.md #212", "SecurityProofs-4.md 11.7",
                                "SecurityProofs-8.md 11.34"]),
-    "fpe-v3":    dict(status="broken", quantum_resistant="conjectured",
-                       notes="Reached as `fpe --v3`, a flag on the fpe subcommand rather than a new "
+    # TODO #443: as for `fpe` above -- "broken as named", renamed, so it takes
+    # twk-v3's rating.  The v3 round and tag 0x22 are untouched.
+    "fpe-v3":    dict(status="production", quantum_resistant="conjectured",
+                       notes="Reached as `twk --context STR --v3` (as `fpe --v3` until TODO #443 renamed "
+                             "it in v22.0.0; the tag 0x22 and the construction did not change), a flag on an existing subcommand rather than a new "
                              "subcommand or an --algo tag (TODO #255 recorded the choice explicitly: "
                              "fpe and twk are already filed by cli_binding rather than by tag, the "
                              "flag keeps every other option identical between the two variants, and "
@@ -963,7 +984,9 @@ SUBCOMMAND_PROTOCOLS = {
     # TODO #241: classified at last. Like aPAKE these have no --algo tag and
     # ship as their own subcommands, so they are filed by id with a cli_binding.
     "rand":                "hdrbg",
-    "fpe":                 "fpe",
+    # TODO #443 (v22.0.0): `fpe` is no longer a subcommand -- the construction
+    # is reached as `twk --context`, so it is bound through
+    # FLAG_VARIANT_PROTOCOLS below and the name is refused by every CLI.
     "twk":                 "twk",
 }
 
@@ -974,8 +997,12 @@ SUBCOMMAND_PROTOCOLS = {
 # SUBCOMMAND_PROTOCOLS cannot hold them without claiming a subcommand that does
 # not exist.  Both halves are validated in generate(): the subcommand must be a
 # real subparser, and the flag must be a real option on it.
+# A value is (subcommand, flag) or (subcommand, flag, flag, ...) when more than
+# one flag selects the variant: since TODO #443 `fpe-v3` is `twk --context --v3`,
+# and naming only one of the two would claim a variant the CLI does not have.
 FLAG_VARIANT_PROTOCOLS = {
-    "fpe-v3": ("fpe", "--v3"),
+    "fpe":    ("twk", "--context"),
+    "fpe-v3": ("twk", "--context", "--v3"),
     "twk-v3": ("twk", "--v3"),
 }
 
@@ -1034,7 +1061,7 @@ PROTOCOL_NAME = {
     "hske-nla3": "HSKE-NL-A3 (NL-FSCX v3 revolve-mode encryption)",
     "hske-duplex3": "HSKE-Duplex-V3 (single-pass AEAD over NL-FSCX v3)",
     "hpke-nl3": "HPKE-NL3 (NL-FSCX v3-hardened El Gamal, classical only)",
-    "fpe-v3": "FPE-V3 (`fpe --v3`, NL-FSCX v3 block permutation)",
+    "fpe-v3": "FPE-V3 (`twk --context --v3`, NL-FSCX v3 block permutation)",
     "twk-v3": "TWK-V3 (`twk --v3`, NL-FSCX v3 tweakable block cipher)",
     "hfscx-256": "HFSCX-256 (Merkle-Damgard hash)",
     "hfscx-256-ds": "HFSCX-256-DS (domain-separated variant)",
@@ -1373,13 +1400,14 @@ def build_cli_binding(pid, algo_subcommand_tags):
     `algo_flag` -- an --algo tag, plus every subcommand whose choices list carries
     it.  `subcommand` -- no tag at all; the protocol IS its subcommands (aPAKE).
     `subcommand_flag` -- a variant selected by a flag on an existing subcommand
-    (`fpe --v3`, `twk --v3`; TODO #255).
+    (`twk --context --v3`, `twk --v3`; TODO #255, TODO #443).
     Recording this is what let aPAKE be filed under the same `protocols` array as
     everything else instead of a second parallel section (TODO #238 Part C).
     """
     if pid in FLAG_VARIANT_PROTOCOLS:
-        sub, flag = FLAG_VARIANT_PROTOCOLS[pid]
-        return {"kind": "subcommand_flag", "subcommands": [sub], "flag": flag}
+        sub, *flags = FLAG_VARIANT_PROTOCOLS[pid]
+        return {"kind": "subcommand_flag", "subcommands": [sub],
+                "flag": flags[0] if len(flags) == 1 else flags}
     subs = sorted(sc for sc, tags in algo_subcommand_tags.items() if pid in tags)
     own = sorted(sc for sc, target in SUBCOMMAND_PROTOCOLS.items() if target == pid)
     if subs:
@@ -1572,15 +1600,16 @@ def generate():
 
     # TODO #255: a flag-variant protocol must name a real subparser AND a real
     # flag on it, or the binding is a claim about a CLI surface that is not there.
-    for pid, (sub, flag) in sorted(FLAG_VARIANT_PROTOCOLS.items()):
+    for pid, (sub, *flags) in sorted(FLAG_VARIANT_PROTOCOLS.items()):
         if sub not in subcommands:
             raise RuntimeError(
                 f"FLAG_VARIANT_PROTOCOLS[{pid!r}] names subcommand {sub!r}, which "
                 f"herradura.py does not define.")
-        if f"{sub[:2]}.add_argument('{flag}'" not in py_src:
-            raise RuntimeError(
-                f"FLAG_VARIANT_PROTOCOLS[{pid!r}] claims `{sub} {flag}`, but "
-                f"herradura.py's {sub!r} subparser does not add {flag!r}.")
+        for flag in flags:
+            if f"{sub[:2]}.add_argument('{flag}'" not in py_src:
+                raise RuntimeError(
+                    f"FLAG_VARIANT_PROTOCOLS[{pid!r}] claims `{sub} {flag}`, but "
+                    f"herradura.py's {sub!r} subparser does not add {flag!r}.")
 
     # cli_support, derived per tag from each CLI's own dispatch source.
     c_tags = extract_cli_tags(read(CLI_C), known_tags)

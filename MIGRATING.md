@@ -2959,3 +2959,43 @@ loudly instead of quietly handing over a key that is no longer read.
   can therefore only downgrade itself, since it holds the only long-lived key in the
   exchange; a deployment that wants a floor must check the peer's public key before
   invoking `kex`, as it would any other peer-supplied parameter.
+
+## 64. `fpe` is renamed to `twk --context` (v22.0.0)
+
+**What changed (TODO #443).**  The `fpe` subcommand is gone from all four CLIs.  The
+construction it named is reached as `twk --context STR`, and `fpe` itself now exits
+non-zero naming the replacement.
+
+**Nothing you stored needs re-encrypting.**  Only the command name changed: the same
+subkey derivation, the same domain tags (`0x20`, and `0x22` under `--v3`), the same 192
+steps.  `twk --context` reproduces and decrypts every ciphertext `fpe` ever wrote,
+which `CliTest/test_fpe_twk.sh` pins against vectors produced by the v21 build.
+
+| before (v21 and earlier) | after (v22.0.0) |
+|---|---|
+| `fpe --key K --context STR --encrypt --in P --out C` | `twk --key K --context STR --encrypt --in P --out C` |
+| `fpe --key K --context STR --decrypt --in C --out P` | `twk --key K --context STR --decrypt --in C --out P` |
+| `fpe --key K --context STR --v3 --encrypt ...` | `twk --key K --context STR --v3 --encrypt ...` |
+| `fpe --key K --encrypt ...` (no context) | `twk --key K --context "" --encrypt ...` |
+
+- **Why the name was wrong.**  It was never format-preserving encryption in the
+  SP 800-38G (FF1/FF3-1) sense: no radix, no length, no domain.  It maps exactly 32
+  bytes to 32 raw bytes, so a 16-digit card number came back as 32 bytes of binary.
+  TODO #242 (v4.0.0) fixed everything about it except the name.
+- **`--context` is refused together with `--sector`/`--bidx`.**  They are two different
+  permutations under two different tags (`0x20` against `0x21`), so no one value of the
+  tweak could serve both.  An empty `--context ""` is the former `fpe` with no context,
+  and still selects the context form.
+- **The library did NOT change.**  `fpe_encrypt` / `FpeEncrypt` / `FpeTwk.fpeEncrypt`
+  keep their names in C, Go, Python and Java, as do the 32-bit `fpe` demos: TODO #443
+  renamed the CLI surface, and renaming the API is a separate decision.  A caller
+  linking the library needs no change at all.
+- **SECURITY.md has two fewer rows.**  FPE and FPE-V3 are merged into the `twk` and
+  `twk --v3` rows, and with them the verdict "Broken as named -- do not use", which was
+  a judgement on the NAME.  **This is a rating change**: the context form is now carried
+  at `twk`'s rating (production-track, conjectured) at both versions.  No code changed
+  to earn it -- the construction has been twk's own derivation under a separate tag
+  since v4.0.0, with the key length-prefixed so `key || tweak` is unambiguous at any
+  tweak length, which is what makes twk's STPRP argument carry over to an
+  arbitrary-length context.  If you relied on the FPE row to keep this construction out
+  of a deployment, read the merged `twk` row before taking the new rating.

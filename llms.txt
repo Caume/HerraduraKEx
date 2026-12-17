@@ -34,20 +34,26 @@ Signatures:       hpks, hpks-nl, hpks-stern, hpks-ring, hpks-wots, hpks-xmss,
                   hpks-zkp-nl (genpkey) / nl-zkboo, nl-zkbpp (sign/verify), rnl-sigma,
                   hpks-t (threshold, via threshold-* subcommands)
 Other primitives: oprf (OPRF/aPAKE), hcred (anonymous credentials), hfscx-256,
-                  hfscx-256-ds (digest), fpe, twk (256-bit tweakable block enc; fpe is
-                  NOT FF1/FF3-1 format-preserving despite the name — see SECURITY.md),
-                  rand (HDRBG)
-NL-FSCX v3 (TODO #255): the -nla3 / -duplex3 / -nl3 tags above, plus `fpe --v3` and
-                  `twk --v3`, run the chi-hardened round at R3_VALUE=160 instead of
-                  v2's 192.  All five are ADDED alongside their v2 counterparts, not
+                  hfscx-256-ds (digest), twk (256-bit tweakable block enc, in two
+                  tweak forms: --context STR, which was the `fpe` subcommand until
+                  TODO #443 renamed it in v22.0.0 because it is NOT FF1/FF3-1
+                  format-preserving, and --sector N --bidx N; `fpe` is refused by
+                  name, the construction and its tags are unchanged — see
+                  SECURITY.md), rand (HDRBG)
+NL-FSCX v3 (TODO #255): the -nla3 / -duplex3 / -nl3 tags above, plus `twk --context
+                  --v3` and `twk --v3`, run the chi-hardened round at R3_VALUE=160
+                  instead of v2's 192.  All five are ADDED alongside their v2 counterparts, not
                   replacements: no stored artifact changes, and the two versions do
-                  not interoperate.  fpe/twk take a flag rather than new subcommands
-                  because both are already reached by subcommand rather than by tag.
+                  not interoperate.  twk's two forms take a flag rather than new
+                  subcommands because both are already reached by subcommand rather
+                  than by tag.
                   There is deliberately NO key check on any v3 path.  Ratings differ
                   per tag (SECURITY.md): hske-nla3 and twk --v3 are production-track
                   since TODO #345, their linear conjecture proven by TODO #257
-                  (hske-nla2 and twk stay conjectured), and are the ones to prefer; hske-duplex3 is research, hpke-nl3 demo-only, and
-                  fpe --v3 broken as named.
+                  (hske-nla2 and twk stay conjectured), and are the ones to prefer;
+                  hske-duplex3 is research and hpke-nl3 demo-only.  Since TODO #443
+                  the context form shares twk's rating at both versions: "broken as
+                  named" was a verdict on the name, and the name is gone.
 
 Not every identifier is valid for every subcommand — see the CLI section below for the
 exact choices list per subcommand.
@@ -84,8 +90,10 @@ exact choices list per subcommand.
   function); HSKE-NL-A1 is production-track only under a 2^64-block per-key limit.
 - OPRF / aPAKE (HPAKE): 2HashDH oblivious PRF, used to build an augmented PAKE.
 - HCRED: anonymous credentials (Stern-F signature issuance + ZKBoo presentation proof).
-- FPE / TWK: format-preserving and tweakable-wide-block encryption of a single 256-bit
-  block, keyed by a session key.
+- TWK: tweakable-wide-block encryption of a single 256-bit block, keyed by a session
+  key, under either an arbitrary-length --context (the former `fpe`, TODO #443) or a
+  --sector/--bidx position.  Two different permutations, separate tags, refused
+  together on one command line.  NOT format-preserving in the FF1/FF3-1 sense.
 - HDRBG (rand): deterministic byte generator seeded from entropy, with checkpointable
   state PEMs.
 - HAccum: Merkle-style cryptographic accumulator (leaf/node/root/prove/verify).
@@ -95,7 +103,11 @@ exact choices list per subcommand.
 ## herradura.h — C header-only library
 Single-include; all exported symbols prefixed ba_, gf_, nl_, rnl_, hkex_, hske_,
 hpks_, hpke_, stern_, hpks_stern_/hpke_stern_, zkp_, hcred_, hpkst_, oprf_, hpake_,
-drbg_, haccum_, ratchet_, fpe_, twk_, qcmdpc_. Key public entry points:
+drbg_, haccum_, ratchet_, fpe_, twk_, qcmdpc_.  NOTE: the LIBRARY keeps the fpe_
+prefix (fpe_encrypt, FpeEncrypt, FpeTwk.fpeEncrypt) for what the CLI now spells
+`twk --context`; TODO #443 renamed the subcommand only, so a caller reading this
+file sees `fpe_*` in the API and no `fpe` subcommand, which is intended rather
+than a drift.  Key public entry points:
 
   void hkex_gf_pubkey(const BitArray *priv, BitArray *pub);
   int  hkex_gf_agree(const BitArray *priv, const BitArray *their_pub, BitArray *shared);
@@ -329,13 +341,16 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
     the start and the subcommand only now.  --state is both the resume source and
     the checkpoint destination, and the HERRADURA HDRBG STATE PEM is byte-identical
     across all four writers.
-  fpe/twk --key FILE (--encrypt|--decrypt) [--v3] --in FILE --out FILE [--context STR | --sector N --bidx N]
+  twk --key FILE (--encrypt|--decrypt) [--v3] --in FILE --out FILE [--context STR | --sector N --bidx N]
     --v3 selects the NL-FSCX v3 round and its own subkey domain (tags 0x22/0x23
     against v2's 0x20/0x21), so a --v3 artifact does not decrypt without --v3 —
     and, being an unauthenticated permutation, it fails by returning wrong bytes
     rather than an error.  ALL FOUR CLIs, Java included: TODO #260 added Java's
     fpe and twk in v5.3.6, and this line went on saying it shipped neither until
-    TODO #269 re-checked it (v6.3.0).
+    TODO #269 re-checked it (v6.3.0).  TODO #443 (v22.0.0) renamed `fpe` to
+    `twk --context`: same construction, same tags, so old ciphertexts still
+    decrypt, and the retired name exits non-zero naming the replacement.  The two
+    tweak forms are refused on one command line.
     twk's --sector is decimal 0..2^64-1 and --bidx decimal 0..2^32-1; every CLI
     refuses any other value by name rather than wrapping it onto another block's
     tweak (TODO #375).

@@ -2,9 +2,10 @@
 # CliTest/test_sym_width.sh — the WIDTH axis for the 256-fixed symmetric algos,
 # and the raw hex key form (TODO #355, #356).
 #
-# THE CONTRACT.  `hske`, `hske-nla2`, `hske-nla3`, `fpe`, `twk`, `hske-duplex`
+# THE CONTRACT.  `hske`, `hske-nla2`, `hske-nla3`, `twk` (both tweak forms),
+# `hske-duplex`
 # and `hske-duplex3` run at 256 bits only, in all four CLIs: a key of any other
-# width is REFUSED at enc/dec (and at fpe/twk), and so is a ciphertext whose
+# width is REFUSED at enc/dec (and at twk), and so is a ciphertext whose
 # declared width is not 256.  `hske-nla1` is NOT in scope: it has its own
 # multi-width contract (test_narrow_width_matrix.sh, TODO #314).
 #
@@ -12,7 +13,7 @@
 # compiled for one KEYBITS and zero-extended a narrow key into it; Python and Go
 # ran at the key's width; Java refused some algos and ran others.  So at 128
 # bits half of the (writer x reader) cells of hske, A2 and A3 decrypted to
-# garbage with exit 0, and fpe/twk split two against two.  At 224 even a port
+# garbage with exit 0, and the two tweak forms split two against two.  At 224 even a port
 # reading its OWN ciphertext got garbage for A2/A3: NL-FSCX v2's inverse is
 # computed as M^(n/2 - 1), which is M^-1 at powers of two only.  Nothing caught
 # it because every CliTest invocation ran at 256 -- #313's lesson again.
@@ -133,21 +134,28 @@ for a in $ALGOS; do
         done
     done
 done
+# TODO #443: `fpe` became `twk --context`, so the two rows are twk's two TWEAK
+# FORMS.  Spelling them as the retired name would make every refusal below
+# vacuous -- `fpe` is refused whatever key it is given -- which is exactly what
+# this accept-control exists to catch.
+twk_form_args() {   # the tweak flags for form $1; the sector form needs none
+    [ "$1" = ctx ] && echo "--context width-check"
+}
 for l in "${LANGS[@]}"; do
-    for op in fpe twk; do
-        # shellcheck disable=SC2086
-        if ${CLI[$l]} $op --key "$TMP/k256.pem" --in "$BLK" --out "$TMP/o.bin" --encrypt \
-               >/dev/null 2>&1 && [ -s "$TMP/o.bin" ]; then
-            pass "$l $op accepts a 256-bit key"
+    for op in ctx sec; do
+        # shellcheck disable=SC2046,SC2086
+        if ${CLI[$l]} twk $(twk_form_args $op) --key "$TMP/k256.pem" --in "$BLK" \
+               --out "$TMP/o.bin" --encrypt >/dev/null 2>&1 && [ -s "$TMP/o.bin" ]; then
+            pass "$l twk $op accepts a 256-bit key"
         else
-            fail "$l $op refuses a 256-bit key — the refusals below prove nothing"
+            fail "$l twk $op refuses a 256-bit key — the refusals below prove nothing"
         fi
     done
 done
 
 # ── 2. EVERY OTHER WIDTH IS REFUSED ──────────────────────────────────────────
 echo ""
-echo "=== a 128- or 224-bit key is refused, at enc, at dec, and by fpe / twk / duplex ==="
+echo "=== a 128- or 224-bit key is refused, at enc, at dec, and by twk / duplex ==="
 for n in 128 224; do
     for l in "${LANGS[@]}"; do
         for a in $ALGOS hske-duplex hske-duplex3; do
@@ -160,13 +168,13 @@ for n in 128 224; do
                 pass "$l enc $a refuses a $n-bit key"; refused
             fi
         done
-        for op in fpe twk; do
-            # shellcheck disable=SC2086
-            if ${CLI[$l]} $op --key "$TMP/k$n.pem" --in "$BLK" --out "$TMP/o.bin" --encrypt \
-                   >/dev/null 2>&1; then
-                fail "$l $op ACCEPTED a $n-bit key"
+        for op in ctx sec; do
+            # shellcheck disable=SC2046,SC2086
+            if ${CLI[$l]} twk $(twk_form_args $op) --key "$TMP/k$n.pem" --in "$BLK" \
+                   --out "$TMP/o.bin" --encrypt >/dev/null 2>&1; then
+                fail "$l twk $op ACCEPTED a $n-bit key"
             else
-                pass "$l $op refuses a $n-bit key"; refused
+                pass "$l twk $op refuses a $n-bit key"; refused
             fi
         done
     done

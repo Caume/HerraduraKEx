@@ -53,7 +53,7 @@ sketchbook's `libraries/` folder and open any `arduino/<name>/<name>.ino`.
 | `zkp_nl` | ZKP-NL ZKBoo proof | prove and verify an NL-FSCX v1 preimage (ZKBoo, n = 8) |
 | `masked_hske` | Masked HSKE | masked encryption equals the unmasked one |
 | `ratchet` | Ratchet | five forward-secret steps, no repeated message key |
-| `fpe` | FPE | format-preserving encrypt / decrypt |
+| `fpe` | Context-tweak block cipher | context-tweak encrypt / decrypt (the library's `fpe_encrypt`, which the CLIs spell `twk --context` since TODO #443; NOT format-preserving in the FF1/FF3-1 sense) |
 | `tweakable` | Tweakable cipher | sector / block tweak encrypt / decrypt |
 | `accumulator` | Accumulator | Merkle root and a membership proof |
 | `oprf` | OPRF | blind, evaluate, unblind equals the direct PRF |

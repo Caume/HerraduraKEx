@@ -574,8 +574,11 @@
               "type": "string"
             },
             "flag": {
-              "type": "string",
-              "description": "Only for kind 'subcommand_flag': the flag that selects this variant on the named subcommand."
+              "type": ["string", "array"],
+              "items": {
+                "type": "string"
+              },
+              "description": "Only for kind 'subcommand_flag': the flag that selects this variant on the named subcommand, or the array of flags when more than one is needed together -- `fpe` is `twk --context` and `fpe-v3` is `twk --context --v3` since TODO #443, and naming only one of the two would claim a variant the CLI does not have."
             },
             "subcommands": {
               "type": "array",

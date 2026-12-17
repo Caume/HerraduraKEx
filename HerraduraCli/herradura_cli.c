@@ -3519,7 +3519,7 @@ static void load_sym_key_n(BitArray *K, const char *path, uint64_t *nbits_out)
     pem_key_free(&sk);
 }
 
-/* TODO #356: hske, hske-nla2, hske-nla3, fpe, twk and the duplexes agree across
+/* TODO #356: hske, hske-nla2, hske-nla3, twk (both forms) and the duplexes agree across
  * the four CLIs at 256 bits only.  This CLI is compiled for one KEYBITS and
  * used to zero-extend a narrower key into it while Python and Go ran at the
  * key's width, so cells of the cross-CLI matrix decrypted to garbage with exit
@@ -6214,12 +6214,12 @@ static void cmd_decfile(int argc, char **argv)
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
- * fpe — format-preserving encrypt / decrypt (78.A)
+ * fpe — retired name, refused (78.A is now `twk --context`; TODO #443)
  *   --encrypt | --decrypt  --key SK --context CTX --in FILE [--out FILE]
  *   Input/output: raw 32-byte block.  Key: HERRADURA SESSION KEY PEM or 0x hex, 256-bit.
  * ───────────────────────────────────────────────────────────────────────────── */
 
-/* TODO #377: fpe / twk map exactly one 32-byte block.  Longer input used to be
+/* TODO #377: twk maps exactly one 32-byte block, in either tweak form.  Longer input used to be
  * cut to its first 32 bytes (exit 0, nothing round-tripped) and shorter input
  * zero-padded -- on the right here, in Python and Java, on the LEFT in Go -- so
  * any other length is refused rather than reshaped. */
@@ -6232,42 +6232,20 @@ static void block32_ok(const char *cmd, size_t in_len)
     die(msg);
 }
 
-static void cmd_fpe(int argc, char **argv)
+/* TODO #443: `fpe` was never format-preserving encryption -- no radix, no
+ * domain, 32 bytes to 32 raw bytes -- so it is renamed, not reimplemented.  The
+ * construction and its tags (0x20, 0x22 under --v3) are unchanged and now live
+ * under `twk --context`, so every ciphertext `fpe` ever wrote still decrypts.
+ * Refused rather than silently aliased: a script still calling `fpe` would
+ * otherwise never learn the name it should use.  Answered in main() before the
+ * subcommand table, so it is a rename message and not "unknown command". */
+static void fpe_renamed(void)
 {
-    const char *key_path = get_arg(argc, argv, "--key");
-    const char *ctx_str  = get_arg(argc, argv, "--context");
-    const char *in_path  = get_arg(argc, argv, "--in");
-    const char *out_path = get_arg(argc, argv, "--out");
-    int do_enc = has_flag(argc, argv, "--encrypt");
-    int do_dec = has_flag(argc, argv, "--decrypt");
-    /* TODO #377: both mode flags used to encrypt; Python and Java refused. */
-    if (do_enc == do_dec) die("fpe: exactly one of --encrypt or --decrypt required");
-    if (!key_path) die("fpe: --key required");
-    if (!in_path)  die("fpe: --in required");
-    if (!ctx_str)  ctx_str = "";
-
-    BitArray K = BA_INIT;
-    load_sym_key(&K, key_path, "fpe");
-
-    size_t in_len;
-    uint8_t *in_buf = read_binary_file(in_path, &in_len);
-    block32_ok("fpe", in_len);
-    BitArray P = BA_INIT;
-    make_msg_ba(&P, in_buf, in_len);
-    free(in_buf);
-
-    /* --v3 selects the NL-FSCX v3 round (TODO #255).  Separate subkey domain,
-     * so v3 output is not v2 output; decrypt with --v3 too. */
-    const int v3 = has_flag(argc, argv, "--v3");
-    BitArray R = BA_INIT;
-    if (do_enc)
-        (v3 ? fpe_v3_encrypt : fpe_encrypt)(
-            &P, K.b, KEYBYTES, (const uint8_t *)ctx_str, strlen(ctx_str), &R);
-    else
-        (v3 ? fpe_v3_decrypt : fpe_decrypt)(
-            &P, K.b, KEYBYTES, (const uint8_t *)ctx_str, strlen(ctx_str), &R);
-
-    write_binary_file(out_path, R.b, KEYBYTES);
+    die("fpe: renamed to `twk --context STR` in v22.0.0 (TODO #443): it was never "
+        "format-preserving encryption in the SP 800-38G sense -- no radix, no domain, "
+        "32 bytes in and 32 raw bytes out.  The construction is unchanged, so "
+        "`twk --context STR` reproduces and decrypts every ciphertext `fpe` wrote "
+        "(pass --v3 if the original did); `fpe` with no --context is `twk --context \"\"`.");
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -6279,6 +6257,7 @@ static void cmd_fpe(int argc, char **argv)
 static void cmd_twk(int argc, char **argv)
 {
     const char *key_path    = get_arg(argc, argv, "--key");
+    const char *ctx_str     = get_arg(argc, argv, "--context");
     const char *sector_str  = get_arg(argc, argv, "--sector");
     const char *bidx_str    = get_arg(argc, argv, "--bidx");
     const char *in_path     = get_arg(argc, argv, "--in");
@@ -6289,6 +6268,14 @@ static void cmd_twk(int argc, char **argv)
     if (do_enc == do_dec) die("twk: exactly one of --encrypt or --decrypt required");
     if (!key_path)   die("twk: --key required");
     if (!in_path)    die("twk: --in required");
+    /* TODO #443: --context is the former `fpe` tweak.  Its own tag (0x20, 0x22
+     * under --v3) and its own derivation, so it is a DIFFERENT permutation from
+     * the (sector, bidx) tweak -- which is why the two forms are refused
+     * together rather than merged. */
+    if (ctx_str && (sector_str || bidx_str))
+        die("twk: --context takes neither --sector nor --bidx (TODO #443): they are "
+            "separate tweak forms under separate tags, so no one value of the tweak "
+            "could serve both");
     /* TODO #375: the tweak is sector_be64 || bidx_be32.  strtoull/strtoul with
      * no end check read "abc" as 0 and a cast wrapped --bidx mod 2^32, so two
      * command lines naming different blocks encrypted under one tweak. */
@@ -6307,7 +6294,14 @@ static void cmd_twk(int argc, char **argv)
 
     const int v3 = has_flag(argc, argv, "--v3");
     BitArray R = BA_INIT;
-    if (do_enc)
+    if (ctx_str) {
+        if (do_enc)
+            (v3 ? fpe_v3_encrypt : fpe_encrypt)(
+                &P, K.b, KEYBYTES, (const uint8_t *)ctx_str, strlen(ctx_str), &R);
+        else
+            (v3 ? fpe_v3_decrypt : fpe_decrypt)(
+                &P, K.b, KEYBYTES, (const uint8_t *)ctx_str, strlen(ctx_str), &R);
+    } else if (do_enc)
         (v3 ? twk_v3_encrypt : twk_encrypt)(&P, K.b, KEYBYTES, sector, bidx, &R);
     else
         (v3 ? twk_v3_decrypt : twk_decrypt)(&P, K.b, KEYBYTES, sector, bidx, &R);
@@ -7072,20 +7066,24 @@ static void usage(void)
 "    --seed instantiates; --state resumes/checkpoints a HERRADURA HDRBG STATE PEM.\n"
 "    Same seed+personalization+N is byte-identical across the Python/C/Go CLIs.\n"
 "\n"
-"  fpe (--encrypt|--decrypt) --key SK --context CTX --in FILE\n"
-"    Encrypt/decrypt a 32-byte block with a key+context tweak (78.A).\n"
-"    NOT format-preserving in the FF1/FF3-1 sense: no radix, no domain --\n"
-"    32 bytes in, 32 raw bytes out.  See SECURITY.md.\n"
-"    Key: HERRADURA SESSION KEY PEM.  CTX: arbitrary context string.\n"
-"    --v3: use the NL-FSCX v3 round (TODO #255).  Separate subkey domain, so v3\n"
-"    output is not v2 output; decrypt with --v3 too.\n"
-"\n"
-"  twk (--encrypt|--decrypt) --key SK [--sector N] [--bidx N] --in FILE\n"
-"    Tweakable wide-block cipher (78.B).  Unique tweak per (sector, block-index).\n"
-"    --sector: decimal 0..2^64-1, --bidx: decimal 0..2^32-1 (default 0 each);\n"
-"    any other value is refused, never wrapped.\n"
+"  twk (--encrypt|--decrypt) --key SK (--context CTX | [--sector N] [--bidx N]) --in FILE\n"
+"    Tweakable wide-block cipher over one 32-byte block, in TWO tweak forms:\n"
+"      --context CTX        arbitrary-length context tweak (78.A, tag 0x20).\n"
+"                           This was the `fpe` subcommand until v22.0.0\n"
+"                           (TODO #443); `fpe` is now refused by name.  The\n"
+"                           construction did not change, so this reproduces and\n"
+"                           decrypts every ciphertext `fpe` wrote.  It is NOT\n"
+"                           format-preserving in the FF1/FF3-1 sense: no radix,\n"
+"                           no domain -- 32 bytes in, 32 raw bytes out, which is\n"
+"                           why the old name retired.  See SECURITY.md.\n"
+"      --sector N --bidx N  per-(sector, block-index) tweak (78.B, tag 0x21).\n"
+"                           Decimal 0..2^64-1 and 0..2^32-1 (default 0 each);\n"
+"                           any other value is refused, never wrapped.\n"
+"    The two forms are DIFFERENT permutations under different tags, so passing\n"
+"    --context with --sector or --bidx is refused.\n"
 "    Key: HERRADURA SESSION KEY PEM.\n"
-"    --v3: use the NL-FSCX v3 round (TODO #255), as for fpe.\n"
+"    --v3: use the NL-FSCX v3 round (TODO #255), either form.  Separate subkey\n"
+"    domain, so v3 output is not v2 output; decrypt with --v3 too.\n"
 "\n"
 "  oprf-blind -> oprf-eval -> oprf-unblind\n"
 "    Client blinds its input (OPRF CLIENT STATE PEM); the server evaluates it\n"
@@ -7123,7 +7121,7 @@ int main(int argc, char **argv)
     if (strcmp(cmd, "rand")    == 0) { cmd_rand(argc, argv);    return 0; }
     if (strcmp(cmd, "encfile") == 0) { cmd_encfile(argc, argv); return 0; }
     if (strcmp(cmd, "decfile") == 0) { cmd_decfile(argc, argv); return 0; }
-    if (strcmp(cmd, "fpe")          == 0) { cmd_fpe(argc, argv);          return 0; }
+    if (strcmp(cmd, "fpe")          == 0) { fpe_renamed();                return 0; }
     if (strcmp(cmd, "twk")          == 0) { cmd_twk(argc, argv);          return 0; }
     if (strcmp(cmd, "oprf-blind")    == 0) { cmd_oprf_blind(argc, argv);    return 0; }
     if (strcmp(cmd, "oprf-eval")     == 0) { cmd_oprf_eval(argc, argv);     return 0; }

@@ -1106,7 +1106,7 @@ func padLeftN(src []byte, n int) []byte {
 var requiredFlags = map[string][]string{
 	"kex": {"out"}, "dgst": {"in"}, "enc": {"in", "out"}, "dec": {"in", "out"},
 	"sign": {"in", "out"}, "verify": {"in"}, "encfile": {"in", "out"},
-	"decfile": {"in", "out"}, "fpe": {"in"}, "twk": {"in"},
+	"decfile": {"in", "out"}, "twk": {"in"},
 	"threshold-aggregate": {"in", "out"}, "threshold-respond": {"out"},
 	"threshold-combine": {"out"},
 }
@@ -3434,7 +3434,7 @@ const (
 	nla1MaxWidth = BAMaxBits
 )
 
-// sym256OK exits unless n is 256 (TODO #356).  hske, hske-nla2, hske-nla3, fpe
+// sym256OK exits unless n is 256 (TODO #356).  hske, hske-nla2, hske-nla3, twk
 // and twk agree across the four CLIs at 256 bits only: below it C zero-extended
 // the key while Go and Python ran at its width, and NL-FSCX v2's inverse
 // M^(n/2 - 1) is M^-1 only at powers of two.  MIGRATING.md §27.
@@ -5808,9 +5808,9 @@ func cmdDecfile(args []string) {
 	}
 }
 
-// ── fpe (78.A) ───────────────────────────────────────────────────────────────
+// ── fpe: retired name, refused (78.A is `twk --context`; TODO #443) ────────────────
 
-// block32OK — TODO #377: fpe / twk map exactly one 32-byte block.  Longer input
+// block32OK — TODO #377: twk maps exactly one 32-byte block, either tweak form.  Longer input
 // used to be cut to its first 32 bytes (exit 0, nothing round-tripped), and
 // shorter input went through big.Int.SetBytes, which pads on the LEFT where
 // Python, C and Java pad on the right, so Go's ciphertext differed from theirs.
@@ -5822,55 +5822,22 @@ func block32OK(cmd string, data []byte) {
 	}
 }
 
-func cmdFpe(args []string) {
-	fs      := flag.NewFlagSet("fpe", flag.ExitOnError)
-	keyPath := fs.String("key",     "",  "Session key PEM")
-	ctx     := fs.String("context", "",  "Context string (tweak)")
-	in      := fs.String("in",      "-", "Input file (exactly 32 bytes)")
-	out     := fs.String("out",     "-", "Output file")
-	doEnc   := fs.Bool("encrypt",   false, "Encrypt")
-	doDec   := fs.Bool("decrypt",   false, "Decrypt")
-	v3      := fs.Bool("v3", false, "Use the NL-FSCX v3 round (TODO #255) "+
-		"instead of v2.  Separate subkey domain; decrypt with --v3 too.")
-	parseArgs(fs, args)
-
-	// TODO #377: both mode flags used to encrypt; Python and Java refused.
-	if *doEnc == *doDec {
-		fmt.Fprintln(os.Stderr, "fpe: exactly one of --encrypt or --decrypt required")
-		os.Exit(1)
-	}
-	if *keyPath == "" {
-		fmt.Fprintln(os.Stderr, "fpe: --key required")
-		os.Exit(1)
-	}
-	keyBig, keyBits, err := loadKey(*keyPath)
-	if err != nil {
-		die("fpe", err)
-	}
-	sym256OK(keyBits, "fpe", "key")
-	K := NewBitArray(256, keyBig)
-
-	data, err := readFile(*in)
-	if err != nil {
-		die("fpe", err)
-	}
-	block32OK("fpe", data)
-	P := NewBitArray(256, new(big.Int).SetBytes(data))
-
-	var R *BitArray
-	switch {
-	case *doEnc && *v3:
-		R = FpeV3Encrypt(P, K.Bytes(), []byte(*ctx))
-	case *doEnc:
-		R = FpeEncrypt(P, K.Bytes(), []byte(*ctx))
-	case *v3:
-		R = FpeV3Decrypt(P, K.Bytes(), []byte(*ctx))
-	default:
-		R = FpeDecrypt(P, K.Bytes(), []byte(*ctx))
-	}
-	if err := writeBytes(*out, R.Bytes()); err != nil {
-		die("fpe", err)
-	}
+// TODO #443: `fpe` was never format-preserving encryption -- no radix, no
+// domain, 32 bytes to 32 raw bytes -- so it is renamed, not reimplemented.  The
+// construction and its tags (0x20, 0x22 under --v3) are unchanged and now live
+// under `twk --context`, so every ciphertext `fpe` ever wrote still decrypts.
+// Refused rather than silently aliased: a script still calling `fpe` would
+// otherwise never learn the name it should use.  Deliberately NOT a cmdXxx
+// handler and not a FlagSet: it reads no flags, it only says where the
+// subcommand went, whatever arguments follow it.
+func fpeRenamed() {
+	fmt.Fprintln(os.Stderr,
+		"fpe: renamed to `twk --context STR` in v22.0.0 (TODO #443): it was never "+
+			"format-preserving encryption in the SP 800-38G sense -- no radix, no domain, "+
+			"32 bytes in and 32 raw bytes out.  The construction is unchanged, so "+
+			"`twk --context STR` reproduces and decrypts every ciphertext `fpe` wrote "+
+			"(pass --v3 if the original did); `fpe` with no --context is `twk --context \"\"`.")
+	os.Exit(1)
 }
 
 // ── twk (78.B) ───────────────────────────────────────────────────────────────
@@ -5915,6 +5882,7 @@ func numFlag(fs *flag.FlagSet, name string, val *string, lo, hi uint64, deflt in
 func cmdTwk(args []string) {
 	fs      := flag.NewFlagSet("twk", flag.ExitOnError)
 	keyPath := fs.String("key",     "",  "Session key PEM")
+	ctx     := fs.String("context", "",  "Context string (tweak) of any length -- the former `fpe` (TODO #443)")
 	sector  := fs.String("sector",  "0", "Sector number (decimal, 0 to 2^64-1)")
 	bidx    := fs.String("bidx",    "0", "Block index within sector (decimal, 0 to 2^32-1)")
 	in      := fs.String("in",      "-", "Input file (exactly 32 bytes)")
@@ -5932,6 +5900,19 @@ func cmdTwk(args []string) {
 	}
 	if *keyPath == "" {
 		fmt.Fprintln(os.Stderr, "twk: --key required")
+		os.Exit(1)
+	}
+	// TODO #443: --context is the former `fpe` tweak.  Its own tag (0x20, 0x22
+	// under --v3) and its own derivation, so it is a DIFFERENT permutation from
+	// the (sector, bidx) tweak -- which is why the two forms are refused
+	// together rather than merged.  isSet, not a non-empty value: `--context ""`
+	// is the former `fpe` with no --context, and must still take that path.
+	ctxGiven := isSet(fs, "context")
+	if ctxGiven && (isSet(fs, "sector") || isSet(fs, "bidx")) {
+		fmt.Fprintln(os.Stderr,
+			"twk: --context takes neither --sector nor --bidx (TODO #443): they are "+
+				"separate tweak forms under separate tags, so no one value of the tweak "+
+				"could serve both")
 		os.Exit(1)
 	}
 	// TODO #375: the tweak is sector_be64 || bidx_be32.  fs.Uint then
@@ -5960,6 +5941,14 @@ func cmdTwk(args []string) {
 
 	var R *BitArray
 	switch {
+	case ctxGiven && *doEnc && *v3:
+		R = FpeV3Encrypt(P, K.Bytes(), []byte(*ctx))
+	case ctxGiven && *doEnc:
+		R = FpeEncrypt(P, K.Bytes(), []byte(*ctx))
+	case ctxGiven && *v3:
+		R = FpeV3Decrypt(P, K.Bytes(), []byte(*ctx))
+	case ctxGiven:
+		R = FpeDecrypt(P, K.Bytes(), []byte(*ctx))
 	case *doEnc && *v3:
 		R = TwkV3Encrypt(P, K.Bytes(), sectorV, bidxV)
 	case *doEnc:
@@ -6277,7 +6266,12 @@ Notes:
   sign/verify --algo hpks-ring --ring p0_pub.pem,p1_pub.pem,... : code-based ring signature
   sign --algo hpks-wots is ONE-TIME: a WOTS key may sign exactly once.
   encfile/decfile: hske-nla1 only (stream CTR-AEAD); decfile exits non-zero on auth failure.
-  fpe: NOT format-preserving in the FF1/FF3-1 sense: no radix, no domain --
+  twk has TWO tweak forms, refused together: --context CTX (78.A, tag 0x20) and
+       --sector N --bidx N (78.B, tag 0x21), two different permutations.
+       --context was the fpe subcommand until v22.0.0 (TODO #443), which is
+       refused by name now; the construction did not change, so --context
+       reproduces and decrypts every ciphertext fpe wrote.  It is NOT
+       format-preserving in the FF1/FF3-1 sense: no radix, no domain --
        32 bytes in, 32 raw bytes out. See SECURITY.md.
   PEM output goes to stdout when --out is '-', or is omitted where it is optional.
 `)
@@ -7967,7 +7961,6 @@ required):
                                hpke-nl3 hpke-stern-kem
   encfile              --algo --in --key --out
                        --algo: hske-nla1
-  fpe                  --context --decrypt --encrypt --in --key --out --v3
   genpkey              --algo --bits --kdf-iterations --level --out
                        --passphrase --passphrase-file --xmss-height
                        --algo: hcred hkex-gf hkex-rnl hpke hpke-nl hpke-nl3
@@ -7992,8 +7985,8 @@ required):
   threshold-commit     --commit-out --key --nonce-out
   threshold-respond    --aggregate --commit --commits --key --nonce --out
   threshold-verify     --digest --in --pubkey --sig
-  twk                  --bidx --decrypt --encrypt --in --key --out --sector
-                       --v3
+  twk                  --bidx --context --decrypt --encrypt --in --key --out
+                       --sector --v3
   verify               --algo --digest --in --min-rounds --pubkey --ring --sig
                        --algo: hpks hpks-nl hpks-stern rnl-sigma nl-zkboo
                                nl-zkbpp hpks-xmss hpks-wots hpks-ring hpks-t
@@ -8494,7 +8487,7 @@ func main() {
 	case "rand":
 		cmdRand(rest)
 	case "fpe":
-		cmdFpe(rest)
+		fpeRenamed()
 	case "twk":
 		cmdTwk(rest)
 	case "oprf-blind":

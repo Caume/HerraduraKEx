@@ -38,9 +38,10 @@ import java.util.Set;
  * aPAKE (augmented PAKE over HKEX-RNL + OPRF + ZKBoo-NL,
  * {@code pake-register}/{@code pake-demo} — {@link Hpake}, TODO #203).
  *
- * Also covers {@code fpe}/{@code twk} (78.A/78.B, plus their {@code --v3}
- * variants, TODO #255/#260 — {@link FpeTwk}): a 32-byte-block tweak cipher
- * and a tweakable wide-block cipher, both keyed by a session key PEM (the
+ * Also covers {@code twk}'s two tweak forms (78.A/78.B, plus their {@code --v3}
+ * variants, TODO #255/#260 — {@link FpeTwk}): {@code --context STR}, which was
+ * the {@code fpe} subcommand until TODO #443 renamed it in v22.0.0, and
+ * {@code --sector}/{@code --bidx}, both keyed by a session key PEM (the
  * same shape {@code enc}/{@code dec} use for {@code hske}); HPKS-T
  * (TODO #98/#106/#260 — {@link HpksT}), an n-of-n MuSig2-style
  * threshold/aggregate Schnorr signature over four phases —
@@ -74,7 +75,7 @@ import java.util.Set;
  * {@code enc/dec --aead} are implemented, as in the other three CLIs.
  *
  * Subcommands: genpkey, pkey, kex, enc, dec, sign, verify, dgst, encfile,
- * decfile, fpe, twk, threshold-commit, threshold-aggregate,
+ * decfile, twk, threshold-commit, threshold-aggregate,
  * threshold-respond, threshold-combine. PEM/DER wire format is byte-for-byte
  * compatible with the
  * Python/C/Go CLIs (via {@link Codec}). HKEX-RNL's {@code kex} is
@@ -148,7 +149,7 @@ public final class HerraduraCli {
             case "rand":    cmdRand(opt);    break;
             case "encfile": cmdEncfile(opt); break;
             case "decfile": cmdDecfile(opt); break;
-            case "fpe":     cmdFpe(opt);     break;
+            case "fpe":     fpeRenamed();    break;
             case "twk":     cmdTwk(opt);     break;
             case "threshold-commit":    cmdThresholdCommit(opt);    break;
             case "threshold-aggregate": cmdThresholdAggregate(opt); break;
@@ -1184,7 +1185,7 @@ public final class HerraduraCli {
 
     /**
      * Throws unless {@code nbits} is 256 (TODO #356).  hske, hske-nla2,
-     * hske-nla3, fpe and twk agree across the four CLIs at 256 bits only: below
+     * hske-nla3 and twk (both tweak forms) agree across the four CLIs at 256 bits only: below
      * it C zero-extended the key while Go and Python ran at its width, and
      * NL-FSCX v2's inverse M^(n/2 - 1) is M^-1 only at powers of two.
      * MIGRATING.md §27.
@@ -2357,29 +2358,32 @@ public final class HerraduraCli {
     }
 
     // -----------------------------------------------------------------
-    // fpe / twk (78.A / 78.B, TODO #260) — mirrors herradura.py's cmd_fpe /
-    // cmd_twk and the C/Go CLIs' cmd_fpe / cmdFpe. NOT format-preserving in
-    // the FF1/FF3-1 sense: 32 raw bytes in, 32 raw bytes out. --key takes a
+    // twk (78.A / 78.B, TODO #260) — mirrors herradura.py's cmd_twk and the
+    // C/Go CLIs' cmd_twk / cmdTwk.  ONE subcommand with TWO tweak forms since
+    // TODO #443 (v22.0.0): --context STR (78.A, tag 0x20, the former `fpe`
+    // subcommand) and --sector/--bidx (78.B, tag 0x21).  They are different
+    // permutations and are refused on one command line.  NOT format-preserving
+    // in the FF1/FF3-1 sense: 32 raw bytes in, 32 raw bytes out, which is why
+    // the `fpe` name retired.  --key takes a
     // HERRADURA SESSION KEY PEM (the same shape enc/dec use for hske); --v3
     // selects the NL-FSCX v3 round (TODO #255) instead of v2 — separate
     // subkey domain, so decrypt must pass --v3 too if encrypt did.
     // -----------------------------------------------------------------
 
-    private static void cmdFpe(Map<String, String> opt) throws IOException {
-        boolean doEnc = opt.containsKey("encrypt");
-        boolean doDec = opt.containsKey("decrypt");
-        if (doEnc == doDec) throw new CliError("fpe: exactly one of --encrypt or --decrypt required");
-        BitArray key = loadKey(req(opt, "key", "fpe"));
-        sym256OK(key.size(), "fpe", "key");
-        byte[] keyBytes = key.toBytes();
-        byte[] ctx = opt.getOrDefault("context", "").getBytes(java.nio.charset.StandardCharsets.US_ASCII);
-        byte[] inBytes = block32(readBytes(req(opt, "in", "fpe")), "fpe");
-        boolean v3 = opt.containsKey("v3");
-        BitArray pBa = BitArray.fromBytes(inBytes, Herradura.N);
-          BitArray r = doEnc
-            ? (v3 ? FpeTwk.fpeV3Encrypt(pBa, keyBytes, ctx) : FpeTwk.fpeEncrypt(pBa, keyBytes, ctx))
-            : (v3 ? FpeTwk.fpeV3Decrypt(pBa, keyBytes, ctx) : FpeTwk.fpeDecrypt(pBa, keyBytes, ctx));
-        writeBytes(opt.getOrDefault("out", "-"), r.toBytes());
+    /** TODO #443: `fpe` was never format-preserving encryption -- no radix, no
+     *  domain, 32 bytes to 32 raw bytes -- so it is renamed, not reimplemented.
+     *  The construction and its tags (0x20, 0x22 under --v3) are unchanged and
+     *  now live under {@code twk --context}, so every ciphertext `fpe` ever
+     *  wrote still decrypts.  Refused rather than silently aliased: a script
+     *  still calling `fpe` would otherwise never learn the name it should use.
+     *  Takes no option map: it reads no flags, whatever follows the name. */
+    private static void fpeRenamed() {
+        throw new CliError(
+            "fpe: renamed to `twk --context STR` in v22.0.0 (TODO #443): it was never "
+            + "format-preserving encryption in the SP 800-38G sense -- no radix, no domain, "
+            + "32 bytes in and 32 raw bytes out.  The construction is unchanged, so "
+            + "`twk --context STR` reproduces and decrypts every ciphertext `fpe` wrote "
+            + "(pass --v3 if the original did); `fpe` with no --context is `twk --context \"\"`.");
     }
 
     /** THE numeric-flag parser (TODO #375, #380): a decimal integer from
@@ -2418,6 +2422,17 @@ public final class HerraduraCli {
         // parseLong / parseInt refused valid sectors >= 2^63 and indices >= 2^31
         // and accepted -1; the other CLIs wrapped.  The bit patterns below are
         // the unsigned values, which is what FpeTwk.twkTweak encodes.
+        // TODO #443: --context is the former `fpe` tweak.  Its own tag (0x20, 0x22
+        // under --v3) and its own derivation, so it is a DIFFERENT permutation from
+        // the (sector, bidx) tweak -- which is why the two forms are refused
+        // together rather than merged.  containsKey, not a non-empty value:
+        // `--context ""` is the former `fpe` with no --context.
+        boolean ctxGiven = opt.containsKey("context");
+        if (ctxGiven && (opt.containsKey("sector") || opt.containsKey("bidx")))
+            throw new CliError(
+                "twk: --context takes neither --sector nor --bidx (TODO #443): they are "
+                + "separate tweak forms under separate tags, so no one value of the tweak "
+                + "could serve both");
         long sector = opt.containsKey("sector")
             ? decRangeArg(opt.get("sector"), 0L, -1L, "twk", "--sector") : 0L;
         int bidx = opt.containsKey("bidx")
@@ -2428,9 +2443,17 @@ public final class HerraduraCli {
         byte[] inBytes = block32(readBytes(req(opt, "in", "twk")), "twk");
         boolean v3 = opt.containsKey("v3");
         BitArray pBa = BitArray.fromBytes(inBytes, Herradura.N);
-          BitArray r = doEnc
-            ? (v3 ? FpeTwk.twkV3Encrypt(pBa, keyBytes, sector, bidx) : FpeTwk.twkEncrypt(pBa, keyBytes, sector, bidx))
-            : (v3 ? FpeTwk.twkV3Decrypt(pBa, keyBytes, sector, bidx) : FpeTwk.twkDecrypt(pBa, keyBytes, sector, bidx));
+        BitArray r;
+        if (ctxGiven) {
+            byte[] ctx = opt.get("context").getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+            r = doEnc
+                ? (v3 ? FpeTwk.fpeV3Encrypt(pBa, keyBytes, ctx) : FpeTwk.fpeEncrypt(pBa, keyBytes, ctx))
+                : (v3 ? FpeTwk.fpeV3Decrypt(pBa, keyBytes, ctx) : FpeTwk.fpeDecrypt(pBa, keyBytes, ctx));
+        } else {
+            r = doEnc
+                ? (v3 ? FpeTwk.twkV3Encrypt(pBa, keyBytes, sector, bidx) : FpeTwk.twkEncrypt(pBa, keyBytes, sector, bidx))
+                : (v3 ? FpeTwk.twkV3Decrypt(pBa, keyBytes, sector, bidx) : FpeTwk.twkDecrypt(pBa, keyBytes, sector, bidx));
+        }
         writeBytes(opt.getOrDefault("out", "-"), r.toBytes());
     }
 
