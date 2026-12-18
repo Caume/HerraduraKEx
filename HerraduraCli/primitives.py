@@ -178,6 +178,16 @@ hcred_cred_verify    = _s.hcred_cred_verify
 _HCRED_DEFAULT_N     = _s._HCRED_DEFAULT_N
 _HCRED_DEMO_ROUNDS   = _s._HCRED_DEMO_ROUNDS
 
+# ── HPKE-RNL-KEM: LWR KEM on HKEX-RNL's ring (TODO #455) ───────────────────
+rnl_kem_keygen       = _s.rnl_kem_keygen
+rnl_kem_encap        = _s.rnl_kem_encap
+rnl_kem_decap        = _s.rnl_kem_decap
+RNL_KEM_P            = _s.RNL_KEM_P
+RNL_KEM_T            = _s.RNL_KEM_T
+RNL_KEM_PKBYTES      = _s.RNL_KEM_PKBYTES
+RNL_KEM_CTBYTES      = _s.RNL_KEM_CTBYTES
+RNL_KEM_SEEDBYTES    = _s.RNL_KEM_SEEDBYTES
+
 # ── QC-MDPC Niederreiter KEM + BGF decoder (TODO #126, Batch 2) ──────────────
 qcmdpc_keygen        = _s.qcmdpc_keygen
 qcmdpc_encap         = _s.qcmdpc_encap

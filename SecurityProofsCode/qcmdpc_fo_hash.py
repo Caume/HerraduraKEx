@@ -251,8 +251,12 @@ QC_NAME = re.compile(r"qc_?mdpc", re.I)
 
 # Every HFSCX-256-DS tag in use, by value (TODO #450).  0x02 and 0x03 are
 # reserved by hfscx_256_ds's own docstring but have no call site.
-EXPECTED_TAGS = {0x01, 0x05, 0x06, 0x12, 0x13, 0x14, 0x15, 0x20, 0x21, 0x22, 0x23,
-                 0x30, 0x31, 0x32, 0x33}
+# 0x16-0x19 are HPKE-RNL-KEM's G, H, KDF and expander (TODO #455, v22.1.0),
+# held to that KEM by the second exclusivity check in section_2.
+EXPECTED_TAGS = {0x01, 0x05, 0x06, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19,
+                 0x20, 0x21, 0x22, 0x23, 0x30, 0x31, 0x32, 0x33}
+RKEM_TAGS = {0x16, 0x17, 0x18, 0x19}
+RKEM_NAME = re.compile(r"rnl_?kem", re.I)
 
 
 def _strip_comments(text, rel):
@@ -298,6 +302,10 @@ def fo_violations(uses):
     return [(f, n, hex(v)) for f, n, v in uses if v in FO_TAGS and not QC_NAME.search(n)]
 
 
+def rkem_violations(uses):
+    return [(f, n, hex(v)) for f, n, v in uses if v in RKEM_TAGS and not RKEM_NAME.search(n)]
+
+
 def section_2():
     rule("§2  The tags: 0x13-0x15 are H, L, K and nothing else, across all four ports")
     texts = {}
@@ -318,6 +326,13 @@ def section_2():
     check(not fo_violations(uses),
           "no site outside the QC-MDPC KEM uses 0x13, 0x14 or 0x15 (%s)"
           % (fo_violations(uses) or "none"))
+    check(not rkem_violations(uses),
+          "no site outside HPKE-RNL-KEM uses 0x16-0x19 (TODO #455) (%s)"
+          % (rkem_violations(uses) or "none"))
+    t3 = dict(texts)
+    t3["herradura.h"] = texts["herradura.h"] + "\n#define FOO_DS 0x17\n"
+    check(bool(rkem_violations(census(t3)[0])),
+          "CONTROL fires: a stray #define FOO_DS 0x17 in a copy of herradura.h is caught")
 
     # CONTROLS: each injection must be caught.
     for label, inject in (("a stray hfscx_256_ds(0x14, ...) call",

@@ -1001,6 +1001,32 @@ well-defined, uniform 256-bit key: `sk = HFSCX-256(kA_bytes)`.  In the CLI, pass
 → SP4 §11.4–§11.6 for the full formal analysis of HKEX-RNL correctness and security.
 → TUT §HKEX-RNL for API usage.
 
+### 9.5 The same ring as a KEM
+
+A key exchange needs both parties online for two messages.  A **KEM** (key
+encapsulation mechanism) needs only the recipient's public key: the sender picks a
+random message m, encrypts it, and both sides hash it into the session key.
+`--algo hpke-rnl-kem` (v22.1.0, TODO #455) is a Saber-style LWR KEM on HKEX-RNL's
+ring -- the same n = 1024, q = 65537 and {-1, 0, 1} secrets:
+
+```
+  public key   (seed, b = round_p(a·s))            a expanded from seed
+  ciphertext   u = round_p(a·s'),  v = round_T(lift(b)·s' + m·(q+1)/2)
+  decrypt      lift(v) - lift(u)·s = m·(q+1)/2 + small error  ->  m
+```
+
+The a·s·s' term cancels, exactly as in HKEX-RNL, and what is left is a few rounding
+errors.  The difference is what happens next: the key exchange *reconciles* two bits
+per coefficient against a q/8 window, where the KEM *decrypts* one bit against q/4.
+That coarser target is why the KEM can round to p = 1024 instead of 4096 and still
+fail less than once in 2^307 ciphertexts.  A Fujisaki–Okamoto transform makes it
+safe against chosen ciphertexts: the recipient re-encrypts the m it decoded, and if
+that does not reproduce the ciphertext it returns a pseudorandom key instead of an
+error (**implicit rejection**).  It is rated *research*, and it must not be paired
+with HKEX-RNL as a "hybrid": both would rest on the same ring.
+
+→ SP10 §11.99 for the failure-rate and hardness analysis; SPEC.md §9.5 for the format.
+
 ---
 
 ## Part 10 — Code-based crypto and the Stern protocol

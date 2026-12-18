@@ -232,6 +232,11 @@ const (
 	lblKemPriv = "HERRADURA HPKE-STERN-KEM PRIVATE KEY"
 	lblKemPub  = "HERRADURA HPKE-STERN-KEM PUBLIC KEY"
 
+	// TODO #455: HPKE-RNL-KEM, the LWR KEM on HKEX-RNL's ring
+	lblRkemPriv = "HERRADURA HPKE-RNL-KEM PRIVATE KEY"
+	lblRkemPub  = "HERRADURA HPKE-RNL-KEM PUBLIC KEY"
+	lblRkemCT   = "HERRADURA HPKE-RNL-KEM CIPHERTEXT"
+
 	lblHpksWotsPriv = "HERRADURA HPKS-WOTS PRIVATE KEY"
 	lblHpksWotsPub  = "HERRADURA HPKS-WOTS PUBLIC KEY"
 	lblHpksWotsSig  = "HERRADURA HPKS-WOTS SIGNATURE"
@@ -283,6 +288,7 @@ var privToAlgo = map[string]string{
 	lblHpksSternPriv: "hpks-stern",
 	lblHpkeSternPriv: "hpke-stern",
 	lblKemPriv:       "hpke-stern-kem",
+	lblRkemPriv:      "hpke-rnl-kem",
 	lblHpksWotsPriv:  "hpks-wots",
 	lblHpksXmssPriv:  "hpks-xmss",
 	lblOprfPriv:      "oprf", // pkey --text only (TODO #374)
@@ -1952,6 +1958,10 @@ func cmdGenpkey(args []string) {
 		sup0, sup1, h0, h1, _ := QcMdpcKeygen(nil)
 		pem, err = encodeKemPriv(sup0, sup1, h0, h1)
 
+	case *algo == "hpke-rnl-kem":
+		_, sk := RnlKemKeygen()
+		pem, err = encodeRkemPriv(sk)
+
 	case *algo == "hcred":
 		fmt.Fprintln(os.Stderr, "WARNING: HCRED is a demonstration parameter set. Do not use for production.")
 		mBase := RnlMPoly(n)
@@ -2292,6 +2302,12 @@ func cmdPkey(args []string) {
 			}
 			pem, err = encodeKemPub(QcMdpcMul(h1, inv))
 
+		case algo == "hpke-rnl-kem":
+			// The private key is the seed pair; the public key is re-derived.
+			sk := decodeRkemPriv(ints)
+			pk, _ := RnlKemKeygenDet(sk[:32], sk[32:])
+			pem, err = encodeRkemPub(pk)
+
 		default:
 			// TODO #374: an OPRF server key has no public half; any other
 			// label reaching here wrote an empty file and exited 0.
@@ -2352,6 +2368,14 @@ func cmdPkey(args []string) {
 		fmt.Printf("algorithm : %s\n", algo)
 		fmt.Printf("r         : %d\n", QcMdpcR)
 		fmt.Printf("d         : %d\n", QcMdpcD)
+		printParamLines(algo, -1)
+
+	case algo == "hpke-rnl-kem":
+		decodeRkemPriv(ints) // validates the key
+		fmt.Printf("algorithm : %s\n", algo)
+		fmt.Printf("n         : %d\n", RnlN)
+		fmt.Printf("p         : %d\n", RnlKemP)
+		fmt.Printf("T         : %d\n", RnlKemT)
 		printParamLines(algo, -1)
 
 	case algo == "hpks-wots":
@@ -3188,6 +3212,46 @@ func decodeKemPriv(ints [][]byte) (sup0, sup1 []int, h0, h1 *big.Int) {
 	sup0 = supFromDerInt(new(big.Int).SetBytes(ints[2]), d)
 	sup1 = supFromDerInt(new(big.Int).SetBytes(ints[3]), d)
 	return sup0, sup1, h0, h1
+}
+
+// HPKE-RNL-KEM (TODO #455).  Every field is one fixed-width DER INTEGER:
+// (d, z), (seed_a, b packed 10 bits), (u, v packed 3 bits, E).  The generated
+// field caps hold each to exactly its width before these run.
+func rkemSeq(lbl string, parts [][]byte) (string, error) {
+	items := make([][]byte, len(parts))
+	for i, p := range parts {
+		d, err := derIntBig(new(big.Int).SetBytes(p), len(p))
+		if err != nil {
+			return "", err
+		}
+		items[i] = d
+	}
+	seq, err := DerSeqEnc(items...)
+	if err != nil {
+		return "", err
+	}
+	return PemWrap(lbl, seq), nil
+}
+
+func encodeRkemPriv(sk []byte) (string, error) {
+	return rkemSeq(lblRkemPriv, [][]byte{sk[:32], sk[32:]})
+}
+
+func encodeRkemPub(pk []byte) (string, error) {
+	return rkemSeq(lblRkemPub, [][]byte{pk[:RnlKemSeedBytes], pk[RnlKemSeedBytes:]})
+}
+
+func encodeRkemCT(ct []byte, E *big.Int) (string, error) {
+	return rkemSeq(lblRkemCT, [][]byte{ct[:RnlKemUBytes], ct[RnlKemUBytes:], E.FillBytes(make([]byte, 32))})
+}
+
+func decodeRkemPriv(ints [][]byte) []byte {
+	return append(fitBytes(ints[0], 32, "d", "pem"), fitBytes(ints[1], 32, "z", "pem")...)
+}
+
+func decodeRkemPub(ints [][]byte) []byte {
+	return append(fitBytes(ints[0], RnlKemSeedBytes, "seed_a", "pem"),
+		fitBytes(ints[1], RnlKemUBytes, "b", "pem")...)
 }
 
 func encodeKemPub(hPub *big.Int) (string, error) {
@@ -4674,6 +4738,31 @@ func cmdEnc(args []string) {
 			die("enc", err)
 		}
 
+	case "hpke-rnl-kem":
+		if *pubkey == "" {
+			fmt.Fprintln(os.Stderr, "enc: --pubkey required for hpke-rnl-kem")
+			os.Exit(1)
+		}
+		_, theirInts, err := readPEMInts(*pubkey)
+		if err != nil {
+			die("enc", err)
+		}
+		pk := decodeRkemPub(theirInts)
+		oneBlockOK(*algo, len(inBytes), 32)
+		P := NewBitArray(256, new(big.Int).SetBytes(msgPad(inBytes, 32)))
+		ct, K, err := RnlKemEncap(pk)
+		if err != nil {
+			die("enc", err)
+		}
+		E := FscxRevolve(P, NewBitArray(256, new(big.Int).SetBytes(K)), 64)
+		pem, err := encodeRkemCT(ct, E.BigInt())
+		if err != nil {
+			die("enc", err)
+		}
+		if err := writeString(*out, pem); err != nil {
+			die("enc", err)
+		}
+
 	default:
 		fmt.Fprintf(os.Stderr, "enc: unsupported algorithm %q\n", *algo)
 		os.Exit(1)
@@ -4969,6 +5058,36 @@ func cmdDec(args []string) {
 		Kba := NewBitArray(256, new(big.Int).SetBytes(K))
 		E := NewBitArray(256, EInt)
 		D := FscxRevolve(E, Kba, 192)
+		if err := writeBytes(*out, D.Bytes()); err != nil {
+			die("dec", err)
+		}
+
+	case "hpke-rnl-kem":
+		if *key == "" {
+			fmt.Fprintln(os.Stderr, "dec: --key required for hpke-rnl-kem")
+			os.Exit(1)
+		}
+		_, ourInts, err := readPEMInts(*key)
+		if err != nil {
+			die("dec", err)
+		}
+		ctLbl, ctInts, err := readPEMInts(*in)
+		if err != nil {
+			die("dec", err)
+		}
+		if ctLbl != lblRkemCT {
+			die("dec", fmt.Errorf("expected HPKE-RNL-KEM CIPHERTEXT PEM, got %s", ctLbl))
+		}
+		sk := decodeRkemPriv(ourInts)
+		ct := append(fitBytes(ctInts[0], RnlKemUBytes, "u", "dec"),
+			fitBytes(ctInts[1], RnlKemCTBytes-RnlKemUBytes, "v", "dec")...)
+		// Implicit rejection: a tampered ciphertext decrypts to garbage.
+		K, err := RnlKemDecap(sk, ct)
+		if err != nil {
+			die("dec", err)
+		}
+		E := NewBitArray(256, new(big.Int).SetBytes(ctInts[2]))
+		D := FscxRevolve(E, NewBitArray(256, new(big.Int).SetBytes(K)), 192)
 		if err := writeBytes(*out, D.Bytes()); err != nil {
 			die("dec", err)
 		}
@@ -6305,6 +6424,8 @@ var keySites = []keySite{
 	{"dec", "hpke-nl3", "--key", "hpke-nl3", []string{"HERRADURA HPKE-NL3 PRIVATE KEY"}},
 	{"enc", "hpke-stern-kem", "--pubkey", "hpke-stern-kem", []string{"HERRADURA HPKE-STERN-KEM PUBLIC KEY"}},
 	{"dec", "hpke-stern-kem", "--key", "hpke-stern-kem", []string{"HERRADURA HPKE-STERN-KEM PRIVATE KEY"}},
+	{"enc", "hpke-rnl-kem", "--pubkey", "hpke-rnl-kem", []string{"HERRADURA HPKE-RNL-KEM PUBLIC KEY"}},
+	{"dec", "hpke-rnl-kem", "--key", "hpke-rnl-kem", []string{"HERRADURA HPKE-RNL-KEM PRIVATE KEY"}},
 	{"sign", "hpks", "--key", "hkex-gf, hpks, hpks-nl, hpke, hpke-nl", []string{"HERRADURA HKEX-GF PRIVATE KEY", "HERRADURA HPKS PRIVATE KEY", "HERRADURA HPKS-NL PRIVATE KEY", "HERRADURA HPKE PRIVATE KEY", "HERRADURA HPKE-NL PRIVATE KEY"}},
 	{"verify", "hpks", "--pubkey", "hkex-gf, hpks, hpks-nl, hpke, hpke-nl", []string{"HERRADURA HKEX-GF PUBLIC KEY", "HERRADURA HPKS PUBLIC KEY", "HERRADURA HPKS-NL PUBLIC KEY", "HERRADURA HPKE PUBLIC KEY", "HERRADURA HPKE-NL PUBLIC KEY"}},
 	{"sign", "hpks-nl", "--key", "hkex-gf, hpks, hpks-nl, hpke, hpke-nl", []string{"HERRADURA HKEX-GF PRIVATE KEY", "HERRADURA HPKS PRIVATE KEY", "HERRADURA HPKS-NL PRIVATE KEY", "HERRADURA HPKE PRIVATE KEY", "HERRADURA HPKE-NL PRIVATE KEY"}},
@@ -6354,6 +6475,9 @@ var derItems = map[string][2]int{
 	"HERRADURA HPKE-NL PUBLIC KEY": {2, 2},
 	"HERRADURA HPKE-NL3 PRIVATE KEY": {3, 3},
 	"HERRADURA HPKE-NL3 PUBLIC KEY": {2, 2},
+	"HERRADURA HPKE-RNL-KEM CIPHERTEXT": {3, 3},
+	"HERRADURA HPKE-RNL-KEM PRIVATE KEY": {2, 2},
+	"HERRADURA HPKE-RNL-KEM PUBLIC KEY": {2, 2},
 	"HERRADURA HPKE-STERN PRIVATE KEY": {3, 3},
 	"HERRADURA HPKE-STERN PUBLIC KEY": {3, 3},
 	"HERRADURA HPKE-STERN-KEM PRIVATE KEY": {6, 6},
@@ -6975,6 +7099,60 @@ func derFieldCheck(label string, v [][]byte, ew []int, lz []uint8) string {
 			}
 			if e := hkxRuleBits(label, 0, v[0], int64(F(1)), true); e != "" {
 				return e
+			}
+			return ""
+		}
+	case "HERRADURA HPKE-RNL-KEM PRIVATE KEY":
+		if n >= 2 && n <= 2 {
+			if c := int64(32); n > 0 && L(0) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 0, L(0), c)
+			}
+			if c := int64(32); n > 1 && L(1) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 1, L(1), c)
+			}
+			if c := int64(32); n > 0 && !(int64(ew[0]) == c || (lz[0] == 2 && int64(ew[0])+1 == c) || (c == 0 && ew[0] == 1 && L(0) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 0, ew[0], c)
+			}
+			if c := int64(32); n > 1 && !(int64(ew[1]) == c || (lz[1] == 2 && int64(ew[1])+1 == c) || (c == 0 && ew[1] == 1 && L(1) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 1, ew[1], c)
+			}
+			return ""
+		}
+	case "HERRADURA HPKE-RNL-KEM PUBLIC KEY":
+		if n >= 2 && n <= 2 {
+			if c := int64(32); n > 0 && L(0) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 0, L(0), c)
+			}
+			if c := int64(1280); n > 1 && L(1) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 1, L(1), c)
+			}
+			if c := int64(32); n > 0 && !(int64(ew[0]) == c || (lz[0] == 2 && int64(ew[0])+1 == c) || (c == 0 && ew[0] == 1 && L(0) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 0, ew[0], c)
+			}
+			if c := int64(1280); n > 1 && !(int64(ew[1]) == c || (lz[1] == 2 && int64(ew[1])+1 == c) || (c == 0 && ew[1] == 1 && L(1) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 1, ew[1], c)
+			}
+			return ""
+		}
+	case "HERRADURA HPKE-RNL-KEM CIPHERTEXT":
+		if n >= 3 && n <= 3 {
+			if c := int64(1280); n > 0 && L(0) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 0, L(0), c)
+			}
+			if c := int64(96); n > 1 && L(1) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 1, L(1), c)
+			}
+			if c := int64(32); n > 2 && L(2) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 2, L(2), c)
+			}
+			if c := int64(1280); n > 0 && !(int64(ew[0]) == c || (lz[0] == 2 && int64(ew[0])+1 == c) || (c == 0 && ew[0] == 1 && L(0) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 0, ew[0], c)
+			}
+			if c := int64(96); n > 1 && !(int64(ew[1]) == c || (lz[1] == 2 && int64(ew[1])+1 == c) || (c == 0 && ew[1] == 1 && L(1) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 1, ew[1], c)
+			}
+			if c := int64(32); n > 2 && !(int64(ew[2]) == c || (lz[2] == 2 && int64(ew[2])+1 == c) || (c == 0 && ew[2] == 1 && L(2) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 2, ew[2], c)
 			}
 			return ""
 		}
@@ -7813,6 +7991,7 @@ var paramSets = []paramSet{
 	{"hpks-stern", 2304, "128", false, "demo-only", "~2^133 classical (depth-3 BJMM), ~2^106 quantum (Grover-over-Prange); SecurityProofs-5.md 11.8.3", "py go c java", ""},
 	{"hpke-stern", 2304, "128", false, "demo-only", "~2^133 classical (depth-3 BJMM), ~2^106 quantum (Grover-over-Prange); SecurityProofs-5.md 11.8.3", "py go c java", ""},
 	{"hpke-stern-kem", -1, "128", true, "demo-only", "2^128 classical by its parameters (BIKE-128)", "py go c java", ""},
+	{"hpke-rnl-kem", -1, "128", true, "research", "~2^241 classical Core-SVP (conjectured; SecurityProofs-10.md 11.99)", "py go c java", ""},
 	{"hpks-zkp-nl", 8, "demo", true, "demo", "demonstration keypair; no security claim", "py go c java", ""},
 }
 
@@ -7853,6 +8032,8 @@ var encIntegrity = map[string][2]string{
 		"--algo hpke-nl3 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (a flipped bit scrambles about half the block, and nothing detects it); no asymmetric mode has a tag: sign the ciphertext, or agree a key with kex and use an authenticated symmetric mode (TODO #414)"},
 	"hpke-stern-kem": {"none",
 		"--algo hpke-stern-kem has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping bit j of E flips plaintext bits j and j +/- n/4 under every key; a corrupt syndrome decrypts to garbage by design, as implicit rejection requires (TODO #235)); no asymmetric mode has a tag: sign the ciphertext, or agree a key with kex and use an authenticated symmetric mode (TODO #414)"},
+	"hpke-rnl-kem": {"none",
+		"--algo hpke-rnl-kem has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping bit j of E flips plaintext bits j and j +/- n/4 under every key; a corrupt u or v decrypts to garbage by design, as implicit rejection requires (TODO #455)); no asymmetric mode has a tag: sign the ciphertext, or agree a key with kex and use an authenticated symmetric mode (TODO #414)"},
 }
 
 // END GENERATED key-label table
@@ -7946,10 +8127,10 @@ required):
   dec                  --ad --algo --in --key --out
                        --algo: hske hske-nla1 hske-nla2 hske-nla3 hske-duplex
                                hske-duplex3 hpke hpke-nl hpke-nl3
-                               hpke-stern-kem
+                               hpke-stern-kem hpke-rnl-kem
                        NO INTEGRITY (TODO #414): hske hske-nla1 (unless --aead)
                                hske-nla2 hske-nla3 (unless --aead) hpke hpke-nl
-                               hpke-nl3 hpke-stern-kem
+                               hpke-nl3 hpke-stern-kem hpke-rnl-kem
   decfile              --algo --in --key --out
                        --algo: hske-nla1
   dgst                 --algo --in --out
@@ -7957,17 +8138,18 @@ required):
   enc                  --ad --aead --algo --in --key --out --pubkey
                        --algo: hske hske-nla1 hske-nla2 hske-nla3 hske-duplex
                                hske-duplex3 hpke hpke-nl hpke-nl3
-                               hpke-stern-kem
+                               hpke-stern-kem hpke-rnl-kem
                        NO INTEGRITY (TODO #414): hske hske-nla1 (unless --aead)
                                hske-nla2 hske-nla3 (unless --aead) hpke hpke-nl
-                               hpke-nl3 hpke-stern-kem
+                               hpke-nl3 hpke-stern-kem hpke-rnl-kem
   encfile              --algo --in --key --out
                        --algo: hske-nla1
   genpkey              --algo --bits --kdf-iterations --level --out
                        --passphrase --passphrase-file --xmss-height
                        --algo: hcred hkex-gf hkex-rnl hpke hpke-nl hpke-nl3
-                               hpke-stern hpke-stern-kem hpks hpks-nl
-                               hpks-stern hpks-wots hpks-xmss hpks-zkp-nl oprf
+                               hpke-rnl-kem hpke-stern hpke-stern-kem hpks
+                               hpks-nl hpks-stern hpks-wots hpks-xmss
+                               hpks-zkp-nl oprf
   kex                  --algo --kdf --our --our-kem --out --their --their-kem
                        --algo: hkex-gf hkex-rnl hybrid-rnl-stern
   oprf-blind           --bits --in --out

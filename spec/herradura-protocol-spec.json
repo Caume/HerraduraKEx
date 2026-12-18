@@ -378,6 +378,45 @@
       }
     },
     {
+      "id": "hpke-rnl-kem",
+      "name": "HPKE-RNL-KEM (Saber-style LWR KEM on HKEX-RNL's ring)",
+      "kind": "kem",
+      "pem_labels": {
+        "private_key": "HERRADURA HPKE-RNL-KEM PRIVATE KEY",
+        "public_key": "HERRADURA HPKE-RNL-KEM PUBLIC KEY"
+      },
+      "cli_binding": {
+        "kind": "algo_flag",
+        "algo_tag": "hpke-rnl-kem",
+        "subcommands": [
+          "dec",
+          "enc",
+          "genpkey"
+        ]
+      },
+      "cli_support": {
+        "c": true,
+        "go": true,
+        "python": true,
+        "java": true
+      },
+      "security": {
+        "status": "research",
+        "quantum_resistant": "conjectured",
+        "classical_security_bits": "~241 Core-SVP at n=1024/p=1024 (~219 quantum), on the same in-repo estimator as hkex-rnl",
+        "notes": "Saber-style LWR KEM on HKEX-RNL's ring (TODO #455, v22.1.0): n=1024, q=65537, CBD(1) secrets, b and u rounded to p=1024, v to T=8, one message bit per coefficient for 256 bits. FO transform with implicit rejection: (Kbar, r) = G(m, H(pk)), s' expanded from r, decapsulation re-encrypts and returns KDF(z, H(ct)) on any mismatch, never an error. G, H, KDF and the expander are HFSCX-256-DS under tags 0x16-0x19 (TODO #450's rule). Decryption failure is bounded below 2^-307 per ciphertext by Chernoff over the exact rounding-error laws (an upper bound), and Core-SVP is ~241 classical / ~219 quantum bits (SecurityProofs-10.md 11.99, gated by rnl_kem_lwr.py). The private key is the 64-byte seed pair (d, z); the public key (1312 B) is re-derived from d. RESEARCH, not production: the construction and its four ports are new, the hardness figure comes from the same unreviewed in-repo estimator as hkex-rnl, and the FO proof models HFSCX-256 as a random oracle. It must NOT be paired with hkex-rnl as a hybrid: both halves would rest on the same ring at the same q (11.99.5). Promotion is a separate decision.",
+        "source": [
+          "herradura.h rnl_kem_*",
+          "herradura/herradura.go RnlKem*",
+          "bindings/java/herradurakex/RnlKem.java",
+          "CliTest/test_rnl_kem.sh",
+          "SecurityProofsCode/rnl_kem_lwr.py",
+          "SecurityProofs-10.md 11.99",
+          "SPEC.md 9.5"
+        ]
+      }
+    },
+    {
       "id": "hpke-stern",
       "name": "HPKE-Stern-F (Niederreiter KEM)",
       "kind": "kem",
@@ -1114,6 +1153,7 @@
     "PEM_HCRED_CRED": "HERRADURA HCRED CREDENTIAL",
     "PEM_HCRED_PROOF": "HERRADURA HCRED PROOF",
     "PEM_HDRBG_STATE": "HERRADURA HDRBG STATE",
+    "PEM_HPKE_RNL_KEM_CT": "HERRADURA HPKE-RNL-KEM CIPHERTEXT",
     "PEM_HPKE_STERN_KEM_CT": "HERRADURA HPKE-STERN-KEM CIPHERTEXT",
     "PEM_HPKST_AGGREGATE": "HERRADURA HPKST AGGREGATE",
     "PEM_HPKST_COMMIT": "HERRADURA HPKST COMMITMENT",
@@ -1176,6 +1216,12 @@
           "python"
         ],
         "hpke-nl3": [
+          "c",
+          "go",
+          "java",
+          "python"
+        ],
+        "hpke-rnl-kem": [
           "c",
           "go",
           "java",
@@ -1345,6 +1391,12 @@
           "go",
           "java",
           "python"
+        ],
+        "hpke-rnl-kem": [
+          "c",
+          "go",
+          "java",
+          "python"
         ]
       }
     },
@@ -1412,6 +1464,12 @@
           "python"
         ],
         "hpke-stern-kem": [
+          "c",
+          "go",
+          "java",
+          "python"
+        ],
+        "hpke-rnl-kem": [
           "c",
           "go",
           "java",
@@ -2928,6 +2986,30 @@
       ]
     },
     {
+      "subcommand": "enc",
+      "algo": "hpke-rnl-kem",
+      "flag": "--pubkey",
+      "role": "pub",
+      "accepts": [
+        "hpke-rnl-kem"
+      ],
+      "labels": [
+        "HERRADURA HPKE-RNL-KEM PUBLIC KEY"
+      ]
+    },
+    {
+      "subcommand": "dec",
+      "algo": "hpke-rnl-kem",
+      "flag": "--key",
+      "role": "priv",
+      "accepts": [
+        "hpke-rnl-kem"
+      ],
+      "labels": [
+        "HERRADURA HPKE-RNL-KEM PRIVATE KEY"
+      ]
+    },
+    {
       "subcommand": "sign",
       "algo": "hpks",
       "flag": "--key",
@@ -3406,6 +3488,21 @@
     },
     {
       "label": "HERRADURA HPKE-NL3 PUBLIC KEY",
+      "min": 2,
+      "max": 2
+    },
+    {
+      "label": "HERRADURA HPKE-RNL-KEM CIPHERTEXT",
+      "min": 3,
+      "max": 3
+    },
+    {
+      "label": "HERRADURA HPKE-RNL-KEM PRIVATE KEY",
+      "min": 2,
+      "max": 2
+    },
+    {
+      "label": "HERRADURA HPKE-RNL-KEM PUBLIC KEY",
       "min": 2,
       "max": 2
     },
@@ -4212,6 +4309,68 @@
           "r": "f1"
         }
       ]
+    },
+    {
+      "label": "HERRADURA HPKE-RNL-KEM PRIVATE KEY",
+      "min_items": 2,
+      "max_items": 2,
+      "when": "",
+      "caps": [
+        {
+          "field": 0,
+          "cap": "32",
+          "exact": true
+        },
+        {
+          "field": 1,
+          "cap": "32",
+          "exact": true
+        }
+      ],
+      "rules": []
+    },
+    {
+      "label": "HERRADURA HPKE-RNL-KEM PUBLIC KEY",
+      "min_items": 2,
+      "max_items": 2,
+      "when": "",
+      "caps": [
+        {
+          "field": 0,
+          "cap": "32",
+          "exact": true
+        },
+        {
+          "field": 1,
+          "cap": "1280",
+          "exact": true
+        }
+      ],
+      "rules": []
+    },
+    {
+      "label": "HERRADURA HPKE-RNL-KEM CIPHERTEXT",
+      "min_items": 3,
+      "max_items": 3,
+      "when": "",
+      "caps": [
+        {
+          "field": 0,
+          "cap": "1280",
+          "exact": true
+        },
+        {
+          "field": 1,
+          "cap": "96",
+          "exact": true
+        },
+        {
+          "field": 2,
+          "cap": "32",
+          "exact": true
+        }
+      ],
+      "rules": []
     },
     {
       "label": "HERRADURA HPKS-WOTS PRIVATE KEY",
@@ -5726,6 +5885,21 @@
         "withdrawn": null
       },
       {
+        "algo": "hpke-rnl-kem",
+        "bits": -1,
+        "level": "128",
+        "default": true,
+        "status": "research",
+        "security": "~2^241 classical Core-SVP (conjectured; SecurityProofs-10.md 11.99)",
+        "ports": [
+          "py",
+          "go",
+          "c",
+          "java"
+        ],
+        "withdrawn": null
+      },
+      {
         "algo": "hpks-zkp-nl",
         "bits": 8,
         "level": "demo",
@@ -5802,6 +5976,12 @@
       "integrity": "none",
       "malleability": "predictable",
       "warning": "--algo hpke-stern-kem has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping bit j of E flips plaintext bits j and j +/- n/4 under every key; a corrupt syndrome decrypts to garbage by design, as implicit rejection requires (TODO #235)); no asymmetric mode has a tag: sign the ciphertext, or agree a key with kex and use an authenticated symmetric mode (TODO #414)"
+    },
+    {
+      "algo": "hpke-rnl-kem",
+      "integrity": "none",
+      "malleability": "predictable",
+      "warning": "--algo hpke-rnl-kem has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping bit j of E flips plaintext bits j and j +/- n/4 under every key; a corrupt u or v decrypts to garbage by design, as implicit rejection requires (TODO #455)); no asymmetric mode has a tag: sign the ciphertext, or agree a key with kex and use an authenticated symmetric mode (TODO #414)"
     }
   ]
 }

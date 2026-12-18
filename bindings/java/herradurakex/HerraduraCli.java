@@ -579,6 +579,10 @@ public final class HerraduraCli {
             writeString(out, Codec.encodeKemPrivKey(kp.h0, kp.h1, kp.sup0, kp.sup1));
             return;
         }
+        if (algo.equals("hpke-rnl-kem")) {   // TODO #455: the private key is (d, z)
+            writeString(out, Codec.encodeRkemPrivKey(RnlKem.keygen(RNG)[1]));
+            return;
+        }
         if (algo.equals("oprf")) {
             // TODO #385: at the row's width
             int on = pbits > 0 ? pbits : Herradura.N;
@@ -768,6 +772,25 @@ public final class HerraduraCli {
             } else {
                 throw new CliError("pkey: specify --pubout or --text");
             }
+            return;
+        }
+
+        if (block.label.equals(Codec.PEM_HPKE_RNL_KEM_PRIV)) {   // TODO #455
+            byte[] sk = Codec.decodeRkemPrivKey(pemIn);
+            if (opt.containsKey("pubout")) {
+                // The private key is the seed pair; the public key is re-derived.
+                byte[] pk = RnlKem.keygenDet(Arrays.copyOfRange(sk, 0, 32), Arrays.copyOfRange(sk, 32, 64))[0];
+                writeString(out, Codec.encodeRkemPubKey(pk));
+            } else if (opt.containsKey("text")) {
+                System.out.println("algorithm : hpke-rnl-kem");
+                System.out.println("n         : " + HerraduraNl.RNLN);
+                System.out.println("p         : " + RnlKem.P);
+                System.out.println("T         : " + RnlKem.T);
+                printParamLines("hpke-rnl-kem", -1);
+            } else {
+                throw new CliError("pkey: specify --pubout or --text");
+            }
+            Arrays.fill(sk, (byte) 0);
             return;
         }
 
@@ -1443,9 +1466,22 @@ public final class HerraduraCli {
             Stern.QcMdpcEncapResult enc = Stern.qcmdpcEncap(pub.hPub, RNG);
             BitArray e = Herradura.fscxRevolve(BitArray.fromBigInteger(p, Herradura.N), BitArray.fromBigInteger(enc.k, Herradura.N), Herradura.I_STEPS);
             writeString(out, Codec.encodeKemCt(enc.syn, enc.c1, e.toBigInteger()));
+        } else if (algo.equals("hpke-rnl-kem")) {   // TODO #455
+            String pubPem = readString(req(opt, "pubkey", "enc"));
+            Codec.PemBlock pubBlock = Codec.pemUnwrap(pubPem);
+            if (!pubBlock.label.equals(Codec.PEM_HPKE_RNL_KEM_PUB)) {
+                throw new CliError("enc hpke-rnl-kem: --pubkey must be an HPKE-RNL-KEM PUBLIC KEY, got " + pubBlock.label);
+            }
+            byte[] pk = Codec.decodeRkemPubKey(pubPem);
+            oneBlockOK(algo, inBytes.length, Herradura.N / 8);
+            BigInteger p = new BigInteger(1, padTrunc(inBytes, Herradura.N / 8));
+            byte[][] enc = RnlKem.encap(pk, RNG);
+            BitArray e = Herradura.fscxRevolve(BitArray.fromBigInteger(p, Herradura.N),
+                BitArray.fromBigInteger(new BigInteger(1, enc[1]), Herradura.N), Herradura.I_STEPS);
+            writeString(out, Codec.encodeRkemCt(enc[0], e.toBigInteger()));
         } else {
             throw new CliError("enc: unsupported --algo " + algo
-                + " (this Java CLI covers hske, hske-nla1, hske-nla2, hske-nla3, hske-duplex, hske-duplex3, hpke, hpke-nl, hpke-nl3, hpke-stern-kem)");
+                + " (this Java CLI covers hske, hske-nla1, hske-nla2, hske-nla3, hske-duplex, hske-duplex3, hpke, hpke-nl, hpke-nl3, hpke-stern-kem, hpke-rnl-kem)");
         }
     }
 
@@ -1597,9 +1633,23 @@ public final class HerraduraCli {
             BigInteger k = Stern.qcmdpcDecapBgf(ct.syn, ct.c1, pk.sup0, pk.sup1);
             BitArray d = Herradura.fscxRevolve(BitArray.fromBigInteger(ct.e, Herradura.N), BitArray.fromBigInteger(k, Herradura.N), Herradura.R_STEPS);
             writeBytes(out, d.toBytes());
+        } else if (algo.equals("hpke-rnl-kem")) {   // TODO #455
+            String pem = readString(req(opt, "key", "dec"));
+            Codec.PemBlock block = Codec.pemUnwrap(pem);
+            if (!block.label.equals(Codec.PEM_HPKE_RNL_KEM_PRIV)) {
+                throw new CliError("dec hpke-rnl-kem: --key must be an HPKE-RNL-KEM PRIVATE KEY, got " + block.label);
+            }
+            byte[] sk = Codec.decodeRkemPrivKey(pem);
+            byte[][] ct = Codec.decodeRkemCt(readString(req(opt, "in", "dec")));
+            // Implicit rejection: a tampered ciphertext decrypts to garbage.
+            byte[] k = RnlKem.decap(sk, ct[0]);
+            BitArray d = Herradura.fscxRevolve(BitArray.fromBigInteger(new BigInteger(1, ct[1]), Herradura.N),
+                BitArray.fromBigInteger(new BigInteger(1, k), Herradura.N), Herradura.R_STEPS);
+            Arrays.fill(sk, (byte) 0);
+            writeBytes(out, d.toBytes());
         } else {
             throw new CliError("dec: unsupported --algo " + algo
-                + " (this Java CLI covers hske, hske-nla1, hske-nla2, hske-nla3, hske-duplex, hske-duplex3, hpke, hpke-nl, hpke-nl3, hpke-stern-kem)");
+                + " (this Java CLI covers hske, hske-nla1, hske-nla2, hske-nla3, hske-duplex, hske-duplex3, hpke, hpke-nl, hpke-nl3, hpke-stern-kem, hpke-rnl-kem)");
         }
     }
 

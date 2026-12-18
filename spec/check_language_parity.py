@@ -4826,6 +4826,78 @@ PRIMITIVES = {
         "go": r"^func xorBytes32\(",
         "java": r"Stern.java::private static byte\[\] xor32\(",
     },
+    # HPKE-RNL-KEM (TODO #455): the LWR KEM on HKEX-RNL's ring.  Python's
+    # rnl_kem_* is the reference; KAT/operation_replay.json's rnl_kem rows pin
+    # keygen, encap and decap whole in all four ports.
+    "rnl-kem-xblock": {
+        # Python yields the same blocks from one generator.
+        "c": r"static void rnl_kem_xblock\(",
+        "go": r"^func rnlKemXBlock\(",
+        "python": r"^def _rnl_kem_stream\(",
+        "java": r"RnlKem.java::static byte\[\] xblock\(",
+    },
+    "rnl-kem-uniform": {
+        "c": r"static void rnl_kem_uniform\(",
+        "go": r"^func rnlKemUniform\(",
+        "python": r"^def _rnl_kem_uniform\(",
+        "java": r"RnlKem.java::static int\[\] uniform\(",
+    },
+    "rnl-kem-cbd1": {
+        "c": r"static void rnl_kem_cbd1\(",
+        "go": r"^func rnlKemCbd1\(",
+        "python": r"^def _rnl_kem_cbd1\(",
+        "java": r"RnlKem.java::static int\[\] cbd1\(",
+    },
+    "rnl-kem-pack": {
+        "c": r"static void rnl_kem_pack\(",
+        "go": r"^func rnlKemPack\(",
+        "python": r"^def _rnl_kem_pack\(",
+        "java": r"RnlKem.java::static byte\[\] pack\(",
+    },
+    "rnl-kem-unpack": {
+        "c": r"static void rnl_kem_unpack\(",
+        "go": r"^func rnlKemUnpack\(",
+        "python": r"^def _rnl_kem_unpack\(",
+        "java": r"RnlKem.java::static int\[\] unpack\(",
+    },
+    "rnl-kem-h": {
+        "c": r"static void rnl_kem_h\(",
+        "go": r"^func rnlKemH\(",
+        "python": r"^def _rnl_kem_h\(",
+        "java": r"RnlKem.java::static byte\[\] h\(",
+    },
+    "rnl-kem-kdf": {
+        "c": r"static void rnl_kem_kdf\(",
+        "go": r"^func rnlKemKdf\(",
+        "python": r"^def _rnl_kem_kdf\(",
+        "java": r"RnlKem.java::static byte\[\] kdf\(",
+    },
+    "rnl-kem-g": {
+        "c": r"static void rnl_kem_g\(",
+        "go": r"^func rnlKemG\(",
+        "python": r"^def _rnl_kem_g\(",
+        "java": r"RnlKem.java::static byte\[\]\[\] g\(",
+    },
+    "rnl-kem-derive": {
+        "c": r"static void rnl_kem_derive\(",
+        "go": r"^func rnlKemDerive\(",
+        "python": r"^def _rnl_kem_derive\(",
+        "java": r"RnlKem.java::static byte\[\] derive\(",
+    },
+    "rnl-kem-encrypt": {
+        "c": r"static void rnl_kem_encrypt\(",
+        "go": r"^func rnlKemEncrypt\(",
+        "python": r"^def _rnl_kem_encrypt\(",
+        "java": r"RnlKem.java::static byte\[\] encrypt\(",
+    },
+    "rnl-kem-encap-det": {
+        # Python's rnl_kem_encap takes m directly; the other three split the
+        # message draw from the deterministic encapsulation.
+        "c": r"static void rnl_kem_encap_det\(",
+        "go": r"^func RnlKemEncapDet\(",
+        "python": r"^def rnl_kem_encap\(",
+        "java": r"RnlKem.java::public static byte\[\]\[\] encapDet\(",
+    },
     "qcmdpc-z-seed": {
         "c": r"static void qcmdpc_z_seed\(",
         "go": r"^func qcMdpcZSeed\(",
@@ -6620,6 +6692,37 @@ PARAMETERS = {
                              "_QCPRF_MAX_IDX_BYTES", "Stern.MAX_IDX_BYTES"], "wire",
                             "widest uniform index draw (TODO #277); the draw WIDTH is "
                             "derived from the modulus, so this only bounds it"),
+    # ── HPKE-RNL-KEM (TODO #455) ──
+    "rnl-kem-p": (["RNL_KEM_P", "RnlKemP", "RNL_KEM_P", "RnlKem.P"], "wire",
+        "rounding modulus for b and u (TODO #455): 1024, not HKEX-RNL's 4096"),
+    "rnl-kem-t": (["RNL_KEM_T", "RnlKemT", "RNL_KEM_T", "RnlKem.T"], "wire",
+        "rounding modulus for v"),
+    "rnl-kem-pbits": (["RNL_KEM_PBITS", "rnlKemPBits", "_RNL_KEM_PBITS", "RnlKem.PBITS"], "wire",
+        "log2(p), the packed width of b and u"),
+    "rnl-kem-tbits": (["RNL_KEM_TBITS", "rnlKemTBits", "_RNL_KEM_TBITS", "RnlKem.TBITS"], "wire",
+        "log2(T), the packed width of v"),
+    "rnl-kem-mbits": (["RNL_KEM_MBITS", "RnlKemMBits", "RNL_KEM_MBITS", "RnlKem.MBITS"], "wire",
+        "message bits, one per coefficient of v"),
+    "rnl-kem-seedbytes": (["RNL_KEM_SEEDBYTES", "RnlKemSeedBytes", "RNL_KEM_SEEDBYTES", "RnlKem.SEED_BYTES"], "wire",
+        "width of seed_a"),
+    "rnl-kem-ubytes": (["RNL_KEM_UBYTES", "RnlKemUBytes", None, "RnlKem.U_BYTES"], "wire",
+        "packed b or u, n*10/8 = 1280; Python slices by RNL_KEM_PKBYTES - RNL_KEM_SEEDBYTES"),
+    "rnl-kem-pkbytes": (["RNL_KEM_PKBYTES", "RnlKemPKBytes", "RNL_KEM_PKBYTES", "RnlKem.PK_BYTES"], "wire",
+        "public key, 1312 bytes"),
+    "rnl-kem-ctbytes": (["RNL_KEM_CTBYTES", "RnlKemCTBytes", "RNL_KEM_CTBYTES", "RnlKem.CT_BYTES"], "wire",
+        "ciphertext, 1376 bytes"),
+    "rnl-kem-skbytes": (["RNL_KEM_SKBYTES", "RnlKemSKBytes", "RNL_KEM_SKBYTES", "RnlKem.SK_BYTES"], "wire",
+        "private key, the seed pair (d, z)"),
+    "rnl-kem-ssbytes": (["RNL_KEM_SSBYTES", None, None, None], "local",
+        "C's buffer size for the 32-byte shared secret; the other three return the hash output directly"),
+    "rnl-kem-ds-g": (["RNL_KEM_DS_G", "rnlKemDsG", "_RNL_KEM_DS_G", "RnlKem.RNL_KEM_DS_G"], "wire",
+        "domain separator for G, m -> (Kbar, r)"),
+    "rnl-kem-ds-h": (["RNL_KEM_DS_H", "rnlKemDsH", "_RNL_KEM_DS_H", "RnlKem.RNL_KEM_DS_H"], "wire",
+        "domain separator for H over pk and ct"),
+    "rnl-kem-ds-k": (["RNL_KEM_DS_K", "rnlKemDsK", "_RNL_KEM_DS_K", "RnlKem.RNL_KEM_DS_K"], "wire",
+        "domain separator for the session-key KDF, both paths"),
+    "rnl-kem-ds-x": (["RNL_KEM_DS_X", "rnlKemDsX", "_RNL_KEM_DS_X", "RnlKem.RNL_KEM_DS_X"], "wire",
+        "domain separator for the expander X"),
     # ── HPKS-WOTS-F / HPKS-XMSS-F ──
     "wots-w": (["WOTS_W", "WotsW", "_WOTS_W", "Wots.W"], "wire", "Winternitz parameter"),
     "wots-log2w": (["WOTS_LOG2W", "WotsLog2W", "_WOTS_LOG2W", "Wots.LOG2W"], "wire",
@@ -7333,6 +7436,17 @@ OPERATION_REPLAY_PINNED = {
                   "four; what C does not do is read the CSPRNG here"),
         },
     },
+    # HPKE-RNL-KEM (TODO #455).  Both read their whole draw up front (keygen
+    # d then z, encap m) and are deterministic after it; the encap row also
+    # pins decapsulation on both its accepting and its rejecting path.
+    "rnl_kem_keygen": {
+        "c": "rnl_kem_keygen", "go": "RnlKemKeygen",
+        "python": "rnl_kem_keygen", "java": "RnlKem.java::keygen",
+    },
+    "rnl_kem_encap": {
+        "c": "rnl_kem_encap", "go": "RnlKemEncap",
+        "python": "rnl_kem_encap", "java": "RnlKem.java::encap",
+    },
     "qcmdpc_encap": {
         "c": None, "go": "QcMdpcEncap",
         "python": "qcmdpc_encap", "java": "Stern.java::qcmdpcEncap",
@@ -7649,21 +7763,23 @@ RANDOMNESS_CENSUS = {
         "hpks_stern_f_sign",
         "hpkst_sign", "hske_decrypt_masked", "hske_encrypt_masked", "oprf_blind",
         "oprf_keygen", "rnl_cbd_poly_dim", "rnl_rand_poly_dim",
+        "rnl_kem_encap", "rnl_kem_keygen",
         "hpks_stern_l_sign", "rnl_sigma_sign", "stern_f_keygen", "stern_l_keygen",
         "stern_l_read", "stern_rand_error",
         "stern_ring_sign", "zkp_nl_keygen",
         "zkp_nl_pp_prove", "zkp_nl_prove",
-    ],   # 26
+    ],   # 28
     "go": [
         "HcredProve", "HcredProveKkw", "HpakeLoginDemo", "HpakeRegister",
         "HpkeEncrypt", "HpksNlSign", "HpksSign",
         "HpksSternFSign", "HpksSternRingSign", "HpkstSign",
         "HskeDecryptMasked", "HskeEncryptMasked", "NewRandBitArray", "OprfBlind",
         "OprfKeygen", "QcMdpcEncap", "QcMdpcKeygen", "RnlCBDPoly", "RnlRandPoly",
+        "RnlKemEncap", "RnlKemKeygen",
         "HpksSternLSign", "RnlSigmaSign", "SternFKeygen",
         "SternLKeygen", "SternLRandError", "SternRandError",
         "ZkpNlKeygen", "ZkpNlProve", "ZkpNlProvepp",
-    ],   # 28
+    ],   # 30
     "python": [
         "_csprng_weight_t", "_dplex_encrypt", "_hcred_mpc_round", "_rnl_cbd_poly",
         "_rnl_rand_poly",
@@ -7675,9 +7791,10 @@ RANDOMNESS_CENSUS = {
         "hske_encrypt_masked", "hske_nl_aead_encrypt", "hske_nla3_aead_encrypt",
         "main", "oprf_blind",
         "oprf_keygen", "qcmdpc_encap", "qcmdpc_keygen", "random",
+        "rnl_kem_encap", "rnl_kem_keygen",
         "rnl_sigma_sign", "stern_f_keygen", "zkp_nl_keygen", "zkp_nl_prove",
         "zkp_nl_prove_pp",
-    ],   # 32
+    ],   # 34
     "java": [
         "BitArray.java::random",
         "Duplex.java::encrypt", "Hcred.java::mpcRound", "Hcred.java::proveKkw",
@@ -7689,13 +7806,14 @@ RANDOMNESS_CENSUS = {
         "HerraduraNl.java::rnlSigmaSign", "Hfscx256.java::encFile",
         "Hpake.java::loginDemo", "Hpake.java::register", "HpksT.java::sign",
         "Oprf.java::blind", "Oprf.java::keygen",
+        "RnlKem.java::encap", "RnlKem.java::keygen",
         "Stern.java::csprngWeightT", "Stern.java::hpksSternFSign",
         "Stern.java::qcmdpcEncap", "Stern.java::qcmdpcKeygen",
         "Stern.java::sternFKeygen", "SternL.java::keygen",
         "SternL.java::sign",
         "SternRing.java::sign", "ZkpNl.java::prove",
         "ZkpNl.java::provePp", "ZkpNl.java::randomBig",
-    ],   # 32
+    ],   # 34
 }
 
 # Per-language raw-entropy spellings.  A new way to reach the CSPRNG must be

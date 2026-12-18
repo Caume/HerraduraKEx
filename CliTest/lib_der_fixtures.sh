@@ -10,7 +10,7 @@ F="$TMP/fx"; mkdir -p "$F"
 C=${CLI[c]}
 q() { "$@" >/dev/null 2>&1; }
 for t in hkex-gf hkex-rnl hpks hpks-nl hpke hpke-nl hpke-nl3 hpks-stern hpke-stern \
-         hpke-stern-kem oprf hpks-wots hcred; do
+         hpke-stern-kem hpke-rnl-kem oprf hpks-wots hcred; do
     q $C genpkey --algo "$t" --out "$F/$t.pem"
     q $C pkey --in "$F/$t.pem" --pubout --out "$F/${t}_pub.pem" || true
 done
@@ -19,7 +19,7 @@ q $C pkey --in "$F/hpks-xmss.pem" --pubout --out "$F/hpks-xmss_pub.pem"
 q $C genpkey --algo hpks-stern --out "$F/m2.pem"; q $C pkey --in "$F/m2.pem" --pubout --out "$F/m2_pub.pem"
 q $C genpkey --algo hkex-rnl --out "$F/rnl2.pem"; q $C pkey --in "$F/rnl2.pem" --pubout --out "$F/rnl2_pub.pem"
 printf 'der item count test message, 32' > "$F/msg.bin"
-for a in hpke hpke-nl hpke-nl3 hpke-stern-kem; do
+for a in hpke hpke-nl hpke-nl3 hpke-stern-kem hpke-rnl-kem; do
     q $C enc --algo $a --pubkey "$F/${a}_pub.pem" --in "$F/msg.bin" --out "$F/ct_$a.pem"
 done
 for a in hpks hpks-nl; do
@@ -83,6 +83,9 @@ T["HERRADURA HPKE-STERN PRIVATE KEY"]="hpke-stern.pem|sign --algo hpks-stern --r
 T["HERRADURA HPKE-STERN PUBLIC KEY"]="hpke-stern_pub.pem|verify --algo hpks-stern --min-rounds 1 --pubkey {X} --in {F}/msg.bin --sig {F}/sig_hpke-stern.pem"
 T["HERRADURA HPKE-STERN-KEM PRIVATE KEY"]="hpke-stern-kem.pem|dec --algo hpke-stern-kem --key {X} --in {F}/ct_hpke-stern-kem.pem --out {O}"
 T["HERRADURA HPKE-STERN-KEM PUBLIC KEY"]="hpke-stern-kem_pub.pem|enc --algo hpke-stern-kem --pubkey {X} --in {F}/msg.bin --out {O}"
+T["HERRADURA HPKE-RNL-KEM PRIVATE KEY"]="hpke-rnl-kem.pem|dec --algo hpke-rnl-kem --key {X} --in {F}/ct_hpke-rnl-kem.pem --out {O}"
+T["HERRADURA HPKE-RNL-KEM PUBLIC KEY"]="hpke-rnl-kem_pub.pem|enc --algo hpke-rnl-kem --pubkey {X} --in {F}/msg.bin --out {O}"
+T["HERRADURA HPKE-RNL-KEM CIPHERTEXT"]="ct_hpke-rnl-kem.pem|dec --algo hpke-rnl-kem --key {F}/hpke-rnl-kem.pem --in {X} --out {O}"
 T["HERRADURA HPKS-WOTS PRIVATE KEY"]="hpks-wots.pem|sign --algo hpks-wots --key {X} --in {F}/msg.bin --out {O}"
 T["HERRADURA HPKS-WOTS PUBLIC KEY"]="hpks-wots_pub.pem|verify --algo hpks-wots --pubkey {X} --in {F}/msg.bin --sig {F}/sig_hpks-wots.pem"
 T["HERRADURA HPKS-WOTS SIGNATURE"]="sig_hpks-wots.pem|verify --algo hpks-wots --pubkey {F}/hpks-wots_pub.pem --in {F}/msg.bin --sig {X}"

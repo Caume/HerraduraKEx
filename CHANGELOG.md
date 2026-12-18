@@ -2,6 +2,46 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [22.1.0] - 2026-12-18
+
+**TODO #455: HPKE-RNL-KEM ships as `--algo hpke-rnl-kem` (MINOR; rated research).**
+The Saber-style LWR KEM that SecurityProofs-10.md §11.99 analysed in v22.0.1, built at
+exactly its parameters: HKEX-RNL's ring (n = 1024, q = 65537, CBD(1) secrets), `b` and
+`u` rounded to p = 1024, `v` to T = 8, one message bit per coefficient, under a
+Fujisaki–Okamoto transform with implicit rejection.  Decapsulation-failure rate below
+2^-307; about 241 classical / 219 quantum Core-SVP bits on the in-repo estimator;
+public key 1312 B, ciphertext 1376 B, private key 64 B (`d ‖ z`, the public key
+re-derived from `d`).  Nothing existing changes: no stored key, ciphertext or CLI flag.
+
+- **Four ports.**  `rnl_kem_keygen` / `rnl_kem_encap` / `rnl_kem_decap` in
+  `Herradura cryptographic suite.py` (the reference), `herradura.h`,
+  `herradura/herradura.go` (`RnlKem*`) and the new `bindings/java/herradurakex/RnlKem.java`.
+  Decapsulation never fails: on a mismatched re-encryption it returns `KDF(z, H(ct))`,
+  selected by mask after a ciphertext comparison with no early exit.
+- **Hashes and expander.**  HFSCX-256-DS tags 0x16 (G), 0x17 (H), 0x18 (KDF) and 0x19
+  (a counter-mode expander deriving `a` by rejection to [0, q) and the CBD(1) secrets).
+  `G` binds `H(pk)` as ML-KEM's does.  `qcmdpc_fo_hash.py` now holds 0x16–0x19 to the
+  KEM, with a control shown to fire; `rnl_kem_lwr.py` checks the shipped tags are the
+  ones it proposed.
+- **CLI.**  `genpkey`, `pkey --pubout` / `--text`, `enc` / `dec --algo hpke-rnl-kem` in
+  all four CLIs, three new PEM labels (`HERRADURA HPKE-RNL-KEM PRIVATE KEY` / `PUBLIC
+  KEY` / `CIPHERTEXT`).  `enc` encrypts one 32-byte block under the KEM key with no
+  integrity tag, as `hpke-stern-kem` does.
+- **Pinned.**  `KAT/operation_replay.json` gains `rnl_kem_keygen` and `rnl_kem_encap`
+  (the latter also pins decapsulation's accepting and rejecting keys); C, Go and Java
+  reproduce Python's bytes.  `CliTest/test_rnl_kem.sh` (48 cells: the 4x4 matrix,
+  byte-identical public-key re-derivation, implicit rejection returning the SAME block
+  in every CLI, wrong-PEM refusals) joins `native-interop`; the key-label and DER
+  fixture matrices cover the new labels.
+- **Docs.**  SPEC.md §9.5 (normative), a SECURITY.md row, INTRODUCTION.md §9.5, the
+  README protocol list, and a "shipped" note in SecurityProofs-10.md §11.99.6.
+
+**Why research, not production-track:** the construction and its ports are new, the
+hardness figure comes from the same unreviewed in-repo estimator as HKEX-RNL's, the FO
+argument treats HFSCX-256 as a random oracle, and decapsulation timing is constant-time
+by construction but unmeasured.  **Never pair it with HKEX-RNL as a hybrid** — both
+would rest on the same ring at the same q (§11.99.5).
+
 ## [22.0.1] - 2026-12-17
 
 **TODO #455 (analysis landed; the decision is still open): a KEM on HKEX-RNL's ring.**

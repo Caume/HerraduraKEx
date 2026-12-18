@@ -13,7 +13,7 @@ sections 4 and 6 here measure.
   §2  The rounding error's EXACT distribution, over every residue of a prime q
   §3  The failure rate: a rigorous upper bound over a (p, T) grid, and the choice
   §4  Hardness: does the ciphertext's second LWR sample move Core-SVP?
-  §5  The FO hashes: which HFSCX-256-DS tags are free, following TODO #450
+  §5  The FO hashes: the HFSCX-256-DS tags this analysis proposed, and shipped
   §6  Sizes, against ML-KEM-1024 and against the deployed key exchange
   §7  Correctness end to end: the scheme implemented over the SHIPPED ring
 
@@ -164,9 +164,12 @@ def dfr_log2(q, n, p, T):
 # §5  Tags.
 # --------------------------------------------------------------------------
 
-# Every HFSCX-256-DS tag in use, as qcmdpc_fo_hash.py's EXPECTED_TAGS records it
-# (TODO #450).  0x02-0x03 are reserved by hfscx_256_ds's docstring with no call
-# site; 0x10-0x11 retired with TODO #450's key derivation and are never reused.
+# Every HFSCX-256-DS tag in use BEFORE the KEM shipped (v22.0.1), as
+# qcmdpc_fo_hash.py's EXPECTED_TAGS recorded it (TODO #450).  0x02-0x03 are
+# reserved by hfscx_256_ds's docstring with no call site; 0x10-0x11 retired with
+# TODO #450's key derivation and are never reused.  The KEM took 0x16-0x19 in
+# v22.1.0 (TODO #455); qcmdpc_fo_hash.py now holds those tags to it, so this
+# section checks the other direction: that what shipped is what was proposed.
 TAGS_IN_USE = {0x01, 0x05, 0x06, 0x12, 0x13, 0x14, 0x15,
                0x20, 0x21, 0x22, 0x23, 0x30, 0x31, 0x32, 0x33}
 TAGS_RESERVED = {0x02, 0x03}
@@ -175,6 +178,10 @@ PROPOSED = {"G (m -> (Kbar, r))": 0x16,
             "H (public values)": 0x17,
             "K (session key)": 0x18,
             "A (the a expander)": 0x19}
+SHIPPED_NAME = {"G (m -> (Kbar, r))": "_RNL_KEM_DS_G",
+                "H (public values)": "_RNL_KEM_DS_H",
+                "K (session key)": "_RNL_KEM_DS_K",
+                "A (the a expander)": "_RNL_KEM_DS_X"}
 
 
 # --------------------------------------------------------------------------
@@ -393,7 +400,7 @@ def section4(q, n, lat):
     return rows
 
 
-def section5():
+def section5(suite):
     rule("5  The FO hashes: tags, following TODO #450")
     taken = TAGS_IN_USE | TAGS_RESERVED | TAGS_RETIRED
     print("""
@@ -402,15 +409,18 @@ def section5():
   deterministic.  TODO #450 settled the shape for the code-based KEM; this is
   the same shape over different inputs.
 """)
-    print("    %-26s %-8s %s" % ("function", "tag", "free?"))
+    print("    %-26s %-8s %-28s %s" % ("function", "tag", "free before v22.1.0?", "shipped as"))
     clashes = []
     for name, tag in sorted(PROPOSED.items(), key=lambda kv: kv[1]):
         free = tag not in taken
-        if not free:
-            clashes.append((name, tag))
-        print("    %-26s 0x%02x     %s" % (name, tag, "yes" if free else "NO -- CLASH"))
+        got = getattr(suite, SHIPPED_NAME[name], None)
+        if not free or got != tag:
+            clashes.append((name, tag, got))
+        print("    %-26s 0x%02x     %-28s %s" % (
+            name, tag, "yes" if free else "NO -- CLASH",
+            "%s = 0x%02x" % (SHIPPED_NAME[name], got) if got is not None else "MISSING"))
     print(f"""
-    in use      {' '.join('0x%02x' % t for t in sorted(TAGS_IN_USE))}
+    in use then {' '.join('0x%02x' % t for t in sorted(TAGS_IN_USE))}
     reserved    {' '.join('0x%02x' % t for t in sorted(TAGS_RESERVED))}
     retired     {' '.join('0x%02x' % t for t in sorted(TAGS_RETIRED))} (never reused)
 
@@ -519,7 +529,7 @@ def main():
     dfr = section3(q, n, grid)
     CHOICE = (1024, 8)
     rows = section4(q, n, lat)
-    clashes = section5()
+    clashes = section5(S)
     section6(n, CHOICE)
     bad, ctl_bad = section7(S, q, n, CHOICE, 3 if fast else 12)
 
@@ -546,8 +556,8 @@ def main():
                    rows[(1024, "m = n")] >= rows[(4096, "m = n")],
                    f"{0.292 * rows[(1024, 'm = n')]:.1f} vs "
                    f"{0.292 * rows[(4096, 'm = n')]:.1f} classical bits"))
-    checks.append(("the proposed FO tags are free", not clashes,
-                   "0x16-0x19" if not clashes else str(clashes)))
+    checks.append(("the proposed FO tags were free and are the ones the KEM shipped with",
+                   not clashes, "0x16-0x19" if not clashes else str(clashes)))
     checks.append(("the scheme round-trips over the shipped ring", bad == 0,
                    f"{bad} wrong coefficients"))
     checks.append(("§7's control fires", ctl_bad > 0,

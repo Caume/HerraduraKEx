@@ -962,6 +962,28 @@ func verifyOperationReplay(v map[string]interface{}) int {
 			check("op "+name+" c1", hex.EncodeToString(c1), str(expect, "c1"))
 			check("op "+name+" k", hex.EncodeToString(K), str(expect, "k"))
 
+		// TODO #455: HPKE-RNL-KEM.  Keygen reads d then z; encap reads m.
+		case "rnl_kem_keygen":
+			pk, sk := RnlKemKeygen()
+			check("op "+name+" pk", hex.EncodeToString(pk), str(expect, "pk"))
+			check("op "+name+" sk", hex.EncodeToString(sk), str(expect, "sk"))
+
+		case "rnl_kem_encap":
+			ct, K, err := RnlKemEncap(mustHex(str(stmt, "pk")))
+			if err != nil {
+				check("op "+name+" ct", err.Error(), str(expect, "ct"))
+				break
+			}
+			check("op "+name+" ct", hex.EncodeToString(ct), str(expect, "ct"))
+			check("op "+name+" k", hex.EncodeToString(K), str(expect, "k"))
+			sk := mustHex(str(stmt, "sk"))
+			kd, _ := RnlKemDecap(sk, ct)
+			check("op "+name+" k_decap", hex.EncodeToString(kd), str(expect, "k_decap"))
+			bad := append([]byte{}, ct...)
+			bad[0] ^= 1
+			kr, _ := RnlKemDecap(sk, bad)
+			check("op "+name+" k_reject", hex.EncodeToString(kr), str(expect, "k_reject"))
+
 		case "zkp_nl_pp_prove":
 			// NARROWS TODO #302 §6: that section's "covered twice over" is
 			// true of the CIRCUIT, which neither port carries its own copy

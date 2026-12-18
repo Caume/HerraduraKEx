@@ -23,6 +23,8 @@ final class KeyLabelTable {
         {"dec", "hpke-nl3", "--key", "hpke-nl3", "HERRADURA HPKE-NL3 PRIVATE KEY"},
         {"enc", "hpke-stern-kem", "--pubkey", "hpke-stern-kem", "HERRADURA HPKE-STERN-KEM PUBLIC KEY"},
         {"dec", "hpke-stern-kem", "--key", "hpke-stern-kem", "HERRADURA HPKE-STERN-KEM PRIVATE KEY"},
+        {"enc", "hpke-rnl-kem", "--pubkey", "hpke-rnl-kem", "HERRADURA HPKE-RNL-KEM PUBLIC KEY"},
+        {"dec", "hpke-rnl-kem", "--key", "hpke-rnl-kem", "HERRADURA HPKE-RNL-KEM PRIVATE KEY"},
         {"sign", "hpks", "--key", "hkex-gf, hpks, hpks-nl, hpke, hpke-nl", "HERRADURA HKEX-GF PRIVATE KEY", "HERRADURA HPKS PRIVATE KEY", "HERRADURA HPKS-NL PRIVATE KEY", "HERRADURA HPKE PRIVATE KEY", "HERRADURA HPKE-NL PRIVATE KEY"},
         {"verify", "hpks", "--pubkey", "hkex-gf, hpks, hpks-nl, hpke, hpke-nl", "HERRADURA HKEX-GF PUBLIC KEY", "HERRADURA HPKS PUBLIC KEY", "HERRADURA HPKS-NL PUBLIC KEY", "HERRADURA HPKE PUBLIC KEY", "HERRADURA HPKE-NL PUBLIC KEY"},
         {"sign", "hpks-nl", "--key", "hkex-gf, hpks, hpks-nl, hpke, hpke-nl", "HERRADURA HKEX-GF PRIVATE KEY", "HERRADURA HPKS PRIVATE KEY", "HERRADURA HPKS-NL PRIVATE KEY", "HERRADURA HPKE PRIVATE KEY", "HERRADURA HPKE-NL PRIVATE KEY"},
@@ -72,6 +74,9 @@ final class KeyLabelTable {
         {"HERRADURA HPKE-NL PUBLIC KEY", "2", "2"},
         {"HERRADURA HPKE-NL3 PRIVATE KEY", "3", "3"},
         {"HERRADURA HPKE-NL3 PUBLIC KEY", "2", "2"},
+        {"HERRADURA HPKE-RNL-KEM CIPHERTEXT", "3", "3"},
+        {"HERRADURA HPKE-RNL-KEM PRIVATE KEY", "2", "2"},
+        {"HERRADURA HPKE-RNL-KEM PUBLIC KEY", "2", "2"},
         {"HERRADURA HPKE-STERN PRIVATE KEY", "3", "3"},
         {"HERRADURA HPKE-STERN PUBLIC KEY", "3", "3"},
         {"HERRADURA HPKE-STERN-KEM PRIVATE KEY", "6", "6"},
@@ -385,6 +390,35 @@ final class KeyLabelTable {
                 if (n > 1 && lz[1] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 1);
                 if (n > 0) { long c = (F0.applyAsLong(1) + 7L)/8L; if (!(ew[0] == c || (lz[0] == 2 && ew[0] + 1 == c) || (c == 0 && ew[0] == 1 && L.applyAsInt(0) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 0, (long) ew[0], c); }
                 if ((e = ruleBits(label, 0, v.get(0), F0.applyAsLong(1), true)) != null) return e;
+                return null;
+            }
+            return null;
+        case "HERRADURA HPKE-RNL-KEM PRIVATE KEY":
+            if (n >= 2 && n <= 2) {
+                if (n > 0) { long c = 32L; if (L.applyAsInt(0) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 0, (long) L.applyAsInt(0), c); }
+                if (n > 1) { long c = 32L; if (L.applyAsInt(1) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 1, (long) L.applyAsInt(1), c); }
+                if (n > 0) { long c = 32L; if (!(ew[0] == c || (lz[0] == 2 && ew[0] + 1 == c) || (c == 0 && ew[0] == 1 && L.applyAsInt(0) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 0, (long) ew[0], c); }
+                if (n > 1) { long c = 32L; if (!(ew[1] == c || (lz[1] == 2 && ew[1] + 1 == c) || (c == 0 && ew[1] == 1 && L.applyAsInt(1) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 1, (long) ew[1], c); }
+                return null;
+            }
+            return null;
+        case "HERRADURA HPKE-RNL-KEM PUBLIC KEY":
+            if (n >= 2 && n <= 2) {
+                if (n > 0) { long c = 32L; if (L.applyAsInt(0) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 0, (long) L.applyAsInt(0), c); }
+                if (n > 1) { long c = 1280L; if (L.applyAsInt(1) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 1, (long) L.applyAsInt(1), c); }
+                if (n > 0) { long c = 32L; if (!(ew[0] == c || (lz[0] == 2 && ew[0] + 1 == c) || (c == 0 && ew[0] == 1 && L.applyAsInt(0) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 0, (long) ew[0], c); }
+                if (n > 1) { long c = 1280L; if (!(ew[1] == c || (lz[1] == 2 && ew[1] + 1 == c) || (c == 0 && ew[1] == 1 && L.applyAsInt(1) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 1, (long) ew[1], c); }
+                return null;
+            }
+            return null;
+        case "HERRADURA HPKE-RNL-KEM CIPHERTEXT":
+            if (n >= 3 && n <= 3) {
+                if (n > 0) { long c = 1280L; if (L.applyAsInt(0) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 0, (long) L.applyAsInt(0), c); }
+                if (n > 1) { long c = 96L; if (L.applyAsInt(1) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 1, (long) L.applyAsInt(1), c); }
+                if (n > 2) { long c = 32L; if (L.applyAsInt(2) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 2, (long) L.applyAsInt(2), c); }
+                if (n > 0) { long c = 1280L; if (!(ew[0] == c || (lz[0] == 2 && ew[0] + 1 == c) || (c == 0 && ew[0] == 1 && L.applyAsInt(0) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 0, (long) ew[0], c); }
+                if (n > 1) { long c = 96L; if (!(ew[1] == c || (lz[1] == 2 && ew[1] + 1 == c) || (c == 0 && ew[1] == 1 && L.applyAsInt(1) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 1, (long) ew[1], c); }
+                if (n > 2) { long c = 32L; if (!(ew[2] == c || (lz[2] == 2 && ew[2] + 1 == c) || (c == 0 && ew[2] == 1 && L.applyAsInt(2) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 2, (long) ew[2], c); }
                 return null;
             }
             return null;
@@ -840,6 +874,7 @@ final class KeyLabelTable {
         {"hpks-stern", "2304", "128", "0", "demo-only", "~2^133 classical (depth-3 BJMM), ~2^106 quantum (Grover-over-Prange); SecurityProofs-5.md 11.8.3", "py go c java", ""},
         {"hpke-stern", "2304", "128", "0", "demo-only", "~2^133 classical (depth-3 BJMM), ~2^106 quantum (Grover-over-Prange); SecurityProofs-5.md 11.8.3", "py go c java", ""},
         {"hpke-stern-kem", "-1", "128", "1", "demo-only", "2^128 classical by its parameters (BIKE-128)", "py go c java", ""},
+        {"hpke-rnl-kem", "-1", "128", "1", "research", "~2^241 classical Core-SVP (conjectured; SecurityProofs-10.md 11.99)", "py go c java", ""},
         {"hpks-zkp-nl", "8", "demo", "1", "demo", "demonstration keypair; no security claim", "py go c java", ""},
     };
     static final String[] PARAM_LEVELS = {"demo", "128", "192", "256"};
@@ -879,6 +914,8 @@ final class KeyLabelTable {
          "--algo hpke-nl3 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (a flipped bit scrambles about half the block, and nothing detects it); no asymmetric mode has a tag: sign the ciphertext, or agree a key with kex and use an authenticated symmetric mode (TODO #414)"},
         {"hpke-stern-kem", "none",
          "--algo hpke-stern-kem has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping bit j of E flips plaintext bits j and j +/- n/4 under every key; a corrupt syndrome decrypts to garbage by design, as implicit rejection requires (TODO #235)); no asymmetric mode has a tag: sign the ciphertext, or agree a key with kex and use an authenticated symmetric mode (TODO #414)"},
+        {"hpke-rnl-kem", "none",
+         "--algo hpke-rnl-kem has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping bit j of E flips plaintext bits j and j +/- n/4 under every key; a corrupt u or v decrypts to garbage by design, as implicit rejection requires (TODO #455)); no asymmetric mode has a tag: sign the ciphertext, or agree a key with kex and use an authenticated symmetric mode (TODO #414)"},
     };
 
 }

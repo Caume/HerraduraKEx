@@ -310,6 +310,19 @@ DOC_PARAMS = [
     ("RNL_P", INTRO,
      r"q=\d+ \(modulus\), p=(\d+) \(rounding modulus\)",
      "HKEX-RNL rounding modulus p, INTRODUCTION"),
+    # HPKE-RNL-KEM (TODO #455): its own rounding modulus, on HKEX-RNL's ring.
+    ("RNL_KEM_P", README,
+     r"rounding to p = (\d+) instead of 4096",
+     "HPKE-RNL-KEM rounding modulus p, README's protocol list"),
+    ("RNL_KEM_P", INTRO,
+     r"can round to p = (\d+) instead of 4096",
+     "HPKE-RNL-KEM rounding modulus p, INTRODUCTION 9.5"),
+    ("RNL_N", INTRO,
+     r"the same n = (\d+), q = \d+ and \{-1, 0, 1\} secrets",
+     "HPKE-RNL-KEM ring dimension, INTRODUCTION 9.5"),
+    ("RNL_Q", INTRO,
+     r"the same n = \d+, q = (\d+) and \{-1, 0, 1\} secrets",
+     "HPKE-RNL-KEM modulus q, INTRODUCTION 9.5"),
     ("V1_MODE_STEPS", INTRO,
      r"iterated (\d+) steps \(= 3n/4",
      "HFSCX-256 compression step count, INTRODUCTION (3n/4 since v10.0.0, TODO #347)"),
@@ -944,6 +957,7 @@ DOC_COVERAGE = {
     "hpks-stern":       ("HPKS-Stern-F", "HPKS-Stern-F"),
     "hpke-stern":       ("HPKE-Stern-F", "HPKE-Stern-F"),
     "hpke-stern-kem":   ("hpke-stern-kem", "hpke-stern-kem"),
+    "hpke-rnl-kem":     ("hpke-rnl-kem", "hpke-rnl-kem"),
     # The hash: named in both, as the construction under the signatures.
     "hfscx-256":        ("HFSCX-256", "HFSCX-256"),
     # Below intro level.  Each is a variant or a building block reached through

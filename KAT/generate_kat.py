@@ -1612,6 +1612,44 @@ def gen_operation_replay() -> dict:
         "consumed": st.pos,
     })
 
+    # --- HPKE-RNL-KEM (TODO #455): keygen draws d then z; encap draws m ------
+    # Everything after the draw is deterministic (the FO transform needs it to
+    # be), so the stream pins the DRAW ORDER -- d before z, which a swap would
+    # leave every round trip passing -- and the outputs pin the expander, the
+    # packing and all four hashes.  Decapsulation draws nothing; its two keys
+    # ride on the encap row: the accepting path and the implicit-rejection
+    # path on a ciphertext with its first byte flipped.
+    rk_stream = det_bytes(b"op-rnl-kem-keygen", 64)
+    with _replay(rk_stream) as st:
+        rk_pk, rk_sk = suite.rnl_kem_keygen()
+    rows.append({
+        "name": "rnl_kem_keygen",
+        "calls": {"c": "rnl_kem_keygen", "go": "RnlKemKeygen",
+                  "python": "rnl_kem_keygen", "java": "RnlKem.keygen"},
+        "params": {"n": suite.RNLN, "p": suite.RNL_KEM_P, "t": suite.RNL_KEM_T},
+        "statement": {},
+        "stream": rk_stream.hex(),
+        "expect": {"pk": rk_pk.hex(), "sk": rk_sk.hex()},
+        "consumed": st.pos,
+    })
+    re_stream = det_bytes(b"op-rnl-kem-encap", 32)
+    with _replay(re_stream) as st:
+        re_ct, re_k = suite.rnl_kem_encap(rk_pk)
+    re_bad = bytes([re_ct[0] ^ 1]) + re_ct[1:]
+    re_kd, re_kr = suite.rnl_kem_decap(rk_sk, re_ct), suite.rnl_kem_decap(rk_sk, re_bad)
+    assert re_kd == re_k and re_kr != re_k, "operation replay: rnl_kem decap does not round-trip"
+    rows.append({
+        "name": "rnl_kem_encap",
+        "calls": {"c": "rnl_kem_encap", "go": "RnlKemEncap",
+                  "python": "rnl_kem_encap", "java": "RnlKem.encap"},
+        "params": {"n": suite.RNLN, "p": suite.RNL_KEM_P, "t": suite.RNL_KEM_T},
+        "statement": {"pk": rk_pk.hex(), "sk": rk_sk.hex()},
+        "stream": re_stream.hex(),
+        "expect": {"ct": re_ct.hex(), "k": re_k.hex(),
+                   "k_decap": re_kd.hex(), "k_reject": re_kr.hex()},
+        "consumed": st.pos,
+    })
+
     # --- ZKB++ proving: three 16-byte seeds per round, and nothing else -----
     # WHAT THIS NARROWS.  TODO #302 §6 said ZKB++ was "covered twice over", one
     # half being that the zkp_nl_prove row pins its masking term because neither
@@ -2032,6 +2070,27 @@ def emit_operation_header(vec: dict) -> str:
           _c_bytes("opr_qen_k", hx(r["expect"]["k"])),
           ""]
     emitted.add("qcmdpc_encap")
+
+    # HPKE-RNL-KEM (TODO #455): keygen reads d then z (64 bytes), encap reads m
+    # (32); both take a FILE *, so fmemopen drives the SHIPPED functions.
+    r = rows["rnl_kem_keygen"]
+    L += ["/* HPKE-RNL-KEM keygen: d then z from the stream; pk re-derived from d. */",
+          f"#define OPR_RKG_CONSUMED  {r['consumed']}",
+          _c_bytes("opr_rkg_stream", hx(r["stream"])),
+          _c_bytes("opr_rkg_pk", hx(r["expect"]["pk"])),
+          _c_bytes("opr_rkg_sk", hx(r["expect"]["sk"])), ""]
+    emitted.add("rnl_kem_keygen")
+    r = rows["rnl_kem_encap"]
+    L += ["/* HPKE-RNL-KEM encap: m from the stream; decap's accept and reject keys. */",
+          f"#define OPR_REN_CONSUMED  {r['consumed']}",
+          _c_bytes("opr_ren_stream", hx(r["stream"])),
+          _c_bytes("opr_ren_pk", hx(r["statement"]["pk"])),
+          _c_bytes("opr_ren_sk", hx(r["statement"]["sk"])),
+          _c_bytes("opr_ren_ct", hx(r["expect"]["ct"])),
+          _c_bytes("opr_ren_k", hx(r["expect"]["k"])),
+          _c_bytes("opr_ren_k_decap", hx(r["expect"]["k_decap"])),
+          _c_bytes("opr_ren_k_reject", hx(r["expect"]["k_reject"])), ""]
+    emitted.add("rnl_kem_encap")
 
     # ZKB++ proving.  Narrow, and that is the point: the only thing this
     # operation draws is three 16-byte seeds per round, in an order no row
