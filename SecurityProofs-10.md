@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.98** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key · A Coupled v3 Floor for Every Key · Pair Rows for the v3 Floor · The Row Below the Top · The v2 Sweep Bound · The v2 Linear Certificate · The Period Series to n = 22 · Exact Trail Search at n = 256
+> - **Part 10 — §11.43–§11.99** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key · A Coupled v3 Floor for Every Key · Pair Rows for the v3 Floor · The Row Below the Top · The v2 Sweep Bound · The v2 Linear Certificate · The Period Series to n = 22 · Exact Trail Search at n = 256 · A KEM on HKEX-RNL’s Ring
 
 ---
 
@@ -2960,3 +2960,97 @@ Every key whose own μ is below the bar never reaches it, as Fekete's bound W(r)
 ### 11.98.3 What it changes
 
 An exact search proves floors only for r far below n/2 at n = 256, where W(r)/r is still mostly discount. TODO #436 is closed with this adverse finding. No rating moves: HSKE-NL-A2 and `twk` stay "Production-track (conjectured)". TODO #437, the annealed model of §11.37 made rigorous by Markov's inequality over δ, was its sibling. It was closed adverse in v20.0.19: an exact expectation over δ can be computed at n = 256 only for cycles up to length 5–6, and the measured optimal cycles are 10–22 long (TODO_DONE.md #437).
+
+---
+
+## 11.99 A KEM on HKEX-RNL's ring — TODO #455 (v22.0.1)
+
+HKEX-RNL is a two-round key exchange, not a KEM. TODO #455 asked whether the ring it already deploys — $n = 1024$, $q = 65537$, CBD(1) secrets, about 206 classical Core-SVP bits (§11.4.3) — can carry a KEM in the style of Saber, reusing that analysis instead of adding a problem family. It set six questions. The gate is `SecurityProofsCode/rnl_kem_lwr.py`, which answers the four that are computations and is deterministic in every verdict.
+
+The answer is yes, and the interesting part is not that it works. It is **which modulus it works at**. The suite holds HKEX-RNL at $p = 4096$ deliberately, with the comment that lowering it "buys security bits but costs DFR (p=1024 -> ~1 failure in 1500)". That cost belongs to Peikert reconciliation, not to the ring, and a KEM does not reconcile.
+
+### 11.99.1 The construction, and what its error is made of
+
+Saber's shape over $R = \mathbb{Z}\lbrack x\rbrack/(x^n + 1)$ modulo $q$, with one message bit per coefficient at scale $(q+1)/2$:
+
+$$\text{KeyGen: } s \leftarrow \text{CBD}(1)^n, \quad b = \text{round}(a s, p), \quad \text{pk} = (\text{seed}, b)$$
+
+$$\text{Encaps: } u = \text{round}(a s', p), \quad v = \text{round}(\text{lift}(b, q) s' + \text{encode}(m), T)$$
+
+$$\text{Decaps: } x = \text{lift}(v, q) - \text{lift}(u, q) s, \quad m' = \text{decode}(x)$$
+
+Write $\text{lift}(b, q) = a s + e_b$ and $\text{lift}(u, q) = a s' + e_u$. The encapsulator holds $(a s + e_b) s'$ and the decapsulator holds $(a s' + e_u) s$. The shared $a s s'$ cancels, leaving
+
+$$D = e_b s' - e_u s + e_T$$
+
+with $e_T$ the compression error on $v$. No secret-times-secret term survives and no $q$-dependent bias appears, so the whole correctness question is a statement about three rounding errors and two CBD(1) secrets. Decoding a coefficient fails when $|D| \geq q/4$.
+
+This is the same cancellation HKEX-RNL relies on. What differs is what the protocol then does with $D$. The key exchange **reconciles**: it publishes a two-bit cross-rounding hint per coefficient and needs $D$ inside an eighth of $q$. A KEM **encrypts**: it needs $D$ inside a quarter of $q$ and publishes no hint at all.
+
+### 11.99.2 The failure rate, and the modulus the key exchange could not afford
+
+$q$ is prime, so $q/p$ is never an integer and the rounding error is not uniform on a window — it has unequal-mass atoms. §2 of the gate walks all $65537$ residues to get the law exactly rather than modelling it, then §3 bounds the tail by Chernoff over the exact moment generating function. That direction matters: an FO proof needs an **upper** bound on the failure rate, and Chernoff can only overstate it.
+
+| $p$ | $T$ | $\log_2$ per coefficient | $\log_2$ per ciphertext | clears $2^{-128}$ |
+|---|---|---|---|---|
+| 512 | 8 | −82.9 | −74.9 | no |
+| 512 | 32 | −124.7 | −116.7 | no |
+| **1024** | **8** | **−315.7** | **−307.7** | **yes** |
+| 1024 | 32 | −485.6 | −477.6 | yes |
+| 2048 | 8 | −1220.6 | −1212.6 | yes |
+| 4096 | 32 | −8525.2 | −8517.2 | yes |
+
+$p = 512$ fails at every compression level, so $p = 1024$ is the smallest power of two the construction supports — and it clears the bar by about 180 bits, not by a whisker. Raising $p$ past 1024 buys a KEM nothing: the rate is already far below the bar, and the only effects are a larger ciphertext and *less* lattice work.
+
+So both statements about $p = 1024$ are true at once. On the same ring, with the same secrets and the same arithmetic, a reconciled key exchange has a percent-scale failure rate there and a one-bit KEM has one below $2^{-300}$. **The binding constraint was never the ring; it was reconciliation.**
+
+### 11.99.3 Hardness: the second sample, and the lower modulus
+
+TODO #455 asked whether the existing Core-SVP estimate still applies when the ciphertext adds a second LWR sample under a fresh secret. The estimator is this repo's own, pinned before use to six published figures — Kyber-512/768/1024 and the three Saber sets, Saber being the only standardisation-track LWR scheme and so the only published check on the rounding-error translation this section rests on. All six reproduce within 1.5 bits.
+
+| $p$ | samples | $\beta$ | classical | quantum |
+|---|---|---|---|---|
+| 4096 | $m = n$ | 704 | 205.6 | 186.6 |
+| 4096 | $m = 2n$ | 704 | 205.6 | 186.6 |
+| 1024 | $m = n$ | 825 | 240.9 | 218.6 |
+| 1024 | $m = 2n$ | 825 | 240.9 | 218.6 |
+
+Two answers. **(a) The second sample does not move the binding attack.** $\beta$ is identical at $m = n$ and $m = 2n$ at both moduli, because the primal attack's optimal embedding already uses fewer than $n$ samples — handing it $n$ more changes which samples it may choose, not how many it wants. The dual attack does get cheaper with $2n$ samples and remains far more expensive than the primal, so it is not binding either way. The existing estimate therefore **transfers**; it does not have to be redone.
+
+**(b) The lower modulus raises it.** For LWR the relative noise is set by $p$ alone, so $p = 1024$ is about 35 classical bits *more* work than the deployed $p = 4096$. §11.99.2 chose $p = 1024$ on correctness grounds; it is also the more conservative choice on hardness.
+
+What this does not settle: both figures come from the same in-repo estimator on the same ring, so the KEM inherits every caveat §11.4.3 records about that estimate — including that it is not externally reviewed. Reusing the ring means reusing its uncertainty, which is the honest form of "reuses that analysis".
+
+### 11.99.4 The FO hashes, and the one piece of machinery the KEM needs
+
+An FO transform with implicit rejection needs three unkeyed functions the adversary queries on chosen inputs, plus an expander. Following §11.8.12's shape, with $0x16$–$0x19$ free against the tag table that section holds in both directions:
+
+```
+G(m)      = HFSCX-256-DS(0x16, m)          -> (Kbar, r), r seeds s'
+H(x)      = HFSCX-256-DS(0x17, x)          public values (pk, ct)
+K(x, c)   = HFSCX-256-DS(0x18, x || H(c))  session key; x = Kbar or the
+                                           per-key rejection secret z
+A(seed)   = HFSCX-256-DS(0x19, ...) in counter mode -> a, by rejection to [0, q)
+```
+
+The expander is **required** here, not optional. The FO transform re-encrypts on decapsulation and compares, so $s'$ must be a deterministic function of $m$. HKEX-RNL samples its secrets straight from the OS; a KEM cannot. This is the one piece of machinery the KEM needs that the key exchange does not — and it is why TODO #453's seed expansion, cancelled as an optional wire saving, would be mandatory for a KEM.
+
+It is cheaper than that sounds. The suite already ships a counter-mode HFSCX-256 expander producing uniform draws over **this** $q$ with the rejection rule the ring needs: `_HcredTape`, used by HCRED. It prefixes a literal rather than a DS tag, so the KEM would need its own tagged variant, but the construction and its sampling argument exist and are exercised today.
+
+### 11.99.5 The hybrid: why this KEM must not become its second half
+
+TODO #455 asked how a ring KEM affects TODO #451. The answer is a prohibition rather than an improvement.
+
+HYBRID-RNL-STERN combines HKEX-RNL with HPKE-Stern-KEM, and its value is that the two halves rest on **different problem families**: Ring-LWR and quasi-cyclic syndrome decoding. §11.8.11 and TODO #451 both lean on that — every HPKE-Stern-KEM finding reaches only $K_2$, and the RNL half still contributes about 206 Core-SVP bits against an attacker who has the QC-MDPC private key.
+
+Pairing this KEM with HKEX-RNL would destroy exactly that. Both halves would be Ring-LWR, over the **same ring**, at the **same $q$**, with CBD(1) secrets — so one lattice advance takes both, and the combiner would be hashing two values that stand or fall together. It would still be a two-key construction; it would no longer be a hybrid in the sense the rating depends on.
+
+So the KEM's place is as an *alternative* to HKEX-RNL, or as a standalone, or paired with a code-based half — never as HKEX-RNL's partner. TODO #451's resolution is untouched either way: it settled on Demo-only for reasons on the ZKBoo/OPRF-independent grounds and the parameters, after TODO #456 closed the key-reuse reason, and nothing here moves that.
+
+### 11.99.6 What it changes
+
+Nothing, yet — this section is analysis, and shipping is a maintainer decision. What it would cost is a new `--algo` tag in all four ports with PEM labels, KATs and spec rows, plus the tagged expander of §11.99.4; a MINOR bump, as TODO #455 estimated.
+
+What the analysis settles is narrower and worth stating plainly. The ring carries an IND-CCA KEM at $(p, T) = (1024, 8)$ with a decapsulation-failure rate bounded below $2^{-307}$, about 241 classical / 219 quantum Core-SVP bits on the in-repo estimator, a 1312-byte public key and a 1376-byte ciphertext — both *smaller* than ML-KEM-1024's 1568, and about a quarter of HKEX-RNL's 6176-byte initiator message. Most of that last gap is not this construction's doing: it is that HKEX-RNL sends $m$ blinded in full, which is what TODO #453 was about before it was cancelled.
+
+No rating moves. HKEX-RNL stays "Production-track (conjectured PQ-resistant)" and HYBRID-RNL-STERN stays Demo-only.
