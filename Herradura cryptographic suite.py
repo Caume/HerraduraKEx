@@ -1779,6 +1779,195 @@ def _rnl_agree(s, C_other, q, p, pp, n, key_bits, hint=None):
 
 
 # ---------------------------------------------------------------------------
+# HPKE-RNL-KEM -- a Saber-style LWR KEM on HKEX-RNL's ring (TODO #455, v22.1.0)
+#
+# SecurityProofs-10.md §11.99 is the analysis; SPEC.md §9.5 the normative text.
+# Ring R_q = Z_q[x]/(x^n + 1), n = RNLN, q = RNLQ, CBD(1) secrets, as HKEX-RNL.
+# The KEM rounds HARDER than the key exchange (p = 1024, not 4096): it encrypts
+# one bit per coefficient against a q/4 threshold instead of reconciling two
+# against q/8, so its failure rate is bounded below 2^-307 per ciphertext
+# (rnl_kem_lwr.py §3), and the lower p is also more lattice work (~241 / 219
+# Core-SVP bits).
+#
+#   KeyGen(d, z):  seed_a = X1(0x02 || d), sigma = X1(0x03 || d)
+#                  a = Uniform(seed_a), s = CBD1(sigma), b = round_p(a s)
+#                  pk = seed_a || pack10(b)            1312 bytes
+#                  sk = d || z                         64 bytes (pk is re-derived)
+#   Encaps(pk, m): (Kbar, r) = G(m, H(pk)),  s' = CBD1(r)
+#                  u = round_p(a s'),  v_i = round_T(lift(b) s' + m_i (q+1)/2)_i, i < 256
+#                  ct = pack10(u) || pack3(v)          1376 bytes
+#                  K  = KDF(Kbar, H(ct))
+#   Decaps(sk, ct): m' = decode(lift(v) - lift(u) s);  re-encrypt under m';
+#                  K = KDF(Kbar', H(ct)) if the ciphertexts match, else KDF(z, H(ct))
+#                  (implicit rejection: no failure is ever reported).
+#
+# Hashes are HFSCX-256-DS under tags no other site uses (TODO #450's rule):
+#   0x16  G:   Kbar = H16(0x00 || m || H(pk)),  r = H16(0x01 || m || H(pk))
+#   0x17  H:   public values (pk, ct)
+#   0x18  KDF: K = H18(x || H(ct)),  x = Kbar or z
+#   0x19  X:   the expander -- block_i = H19(dom || seed || i_be32), dom 0x00 for
+#              a, 0x01 for CBD(1) secrets; single blocks 0x02 / 0x03 split d.
+# ---------------------------------------------------------------------------
+
+RNL_KEM_P      = 1024        # rounding modulus for b and u (10 bits)
+RNL_KEM_T      = 8           # rounding modulus for v (3 bits)
+RNL_KEM_MBITS  = KEYBITS     # message bits, one per coefficient of v
+_RNL_KEM_PBITS = 10
+_RNL_KEM_TBITS = 3
+RNL_KEM_SEEDBYTES = 32
+RNL_KEM_PKBYTES = RNL_KEM_SEEDBYTES + RNLN * _RNL_KEM_PBITS // 8           # 1312
+RNL_KEM_CTBYTES = (RNLN * _RNL_KEM_PBITS + RNL_KEM_MBITS * _RNL_KEM_TBITS) // 8  # 1376
+RNL_KEM_SKBYTES = 64
+
+_RNL_KEM_DS_G = 0x16
+_RNL_KEM_DS_H = 0x17
+_RNL_KEM_DS_K = 0x18
+_RNL_KEM_DS_X = 0x19
+
+
+def _rnl_kem_stream(dom: int, seed: bytes):
+    """X(dom, seed): HFSCX-256-DS(0x19, dom || seed || i_be32), i = 0, 1, ...,
+    yielded one 32-byte block at a time."""
+    i = 0
+    while True:
+        yield hfscx_256_ds(_RNL_KEM_DS_X, bytes([dom]) + seed + i.to_bytes(4, 'big'))
+        i += 1
+
+
+def _rnl_kem_uniform(seed_a: bytes):
+    """a in R_q from seed_a: 17-bit big-endian windows, 3 bytes each, 10 per
+    32-byte block (the last 2 bytes of a block are skipped), kept when < q --
+    _HcredTape's rule, under the KEM's own tag."""
+    q, out = RNLQ, []
+    for blk in _rnl_kem_stream(0x00, seed_a):
+        for j in range(0, 30, 3):
+            v = int.from_bytes(blk[j:j + 3], 'big') & 0x1FFFF
+            if v < q:
+                out.append(v)
+                if len(out) == RNLN:
+                    return out
+
+
+def _rnl_kem_cbd1(seed: bytes):
+    """CBD(1) secret from seed: n/4 stream bytes, coefficient i = bit 2k - bit 2k+1
+    of byte i >> 2 with k = i & 3 -- _rnl_cbd_poly's layout."""
+    q, raw = RNLQ, b''
+    for blk in _rnl_kem_stream(0x01, seed):
+        raw += blk
+        if len(raw) >= RNLN // 4:
+            break
+    out = []
+    for i in range(RNLN):
+        sh = (i & 3) * 2
+        out.append((((raw[i >> 2] >> sh) & 1) - ((raw[i >> 2] >> (sh + 1)) & 1)) % q)
+    return out
+
+
+def _rnl_kem_pack(poly, bits: int) -> bytes:
+    """Little-endian bit packing: coefficient i occupies bits [i*bits, (i+1)*bits)."""
+    acc = 0
+    for i, c in enumerate(poly):
+        acc |= int(c) << (i * bits)
+    return acc.to_bytes(len(poly) * bits // 8, 'little')
+
+
+def _rnl_kem_unpack(data: bytes, count: int, bits: int):
+    acc, mask = int.from_bytes(data, 'little'), (1 << bits) - 1
+    return [(acc >> (i * bits)) & mask for i in range(count)]
+
+
+def _rnl_kem_h(data: bytes) -> bytes:
+    return hfscx_256_ds(_RNL_KEM_DS_H, data)
+
+
+def _rnl_kem_kdf(x: bytes, ct: bytes) -> bytes:
+    return hfscx_256_ds(_RNL_KEM_DS_K, x + _rnl_kem_h(ct))
+
+
+def _rnl_kem_derive(d: bytes):
+    """-> (pk bytes, s poly) from the 32-byte key seed d."""
+    seed_a = hfscx_256_ds(_RNL_KEM_DS_X, b'\x02' + d)
+    sigma  = hfscx_256_ds(_RNL_KEM_DS_X, b'\x03' + d)
+    s = _rnl_kem_cbd1(sigma)
+    b = _rnl_round(_rnl_poly_mul(_rnl_kem_uniform(seed_a), s, RNLQ, RNLN), RNLQ, RNL_KEM_P)
+    return seed_a + _rnl_kem_pack(b, _RNL_KEM_PBITS), s
+
+
+def _rnl_kem_encrypt(pk: bytes, m: bytes, r: bytes) -> bytes:
+    """The deterministic PKE encryption of m under coins r -- what Decaps re-runs."""
+    q, n = RNLQ, RNLN
+    seed_a = pk[:RNL_KEM_SEEDBYTES]
+    b = _rnl_kem_unpack(pk[RNL_KEM_SEEDBYTES:], n, _RNL_KEM_PBITS)
+    s2 = _rnl_kem_cbd1(r)
+    u = _rnl_round(_rnl_poly_mul(_rnl_kem_uniform(seed_a), s2, q, n), q, RNL_KEM_P)
+    w = _rnl_poly_mul(_rnl_lift(b, RNL_KEM_P, q), s2, q, n)
+    half = (q + 1) // 2
+    v = [((w[i] + (half if (m[i >> 3] >> (i & 7)) & 1 else 0)) % q * RNL_KEM_T + q // 2)
+         // q % RNL_KEM_T for i in range(RNL_KEM_MBITS)]
+    return _rnl_kem_pack(u, _RNL_KEM_PBITS) + _rnl_kem_pack(v, _RNL_KEM_TBITS)
+
+
+def _rnl_kem_g(m: bytes, hpk: bytes):
+    return (hfscx_256_ds(_RNL_KEM_DS_G, b'\x00' + m + hpk),
+            hfscx_256_ds(_RNL_KEM_DS_G, b'\x01' + m + hpk))
+
+
+def rnl_kem_keygen(d: bytes = None, z: bytes = None):
+    """HPKE-RNL-KEM key generation -> (pk 1312 bytes, sk 64 bytes).
+    d and z are drawn from os.urandom unless given (KATs pass them)."""
+    d = os.urandom(32) if d is None else bytes(d)
+    z = os.urandom(32) if z is None else bytes(z)
+    if len(d) != 32 or len(z) != 32:
+        raise ValueError("rnl_kem_keygen: d and z are 32 bytes each")
+    pk, _ = _rnl_kem_derive(d)
+    return pk, d + z
+
+
+def rnl_kem_encap(pk: bytes, m: bytes = None):
+    """HPKE-RNL-KEM encapsulation -> (ct 1376 bytes, K 32 bytes)."""
+    pk = bytes(pk)
+    if len(pk) != RNL_KEM_PKBYTES:
+        raise ValueError(f"rnl_kem_encap: public key is {len(pk)} bytes, expected {RNL_KEM_PKBYTES}")
+    m = os.urandom(32) if m is None else bytes(m)
+    if len(m) != 32:
+        raise ValueError("rnl_kem_encap: m is 32 bytes")
+    kbar, r = _rnl_kem_g(m, _rnl_kem_h(pk))
+    ct = _rnl_kem_encrypt(pk, m, r)
+    return ct, _rnl_kem_kdf(kbar, ct)
+
+
+def rnl_kem_decap(sk: bytes, ct: bytes) -> bytes:
+    """HPKE-RNL-KEM decapsulation with implicit rejection -> K (32 bytes).
+
+    Always returns a key: a ciphertext that does not re-encrypt to itself --
+    tampered, or one of the < 2^-307 decryption failures -- yields KDF(z, H(ct)),
+    a pseudorandom function of the private key the caller cannot tell apart."""
+    sk, ct = bytes(sk), bytes(ct)
+    if len(sk) != RNL_KEM_SKBYTES:
+        raise ValueError(f"rnl_kem_decap: private key is {len(sk)} bytes, expected {RNL_KEM_SKBYTES}")
+    if len(ct) != RNL_KEM_CTBYTES:
+        raise ValueError(f"rnl_kem_decap: ciphertext is {len(ct)} bytes, expected {RNL_KEM_CTBYTES}")
+    q, n = RNLQ, RNLN
+    d, z = sk[:32], sk[32:]
+    pk, s = _rnl_kem_derive(d)
+    nb = n * _RNL_KEM_PBITS // 8
+    u = _rnl_kem_unpack(ct[:nb], n, _RNL_KEM_PBITS)
+    v = _rnl_kem_unpack(ct[nb:], RNL_KEM_MBITS, _RNL_KEM_TBITS)
+    w = _rnl_poly_mul(_rnl_lift(u, RNL_KEM_P, q), s, q, n)
+    vl = _rnl_lift(v, RNL_KEM_T, q)
+    m = bytearray(32)
+    for i in range(RNL_KEM_MBITS):
+        x = (vl[i] - w[i]) % q
+        if x > q // 2:
+            x -= q
+        if abs(x) >= q // 4:
+            m[i >> 3] |= 1 << (i & 7)
+    kbar, r = _rnl_kem_g(bytes(m), _rnl_kem_h(pk))
+    ok = _rnl_kem_encrypt(pk, bytes(m), r) == ct
+    return _rnl_kem_kdf(kbar if ok else z, ct)
+
+
+# ---------------------------------------------------------------------------
 # HPKS-Stern-F / HPKE-Stern-F — Code-Based PQC (Syndrome Decoding + NL-FSCX PRF)
 # Security reduces to SD(N,t) [NP-complete] + NL-FSCX v1 PRF.  See §11.8.4.
 #

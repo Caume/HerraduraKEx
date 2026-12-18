@@ -84,6 +84,8 @@ from primitives import (
     hpks_stern_ring_sign, hpks_stern_ring_verify,
     qcmdpc_keygen, qcmdpc_encap, qcmdpc_decap_bgf, qcmdpc_bgf_decode,
     _QCMDPC_R, _QCMDPC_D, _QCMDPC_T, _QCMDPC_MBYTES,
+    rnl_kem_keygen, rnl_kem_encap, rnl_kem_decap,
+    RNL_KEM_P, RNL_KEM_T, RNL_KEM_PKBYTES, RNL_KEM_CTBYTES, RNL_KEM_SEEDBYTES,
     _qcp_inv, _qcp_mul,
     rnl_sigma_sign, rnl_sigma_verify,
     zkp_nl_keygen, zkp_nl_prove, zkp_nl_verify,
@@ -122,6 +124,7 @@ _PRIV_ALGOS = {
     'hpks-stern':  'HERRADURA HPKS-STERN PRIVATE KEY',
     'hpke-stern':     'HERRADURA HPKE-STERN PRIVATE KEY',
     'hpke-stern-kem': 'HERRADURA HPKE-STERN-KEM PRIVATE KEY',
+    'hpke-rnl-kem':   'HERRADURA HPKE-RNL-KEM PRIVATE KEY',
     'hpks-zkp-nl': 'HERRADURA ZKP-NL PRIVATE KEY',
     'oprf':        'HERRADURA OPRF PRIVATE KEY',
     'hpks-xmss':   'HERRADURA HPKS-XMSS PRIVATE KEY',
@@ -154,6 +157,8 @@ _KEY_SITES = {
     ('dec', 'hpke-nl3', '--key'): ('hpke-nl3', ('HERRADURA HPKE-NL3 PRIVATE KEY',)),
     ('enc', 'hpke-stern-kem', '--pubkey'): ('hpke-stern-kem', ('HERRADURA HPKE-STERN-KEM PUBLIC KEY',)),
     ('dec', 'hpke-stern-kem', '--key'): ('hpke-stern-kem', ('HERRADURA HPKE-STERN-KEM PRIVATE KEY',)),
+    ('enc', 'hpke-rnl-kem', '--pubkey'): ('hpke-rnl-kem', ('HERRADURA HPKE-RNL-KEM PUBLIC KEY',)),
+    ('dec', 'hpke-rnl-kem', '--key'): ('hpke-rnl-kem', ('HERRADURA HPKE-RNL-KEM PRIVATE KEY',)),
     ('sign', 'hpks', '--key'): ('hkex-gf, hpks, hpks-nl, hpke, hpke-nl', ('HERRADURA HKEX-GF PRIVATE KEY', 'HERRADURA HPKS PRIVATE KEY', 'HERRADURA HPKS-NL PRIVATE KEY', 'HERRADURA HPKE PRIVATE KEY', 'HERRADURA HPKE-NL PRIVATE KEY',)),
     ('verify', 'hpks', '--pubkey'): ('hkex-gf, hpks, hpks-nl, hpke, hpke-nl', ('HERRADURA HKEX-GF PUBLIC KEY', 'HERRADURA HPKS PUBLIC KEY', 'HERRADURA HPKS-NL PUBLIC KEY', 'HERRADURA HPKE PUBLIC KEY', 'HERRADURA HPKE-NL PUBLIC KEY',)),
     ('sign', 'hpks-nl', '--key'): ('hkex-gf, hpks, hpks-nl, hpke, hpke-nl', ('HERRADURA HKEX-GF PRIVATE KEY', 'HERRADURA HPKS PRIVATE KEY', 'HERRADURA HPKS-NL PRIVATE KEY', 'HERRADURA HPKE PRIVATE KEY', 'HERRADURA HPKE-NL PRIVATE KEY',)),
@@ -203,6 +208,9 @@ _DER_ITEMS = {
     'HERRADURA HPKE-NL PUBLIC KEY': (2, 2),
     'HERRADURA HPKE-NL3 PRIVATE KEY': (3, 3),
     'HERRADURA HPKE-NL3 PUBLIC KEY': (2, 2),
+    'HERRADURA HPKE-RNL-KEM CIPHERTEXT': (3, 3),
+    'HERRADURA HPKE-RNL-KEM PRIVATE KEY': (2, 2),
+    'HERRADURA HPKE-RNL-KEM PUBLIC KEY': (2, 2),
     'HERRADURA HPKE-STERN PRIVATE KEY': (3, 3),
     'HERRADURA HPKE-STERN PUBLIC KEY': (3, 3),
     'HERRADURA HPKE-STERN-KEM PRIVATE KEY': (6, 6),
@@ -692,6 +700,43 @@ def _der_field_check(label, v, enc):
             e = _rule_bits(label, 0, v[0], F[1], True)
             if e:
                 return e
+            return None
+    elif label == 'HERRADURA HPKE-RNL-KEM PRIVATE KEY':
+        if 2 <= n <= 2:
+            if n > 0 and L[0] > (32):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 0, L[0], 32)
+            if n > 1 and L[1] > (32):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 1, L[1], 32)
+            if n > 0 and enc[0][0] != (32) and not (enc[0][1] == 2 and enc[0][0] + 1 == (32)) and not ((32) == 0 and enc[0][0] == 1 and L[0] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 0, enc[0][0], 32)
+            if n > 1 and enc[1][0] != (32) and not (enc[1][1] == 2 and enc[1][0] + 1 == (32)) and not ((32) == 0 and enc[1][0] == 1 and L[1] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 1, enc[1][0], 32)
+            return None
+    elif label == 'HERRADURA HPKE-RNL-KEM PUBLIC KEY':
+        if 2 <= n <= 2:
+            if n > 0 and L[0] > (32):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 0, L[0], 32)
+            if n > 1 and L[1] > (1280):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 1, L[1], 1280)
+            if n > 0 and enc[0][0] != (32) and not (enc[0][1] == 2 and enc[0][0] + 1 == (32)) and not ((32) == 0 and enc[0][0] == 1 and L[0] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 0, enc[0][0], 32)
+            if n > 1 and enc[1][0] != (1280) and not (enc[1][1] == 2 and enc[1][0] + 1 == (1280)) and not ((1280) == 0 and enc[1][0] == 1 and L[1] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 1, enc[1][0], 1280)
+            return None
+    elif label == 'HERRADURA HPKE-RNL-KEM CIPHERTEXT':
+        if 3 <= n <= 3:
+            if n > 0 and L[0] > (1280):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 0, L[0], 1280)
+            if n > 1 and L[1] > (96):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 1, L[1], 96)
+            if n > 2 and L[2] > (32):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 2, L[2], 32)
+            if n > 0 and enc[0][0] != (1280) and not (enc[0][1] == 2 and enc[0][0] + 1 == (1280)) and not ((1280) == 0 and enc[0][0] == 1 and L[0] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 0, enc[0][0], 1280)
+            if n > 1 and enc[1][0] != (96) and not (enc[1][1] == 2 and enc[1][0] + 1 == (96)) and not ((96) == 0 and enc[1][0] == 1 and L[1] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 1, enc[1][0], 96)
+            if n > 2 and enc[2][0] != (32) and not (enc[2][1] == 2 and enc[2][0] + 1 == (32)) and not ((32) == 0 and enc[2][0] == 1 and L[2] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 2, enc[2][0], 32)
             return None
     elif label == 'HERRADURA HPKS-WOTS PRIVATE KEY':
         if 2 <= n <= 2:
@@ -1268,6 +1313,8 @@ _PARAM_SETS = (
      '~2^133 classical (depth-3 BJMM), ~2^106 quantum (Grover-over-Prange); SecurityProofs-5.md 11.8.3', 'py go c java', None),
     ('hpke-stern-kem', -1, '128', True, 'demo-only',
      '2^128 classical by its parameters (BIKE-128)', 'py go c java', None),
+    ('hpke-rnl-kem', -1, '128', True, 'research',
+     '~2^241 classical Core-SVP (conjectured; SecurityProofs-10.md 11.99)', 'py go c java', None),
     ('hpks-zkp-nl', 8, 'demo', True, 'demo',
      'demonstration keypair; no security claim', 'py go c java', None),
 )
@@ -1308,6 +1355,8 @@ _ENC_INTEGRITY = {
         '--algo hpke-nl3 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (a flipped bit scrambles about half the block, and nothing detects it); no asymmetric mode has a tag: sign the ciphertext, or agree a key with kex and use an authenticated symmetric mode (TODO #414)'),
     'hpke-stern-kem': ('none',
         '--algo hpke-stern-kem has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping bit j of E flips plaintext bits j and j +/- n/4 under every key; a corrupt syndrome decrypts to garbage by design, as implicit rejection requires (TODO #235)); no asymmetric mode has a tag: sign the ciphertext, or agree a key with kex and use an authenticated symmetric mode (TODO #414)'),
+    'hpke-rnl-kem': ('none',
+        '--algo hpke-rnl-kem has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping bit j of E flips plaintext bits j and j +/- n/4 under every key; a corrupt u or v decrypts to garbage by design, as implicit rejection requires (TODO #455)); no asymmetric mode has a tag: sign the ciphertext, or agree a key with kex and use an authenticated symmetric mode (TODO #414)'),
 }
 
 # END GENERATED key-label table
@@ -2788,6 +2837,56 @@ def _decode_kem_ct(path):
     return syn, E_int, c1, r
 
 
+# HPKE-RNL-KEM (TODO #455).  Every field is a fixed-width byte string carried
+# as one DER INTEGER: the private key is its two 32-byte seeds (d, z), the
+# public key is (seed_a, b packed 10 bits a coefficient), and the ciphertext is
+# (u packed 10 bits, v packed 3 bits, E), E being the one-block payload
+# encrypted under the KEM key as hpke-stern-kem does.
+_LABEL_RKEM_PRIV = 'HERRADURA HPKE-RNL-KEM PRIVATE KEY'
+_LABEL_RKEM_PUB  = 'HERRADURA HPKE-RNL-KEM PUBLIC KEY'
+_LABEL_RKEM_CT   = 'HERRADURA HPKE-RNL-KEM CIPHERTEXT'
+_RKEM_UBYTES     = RNL_KEM_PKBYTES - RNL_KEM_SEEDBYTES           # 1280
+_RKEM_VBYTES     = RNL_KEM_CTBYTES - _RKEM_UBYTES                 # 96
+
+
+def _encode_rkem_privkey(sk: bytes):
+    der = der_seq(der_int(int.from_bytes(sk[:32], 'big'), 32),
+                  der_int(int.from_bytes(sk[32:], 'big'), 32))
+    return pem_wrap(_LABEL_RKEM_PRIV, der)
+
+
+def _decode_rkem_privkey(ints) -> bytes:
+    d, z = ints
+    return _fit(d, 32, 'd', 'pem') + _fit(z, 32, 'z', 'pem')
+
+
+def _encode_rkem_pubkey(pk: bytes):
+    der = der_seq(der_int(int.from_bytes(pk[:RNL_KEM_SEEDBYTES], 'big'), RNL_KEM_SEEDBYTES),
+                  der_int(int.from_bytes(pk[RNL_KEM_SEEDBYTES:], 'big'), _RKEM_UBYTES))
+    return pem_wrap(_LABEL_RKEM_PUB, der)
+
+
+def _decode_rkem_pubkey(ints) -> bytes:
+    seed, b = ints
+    return _fit(seed, RNL_KEM_SEEDBYTES, 'seed_a', 'pem') + _fit(b, _RKEM_UBYTES, 'b', 'pem')
+
+
+def _encode_rkem_ct(ct: bytes, E_int: int):
+    der = der_seq(der_int(int.from_bytes(ct[:_RKEM_UBYTES], 'big'), _RKEM_UBYTES),
+                  der_int(int.from_bytes(ct[_RKEM_UBYTES:], 'big'), _RKEM_VBYTES),
+                  der_int(E_int, KEYBITS // 8))
+    return pem_wrap(_LABEL_RKEM_CT, der)
+
+
+def _decode_rkem_ct(path):
+    """Returns (ct bytes, E_int)."""
+    label, ints = _read_pem_ints(path)
+    if label != _LABEL_RKEM_CT:
+        raise ValueError(f"Expected HPKE-RNL-KEM CIPHERTEXT PEM, got {label!r}")
+    u, v, E_int = ints
+    return (_fit(u, _RKEM_UBYTES, 'u', 'dec') + _fit(v, _RKEM_VBYTES, 'v', 'dec'), E_int)
+
+
 # ---------------------------------------------------------------------------
 # Signature serialization (HPKS / HPKS-NL — Schnorr)
 # ---------------------------------------------------------------------------
@@ -3223,6 +3322,10 @@ def cmd_genpkey(args):
         sup0, sup1, h0, h1, h_pub = qcmdpc_keygen()
         pem_out = _encode_kem_privkey(sup0, sup1, h0, h1)
 
+    elif algo == 'hpke-rnl-kem':
+        _pk, sk = rnl_kem_keygen()
+        pem_out = _encode_rkem_privkey(sk)
+
     else:
         sys.exit(f"Unknown algorithm: {algo!r}")
 
@@ -3314,6 +3417,11 @@ def cmd_pkey(args):
             h0_inv = _qcp_inv(h0, _QCMDPC_R)
             h_pub  = _qcp_mul(h1, h0_inv, _QCMDPC_R)
             pem_out = _encode_kem_pubkey(h_pub)
+        elif algo == 'hpke-rnl-kem':
+            # The private key is the seed pair; the public key is re-derived.
+            sk = _decode_rkem_privkey(ints)
+            pk, _sk = rnl_kem_keygen(sk[:32], sk[32:])
+            pem_out = _encode_rkem_pubkey(pk)
         elif algo == 'oprf':
             sys.exit("pkey --pubout: oprf has no public key")   # TODO #374
         else:
@@ -3378,6 +3486,13 @@ def cmd_pkey(args):
             print(f"algorithm : {algo}")
             print(f"r         : {_QCMDPC_R}")
             print(f"d         : {_QCMDPC_D}")
+        elif algo == 'hpke-rnl-kem':
+            _decode_rkem_privkey(ints)            # validates the key
+            tw = -1                               # the row --bits cannot name
+            print(f"algorithm : {algo}")
+            print(f"n         : {RNLN}")
+            print(f"p         : {RNL_KEM_P}")
+            print(f"T         : {RNL_KEM_T}")
         elif algo == 'hpks-wots':
             _master_seed, leaf_idx = _decode_wots_privkey(in_path)
             print(f"algorithm : {algo}")
@@ -3723,6 +3838,15 @@ def cmd_enc(args):
         E = fscx_revolve(P, K, I_VALUE)
         _write_file(out_path, _encode_kem_ct(syn, c1, E.uint))
 
+    elif algo == 'hpke-rnl-kem':
+        pk = _decode_rkem_pubkey(their_ints)
+        nbytes = KEYBITS // 8
+        _one_block_ok(algo, len(in_bytes), nbytes)
+        P = BitArray(KEYBITS, int.from_bytes(in_bytes[:nbytes].ljust(nbytes, b'\x00'), 'big'))
+        ct, K_bytes = rnl_kem_encap(pk)
+        E = fscx_revolve(P, BitArray(KEYBITS, int.from_bytes(K_bytes, 'big')), I_VALUE)
+        _write_file(out_path, _encode_rkem_ct(ct, E.uint))
+
     else:
         sys.exit(f"enc: unsupported algorithm {algo!r}")
 
@@ -3884,6 +4008,16 @@ def cmd_dec(args):
         K = BitArray(KEYBITS, K_int)
         E = BitArray(KEYBITS, E_int)
         D = fscx_revolve(E, K, R_VALUE)
+        _write_file(out_path, D.uint.to_bytes(KEYBITS // 8, 'big'))
+
+    elif algo == 'hpke-rnl-kem':
+        _our_algo, our_ints = _decode_privkey(args.key)
+        sk = _decode_rkem_privkey(our_ints)
+        ct, E_int = _decode_rkem_ct(getattr(args, 'in'))
+        # Implicit rejection: a tampered ciphertext decrypts to garbage, never
+        # to an error (SPEC.md §9.5).
+        K = BitArray(KEYBITS, int.from_bytes(rnl_kem_decap(sk, ct), 'big'))
+        D = fscx_revolve(BitArray(KEYBITS, E_int), K, R_VALUE)
         _write_file(out_path, D.uint.to_bytes(KEYBITS // 8, 'big'))
 
     else:
@@ -5085,7 +5219,8 @@ def build_parser():
     en.add_argument('--algo', required=True,
                     choices=['hske', 'hske-nla1', 'hske-nla2', 'hske-nla3',
                              'hske-duplex', 'hske-duplex3',
-                             'hpke', 'hpke-nl', 'hpke-nl3', 'hpke-stern-kem'],
+                             'hpke', 'hpke-nl', 'hpke-nl3', 'hpke-stern-kem',
+                             'hpke-rnl-kem'],
                     type=_retired_hpke_stern)
     en.add_argument('--key',    default=None)
     en.add_argument('--pubkey', default=None)
@@ -5104,7 +5239,8 @@ def build_parser():
     de.add_argument('--algo', required=True,
                     choices=['hske', 'hske-nla1', 'hske-nla2', 'hske-nla3',
                              'hske-duplex', 'hske-duplex3',
-                             'hpke', 'hpke-nl', 'hpke-nl3', 'hpke-stern-kem'],
+                             'hpke', 'hpke-nl', 'hpke-nl3', 'hpke-stern-kem',
+                             'hpke-rnl-kem'],
                     type=_retired_hpke_stern)
     de.add_argument('--key',    default=None)
     de.add_argument('--in',  required=True, dest='in')

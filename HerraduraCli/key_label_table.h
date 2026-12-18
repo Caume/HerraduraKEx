@@ -40,6 +40,10 @@ static const HkxKeySite HKX_KEY_SITES[] = {
      {"HERRADURA HPKE-STERN-KEM PUBLIC KEY", 0}},
     {"dec", "hpke-stern-kem", "--key", "hpke-stern-kem",
      {"HERRADURA HPKE-STERN-KEM PRIVATE KEY", 0}},
+    {"enc", "hpke-rnl-kem", "--pubkey", "hpke-rnl-kem",
+     {"HERRADURA HPKE-RNL-KEM PUBLIC KEY", 0}},
+    {"dec", "hpke-rnl-kem", "--key", "hpke-rnl-kem",
+     {"HERRADURA HPKE-RNL-KEM PRIVATE KEY", 0}},
     {"sign", "hpks", "--key", "hkex-gf, hpks, hpks-nl, hpke, hpke-nl",
      {"HERRADURA HKEX-GF PRIVATE KEY", "HERRADURA HPKS PRIVATE KEY", "HERRADURA HPKS-NL PRIVATE KEY", "HERRADURA HPKE PRIVATE KEY", "HERRADURA HPKE-NL PRIVATE KEY", 0}},
     {"verify", "hpks", "--pubkey", "hkex-gf, hpks, hpks-nl, hpke, hpke-nl",
@@ -121,6 +125,9 @@ static const HkxDerItems HKX_DER_ITEMS[] = {
     {"HERRADURA HPKE-NL PUBLIC KEY", 2, 2},
     {"HERRADURA HPKE-NL3 PRIVATE KEY", 3, 3},
     {"HERRADURA HPKE-NL3 PUBLIC KEY", 2, 2},
+    {"HERRADURA HPKE-RNL-KEM CIPHERTEXT", 3, 3},
+    {"HERRADURA HPKE-RNL-KEM PRIVATE KEY", 2, 2},
+    {"HERRADURA HPKE-RNL-KEM PUBLIC KEY", 2, 2},
     {"HERRADURA HPKE-STERN PRIVATE KEY", 3, 3},
     {"HERRADURA HPKE-STERN PUBLIC KEY", 3, 3},
     {"HERRADURA HPKE-STERN-KEM PRIVATE KEY", 6, 6},
@@ -566,6 +573,38 @@ static int hkx_der_field_check(const char *label, int n, const uint8_t *const *v
             if (n > 1) HKX_MINIMAL(1);
             if (n > 0) HKX_EXACT(0, (F(1) + 7LL)/8LL);
             if (hkx_rule_bits(m, ms, label, 0, vals[0], lens[0], F(1), 1)) return 1;
+            return 0;
+        }
+        return 0;
+    }
+    if (strcmp(label, "HERRADURA HPKE-RNL-KEM PRIVATE KEY") == 0) {
+        if (n >= 2 && n <= 2) {
+            if (n > 0) HKX_WIDE(0, 32LL);
+            if (n > 1) HKX_WIDE(1, 32LL);
+            if (n > 0) HKX_EXACT(0, 32LL);
+            if (n > 1) HKX_EXACT(1, 32LL);
+            return 0;
+        }
+        return 0;
+    }
+    if (strcmp(label, "HERRADURA HPKE-RNL-KEM PUBLIC KEY") == 0) {
+        if (n >= 2 && n <= 2) {
+            if (n > 0) HKX_WIDE(0, 32LL);
+            if (n > 1) HKX_WIDE(1, 1280LL);
+            if (n > 0) HKX_EXACT(0, 32LL);
+            if (n > 1) HKX_EXACT(1, 1280LL);
+            return 0;
+        }
+        return 0;
+    }
+    if (strcmp(label, "HERRADURA HPKE-RNL-KEM CIPHERTEXT") == 0) {
+        if (n >= 3 && n <= 3) {
+            if (n > 0) HKX_WIDE(0, 1280LL);
+            if (n > 1) HKX_WIDE(1, 96LL);
+            if (n > 2) HKX_WIDE(2, 32LL);
+            if (n > 0) HKX_EXACT(0, 1280LL);
+            if (n > 1) HKX_EXACT(1, 96LL);
+            if (n > 2) HKX_EXACT(2, 32LL);
             return 0;
         }
         return 0;
@@ -1032,6 +1071,8 @@ static const HkxParamSet HKX_PARAM_SETS[] = {
      "~2^133 classical (depth-3 BJMM), ~2^106 quantum (Grover-over-Prange); SecurityProofs-5.md 11.8.3", "py go c java", 0},
     {"hpke-stern-kem", -1, "128", 1, "demo-only",
      "2^128 classical by its parameters (BIKE-128)", "py go c java", 0},
+    {"hpke-rnl-kem", -1, "128", 1, "research",
+     "~2^241 classical Core-SVP (conjectured; SecurityProofs-10.md 11.99)", "py go c java", 0},
     {"hpks-zkp-nl", 8, "demo", 1, "demo",
      "demonstration keypair; no security claim", "py go c java", 0},
 };
@@ -1077,6 +1118,8 @@ static const HkxEncIntegrity HKX_ENC_INTEGRITY[] = {
      "--algo hpke-nl3 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (a flipped bit scrambles about half the block, and nothing detects it); no asymmetric mode has a tag: sign the ciphertext, or agree a key with kex and use an authenticated symmetric mode (TODO #414)"},
     {"hpke-stern-kem", "none",
      "--algo hpke-stern-kem has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping bit j of E flips plaintext bits j and j +/- n/4 under every key; a corrupt syndrome decrypts to garbage by design, as implicit rejection requires (TODO #235)); no asymmetric mode has a tag: sign the ciphertext, or agree a key with kex and use an authenticated symmetric mode (TODO #414)"},
+    {"hpke-rnl-kem", "none",
+     "--algo hpke-rnl-kem has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping bit j of E flips plaintext bits j and j +/- n/4 under every key; a corrupt u or v decrypts to garbage by design, as implicit rejection requires (TODO #455)); no asymmetric mode has a tag: sign the ciphertext, or agree a key with kex and use an authenticated symmetric mode (TODO #414)"},
 };
 static const int HKX_ENC_INTEGRITY_N = (int)(sizeof(HKX_ENC_INTEGRITY) / sizeof(HKX_ENC_INTEGRITY[0]));
 

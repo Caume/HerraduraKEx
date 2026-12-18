@@ -48,6 +48,10 @@ public final class Codec {
     public static final String PEM_HPKE_STERN_PUB = "HERRADURA HPKE-STERN PUBLIC KEY";
     public static final String PEM_HPKE_STERN_KEM_PRIV = "HERRADURA HPKE-STERN-KEM PRIVATE KEY";
     public static final String PEM_HPKE_STERN_KEM_PUB = "HERRADURA HPKE-STERN-KEM PUBLIC KEY";
+    // TODO #455: HPKE-RNL-KEM, the LWR KEM on HKEX-RNL's ring
+    public static final String PEM_HPKE_RNL_KEM_PRIV = "HERRADURA HPKE-RNL-KEM PRIVATE KEY";
+    public static final String PEM_HPKE_RNL_KEM_PUB = "HERRADURA HPKE-RNL-KEM PUBLIC KEY";
+    public static final String PEM_HPKE_RNL_KEM_CT = "HERRADURA HPKE-RNL-KEM CIPHERTEXT";
     public static final String PEM_OPRF_PRIV = "HERRADURA OPRF PRIVATE KEY";
     public static final String PEM_OPRF_STATE = "HERRADURA OPRF CLIENT STATE";
     public static final String PEM_OPRF_EVAL = "HERRADURA OPRF EVALUATION";
@@ -1636,6 +1640,63 @@ public final class Codec {
         int rb = (r + 7) / 8;
         BigInteger hPub = leReverseToInt(toFixedBytes(ints.get(0), rb));
         return new KemPubKey(hPub, r);
+    }
+
+    // ── HPKE-RNL-KEM (TODO #455) ─────────────────────────────────────────────
+    // Every field is one fixed-width DER INTEGER: (d, z), (seed_a, b packed 10
+    // bits a coefficient), (u, v packed 3 bits, E).  The generated field caps
+    // hold each to exactly its width before these decoders run.
+
+    private static List<BigInteger> rkemInts(String pem, String label) {
+        PemBlock b = pemUnwrap(pem);
+        if (!b.label.equals(label)) {
+            throw new IllegalArgumentException("Expected " + label + ", got " + b.label);
+        }
+        return derParseSeq(b);
+    }
+
+    private static byte[] cat(byte[] a, byte[] b) {
+        byte[] out = Arrays.copyOf(a, a.length + b.length);
+        System.arraycopy(b, 0, out, a.length, b.length);
+        return out;
+    }
+
+    public static String encodeRkemPrivKey(byte[] sk) {
+        return pemWrap(PEM_HPKE_RNL_KEM_PRIV, derSeq(derInt(Arrays.copyOfRange(sk, 0, 32)),
+                                                     derInt(Arrays.copyOfRange(sk, 32, 64))));
+    }
+
+    public static byte[] decodeRkemPrivKey(String pem) {
+        List<BigInteger> ints = rkemInts(pem, PEM_HPKE_RNL_KEM_PRIV);
+        return cat(fitBytes(ints.get(0), 32, "d", "pem"), fitBytes(ints.get(1), 32, "z", "pem"));
+    }
+
+    public static String encodeRkemPubKey(byte[] pk) {
+        return pemWrap(PEM_HPKE_RNL_KEM_PUB,
+                       derSeq(derInt(Arrays.copyOfRange(pk, 0, RnlKem.SEED_BYTES)),
+                              derInt(Arrays.copyOfRange(pk, RnlKem.SEED_BYTES, RnlKem.PK_BYTES))));
+    }
+
+    public static byte[] decodeRkemPubKey(String pem) {
+        List<BigInteger> ints = rkemInts(pem, PEM_HPKE_RNL_KEM_PUB);
+        return cat(fitBytes(ints.get(0), RnlKem.SEED_BYTES, "seed_a", "pem"),
+                   fitBytes(ints.get(1), RnlKem.U_BYTES, "b", "pem"));
+    }
+
+    public static String encodeRkemCt(byte[] ct, BigInteger e) {
+        return pemWrap(PEM_HPKE_RNL_KEM_CT,
+                       derSeq(derInt(Arrays.copyOfRange(ct, 0, RnlKem.U_BYTES)),
+                              derInt(Arrays.copyOfRange(ct, RnlKem.U_BYTES, RnlKem.CT_BYTES)),
+                              derInt(e, NBYTES)));
+    }
+
+    /** Returns {u || v, E as 32 big-endian bytes}. */
+    public static byte[][] decodeRkemCt(String pem) {
+        List<BigInteger> ints = rkemInts(pem, PEM_HPKE_RNL_KEM_CT);
+        return new byte[][]{
+            cat(fitBytes(ints.get(0), RnlKem.U_BYTES, "u", "dec"),
+                fitBytes(ints.get(1), RnlKem.CT_BYTES - RnlKem.U_BYTES, "v", "dec")),
+            fitBytes(ints.get(2), NBYTES, "E", "dec")};
     }
 
     /** Encodes an HPKE-Stern-KEM ciphertext: SEQUENCE(syn, E, c1, r); c1, BIKE's

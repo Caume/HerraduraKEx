@@ -9681,4 +9681,251 @@ static void qcmdpc_decap_bgf(BitArray *K_out, const QcPoly *c0,
     explicit_bzero(sup_g1, sizeof sup_g1);
 }
 
+
+/* ── HPKE-RNL-KEM: a Saber-style LWR KEM on HKEX-RNL's ring (TODO #455) ──
+ * SPEC.md §9.5 is normative; SecurityProofs-10.md §11.99 the analysis.  The
+ * Python suite's rnl_kem_* is the reference these functions match byte for
+ * byte (KAT/operation_replay.json pins them).  p = 1024 and T = 8, not the key
+ * exchange's 4096: one-bit encryption against q/4 affords the coarser rounding,
+ * bounded below 2^-307 per ciphertext (rnl_kem_lwr.py §3).
+ *
+ * Tags: 0x16 G, 0x17 H, 0x18 KDF, 0x19 the expander (TODO #450's rule: no
+ * other site uses them; qcmdpc_fo_hash.py's census holds that).
+ *
+ * Constant time: decapsulation computes both candidate KDF inputs and selects
+ * by mask, and its ciphertext comparison accumulates a difference rather than
+ * returning early (TODO #448's rule).  The decode of each bit is branch-free. */
+
+#define RNL_KEM_P         1024
+#define RNL_KEM_T         8
+#define RNL_KEM_PBITS     10
+#define RNL_KEM_TBITS     3
+#define RNL_KEM_MBITS     256
+#define RNL_KEM_SEEDBYTES 32
+#define RNL_KEM_PKBYTES   (RNL_KEM_SEEDBYTES + RNL_N * RNL_KEM_PBITS / 8)          /* 1312 */
+#define RNL_KEM_UBYTES    (RNL_N * RNL_KEM_PBITS / 8)                               /* 1280 */
+#define RNL_KEM_CTBYTES   (RNL_KEM_UBYTES + RNL_KEM_MBITS * RNL_KEM_TBITS / 8)     /* 1376 */
+#define RNL_KEM_SKBYTES   64
+#define RNL_KEM_SSBYTES   32
+
+#define RNL_KEM_DS_G 0x16
+#define RNL_KEM_DS_H 0x17
+#define RNL_KEM_DS_K 0x18
+#define RNL_KEM_DS_X 0x19
+
+_Static_assert(RNL_KEM_PKBYTES == 1312 && RNL_KEM_CTBYTES == 1376,
+               "HPKE-RNL-KEM sizes are part of the wire format");
+
+/* X(dom, seed) block i = HFSCX-256-DS(0x19, dom || seed || i_be32). */
+static void rnl_kem_xblock(uint8_t out[32], uint8_t dom, const uint8_t seed[32], uint32_t i)
+{
+    uint8_t in[1 + 32 + 4];
+    in[0] = dom;
+    memcpy(in + 1, seed, 32);
+    in[33] = (uint8_t)(i >> 24); in[34] = (uint8_t)(i >> 16);
+    in[35] = (uint8_t)(i >> 8);  in[36] = (uint8_t)i;
+    hfscx_256_ds(RNL_KEM_DS_X, in, sizeof in, NULL, out);
+    explicit_bzero(in, sizeof in);
+}
+
+/* a in R_q: 17-bit windows of 3 bytes, ten per block, kept when < q. */
+static void rnl_kem_uniform(int32_t a[RNL_N], const uint8_t seed_a[32])
+{
+    uint8_t blk[32];
+    uint32_t ctr = 0;
+    int n = 0, j;
+    while (n < RNL_N) {
+        rnl_kem_xblock(blk, 0x00, seed_a, ctr++);
+        for (j = 0; j < 30 && n < RNL_N; j += 3) {
+            uint32_t v = (((uint32_t)blk[j] << 16) | ((uint32_t)blk[j + 1] << 8)
+                          | blk[j + 2]) & 0x1FFFFu;
+            if (v < RNL_Q) a[n++] = (int32_t)v;
+        }
+    }
+}
+
+/* CBD(1) from a seed: n/4 stream bytes, _rnl_cbd_poly's bit layout. */
+static void rnl_kem_cbd1(int32_t s[RNL_N], const uint8_t seed[32])
+{
+    uint8_t raw[RNL_N / 4];
+    uint32_t ctr;
+    int i;
+    for (ctr = 0; ctr < RNL_N / 4 / 32; ctr++)
+        rnl_kem_xblock(raw + 32 * ctr, 0x01, seed, ctr);
+    for (i = 0; i < RNL_N; i++) {
+        int off = (i & 3) * 2;
+        int a = (raw[i >> 2] >> off) & 1, b = (raw[i >> 2] >> (off + 1)) & 1;
+        s[i] = (int32_t)((a - b + RNL_Q) % RNL_Q);
+    }
+    explicit_bzero(raw, sizeof raw);
+}
+
+/* Little-endian bit packing: coefficient i at bits [i*bits, (i+1)*bits). */
+static void rnl_kem_pack(uint8_t *out, const int32_t *c, int count, int bits)
+{
+    int i, k;
+    memset(out, 0, (size_t)(count * bits / 8));
+    for (i = 0; i < count; i++)
+        for (k = 0; k < bits; k++) {
+            int pos = i * bits + k;
+            out[pos >> 3] |= (uint8_t)(((c[i] >> k) & 1) << (pos & 7));
+        }
+}
+
+static void rnl_kem_unpack(int32_t *c, const uint8_t *in, int count, int bits)
+{
+    int i, k;
+    for (i = 0; i < count; i++) {
+        int32_t v = 0;
+        for (k = 0; k < bits; k++) {
+            int pos = i * bits + k;
+            v |= (int32_t)((in[pos >> 3] >> (pos & 7)) & 1) << k;
+        }
+        c[i] = v;
+    }
+}
+
+static void rnl_kem_h(uint8_t out[32], const uint8_t *data, size_t len)
+{
+    hfscx_256_ds(RNL_KEM_DS_H, data, len, NULL, out);
+}
+
+/* K = HFSCX-256-DS(0x18, x || H(ct)) */
+static void rnl_kem_kdf(uint8_t out[32], const uint8_t x[32], const uint8_t ct[RNL_KEM_CTBYTES])
+{
+    uint8_t in[64];
+    memcpy(in, x, 32);
+    rnl_kem_h(in + 32, ct, RNL_KEM_CTBYTES);
+    hfscx_256_ds(RNL_KEM_DS_K, in, sizeof in, NULL, out);
+    explicit_bzero(in, sizeof in);
+}
+
+/* (Kbar, r) = G(m, H(pk)): HFSCX-256-DS(0x16, 0x00|0x01 || m || H(pk)) */
+static void rnl_kem_g(uint8_t kbar[32], uint8_t r[32], const uint8_t m[32], const uint8_t hpk[32])
+{
+    uint8_t in[65];
+    memcpy(in + 1, m, 32);
+    memcpy(in + 33, hpk, 32);
+    in[0] = 0x00; hfscx_256_ds(RNL_KEM_DS_G, in, sizeof in, NULL, kbar);
+    in[0] = 0x01; hfscx_256_ds(RNL_KEM_DS_G, in, sizeof in, NULL, r);
+    explicit_bzero(in, sizeof in);
+}
+
+/* pk and s from the 32-byte key seed d. */
+static void rnl_kem_derive(uint8_t pk[RNL_KEM_PKBYTES], int32_t s[RNL_N], const uint8_t d[32])
+{
+    int32_t a[RNL_N], as[RNL_N], b[RNL_N];
+    uint8_t in[33], sigma[32];
+    memcpy(in + 1, d, 32);
+    in[0] = 0x02; hfscx_256_ds(RNL_KEM_DS_X, in, sizeof in, NULL, pk);   /* seed_a */
+    in[0] = 0x03; hfscx_256_ds(RNL_KEM_DS_X, in, sizeof in, NULL, sigma);
+    rnl_kem_cbd1(s, sigma);
+    rnl_kem_uniform(a, pk);
+    rnl_poly_mul_dim(as, a, s, RNL_N);
+    rnl_round_dim(b, as, RNL_Q, RNL_KEM_P, RNL_N);
+    rnl_kem_pack(pk + RNL_KEM_SEEDBYTES, b, RNL_N, RNL_KEM_PBITS);
+    explicit_bzero(in, sizeof in); explicit_bzero(sigma, sizeof sigma);
+    explicit_bzero(as, sizeof(as));
+}
+
+/* The deterministic PKE encryption of m under coins r. */
+static void rnl_kem_encrypt(uint8_t ct[RNL_KEM_CTBYTES], const uint8_t pk[RNL_KEM_PKBYTES],
+                            const uint8_t m[32], const uint8_t r[32])
+{
+    int32_t a[RNL_N], b[RNL_N], s2[RNL_N], t[RNL_N], u[RNL_N];
+    int32_t v[RNL_KEM_MBITS];
+    int i;
+    rnl_kem_unpack(b, pk + RNL_KEM_SEEDBYTES, RNL_N, RNL_KEM_PBITS);
+    rnl_kem_cbd1(s2, r);
+    rnl_kem_uniform(a, pk);
+    rnl_poly_mul_dim(t, a, s2, RNL_N);
+    rnl_round_dim(u, t, RNL_Q, RNL_KEM_P, RNL_N);
+    rnl_lift_dim(b, b, RNL_KEM_P, RNL_Q, RNL_N);
+    rnl_poly_mul_dim(t, b, s2, RNL_N);
+    for (i = 0; i < RNL_KEM_MBITS; i++) {
+        int64_t bit = (m[i >> 3] >> (i & 7)) & 1;
+        int64_t x = (t[i] + bit * ((RNL_Q + 1) / 2)) % RNL_Q;
+        v[i] = (int32_t)((x * RNL_KEM_T + RNL_Q / 2) / RNL_Q % RNL_KEM_T);
+    }
+    rnl_kem_pack(ct, u, RNL_N, RNL_KEM_PBITS);
+    rnl_kem_pack(ct + RNL_KEM_UBYTES, v, RNL_KEM_MBITS, RNL_KEM_TBITS);
+    explicit_bzero(s2, sizeof(s2)); explicit_bzero(t, sizeof(t)); explicit_bzero(v, sizeof v);
+}
+
+/* Key generation from explicit seeds d, z (32 bytes each). */
+static void rnl_kem_keygen_det(uint8_t pk[RNL_KEM_PKBYTES], uint8_t sk[RNL_KEM_SKBYTES],
+                               const uint8_t d[32], const uint8_t z[32])
+{
+    int32_t s[RNL_N];
+    rnl_kem_derive(pk, s, d);
+    memcpy(sk, d, 32);
+    memcpy(sk + 32, z, 32);
+    explicit_bzero(s, sizeof(s));
+}
+
+static void rnl_kem_keygen(uint8_t pk[RNL_KEM_PKBYTES], uint8_t sk[RNL_KEM_SKBYTES], FILE *urnd)
+{
+    uint8_t dz[64];
+    if (fread(dz, 1, sizeof dz, urnd) != sizeof dz) { fputs("urandom error\n", stderr); exit(1); }
+    rnl_kem_keygen_det(pk, sk, dz, dz + 32);
+    explicit_bzero(dz, sizeof dz);
+}
+
+/* Encapsulation under an explicit message m (KATs); rnl_kem_encap draws it. */
+static void rnl_kem_encap_det(uint8_t ct[RNL_KEM_CTBYTES], uint8_t K[RNL_KEM_SSBYTES],
+                              const uint8_t pk[RNL_KEM_PKBYTES], const uint8_t m[32])
+{
+    uint8_t hpk[32], kbar[32], r[32];
+    rnl_kem_h(hpk, pk, RNL_KEM_PKBYTES);
+    rnl_kem_g(kbar, r, m, hpk);
+    rnl_kem_encrypt(ct, pk, m, r);
+    rnl_kem_kdf(K, kbar, ct);
+    explicit_bzero(kbar, sizeof kbar); explicit_bzero(r, sizeof r);
+}
+
+static void rnl_kem_encap(uint8_t ct[RNL_KEM_CTBYTES], uint8_t K[RNL_KEM_SSBYTES],
+                          const uint8_t pk[RNL_KEM_PKBYTES], FILE *urnd)
+{
+    uint8_t m[32];
+    if (fread(m, 1, sizeof m, urnd) != sizeof m) { fputs("urandom error\n", stderr); exit(1); }
+    rnl_kem_encap_det(ct, K, pk, m);
+    explicit_bzero(m, sizeof m);
+}
+
+/* Decapsulation with implicit rejection: always produces a key. */
+static void rnl_kem_decap(uint8_t K[RNL_KEM_SSBYTES], const uint8_t sk[RNL_KEM_SKBYTES],
+                          const uint8_t ct[RNL_KEM_CTBYTES])
+{
+    uint8_t pk[RNL_KEM_PKBYTES], ct2[RNL_KEM_CTBYTES];
+    int32_t s[RNL_N], u[RNL_N], w[RNL_N];
+    int32_t v[RNL_KEM_MBITS];
+    uint8_t m[32], hpk[32], kbar[32], r[32], x[32];
+    uint32_t diff = 0, mask;
+    int i;
+    rnl_kem_derive(pk, s, sk);
+    rnl_kem_unpack(u, ct, RNL_N, RNL_KEM_PBITS);
+    rnl_kem_unpack(v, ct + RNL_KEM_UBYTES, RNL_KEM_MBITS, RNL_KEM_TBITS);
+    rnl_lift_dim(u, u, RNL_KEM_P, RNL_Q, RNL_N);
+    rnl_poly_mul_dim(w, u, s, RNL_N);
+    rnl_lift_dim(v, v, RNL_KEM_T, RNL_Q, RNL_KEM_MBITS);
+    memset(m, 0, sizeof m);
+    for (i = 0; i < RNL_KEM_MBITS; i++) {
+        int32_t xi = (v[i] - w[i] + RNL_Q) % RNL_Q;
+        /* bit 1 iff q/4 <= x <= q - q/4, i.e. |centred x| >= q/4 */
+        uint32_t bit = (((uint32_t)(xi - RNL_Q / 4) | (uint32_t)(RNL_Q - RNL_Q / 4 - xi)) >> 31) ^ 1u;
+        m[i >> 3] |= (uint8_t)(bit << (i & 7));
+    }
+    rnl_kem_h(hpk, pk, RNL_KEM_PKBYTES);
+    rnl_kem_g(kbar, r, m, hpk);
+    rnl_kem_encrypt(ct2, pk, m, r);
+    for (i = 0; i < RNL_KEM_CTBYTES; i++) diff |= (uint32_t)(ct[i] ^ ct2[i]);
+    mask = (uint32_t)0 - (((diff | (0u - diff)) >> 31) ^ 1u);   /* all ones iff equal */
+    for (i = 0; i < 32; i++)
+        x[i] = (uint8_t)((kbar[i] & (uint8_t)mask) | (sk[32 + i] & (uint8_t)~mask));
+    rnl_kem_kdf(K, x, ct);
+    explicit_bzero(s, sizeof(s)); explicit_bzero(w, sizeof(w)); explicit_bzero(v, sizeof v);
+    explicit_bzero(m, sizeof m); explicit_bzero(kbar, sizeof kbar); explicit_bzero(r, sizeof r);
+    explicit_bzero(x, sizeof x); explicit_bzero(ct2, sizeof(ct2));
+}
+
 #endif /* HERRADURA_H */

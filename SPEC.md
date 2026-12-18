@@ -483,6 +483,66 @@ non-linear ciphertext step; `spec/herradura-protocol-spec.json` marks
 replacement planned (use HKEX-RNL + HSKE-NL for an actually
 quantum-resistant encryption path instead).
 
+### 9.5. HPKE-RNL-KEM — Ring-LWR Key Encapsulation (TODO #455)
+
+**PEM labels:** `HERRADURA HPKE-RNL-KEM PRIVATE KEY` / `HERRADURA HPKE-RNL-KEM
+PUBLIC KEY` / `HERRADURA HPKE-RNL-KEM CIPHERTEXT`. **CLI:** `genpkey --algo
+hpke-rnl-kem`, `pkey --pubout`, `enc` / `dec --algo hpke-rnl-kem`. **Status:**
+research (SECURITY.md); analysis in SecurityProofs-10.md §11.99.
+
+A Saber-style LWR KEM over HKEX-RNL's ring (§9.1): n = 1024, q = 65537, secrets
+CBD(1). Rounding moduli p = 1024 (10 bits) for `b` and `u`, T = 8 (3 bits) for `v`;
+256 message bits, one per coefficient. `round_p(x) = floor((x*p + floor(q/2)) / q) mod
+p` and `lift_p(y) = floor((y*q + floor(p/2)) / p) mod q`, HKEX-RNL's maps. Polynomial
+products are negacyclic mod x^n + 1.
+
+**Hashes** (HFSCX-256-DS: HFSCX-256 over a one-byte tag prefix; tags used nowhere else):
+
+```
+X(dom, seed)  block_i = HFSCX-256-DS(0x19, dom || seed || i_be32),  i = 0, 1, ...
+G(m, h)       Kbar = HFSCX-256-DS(0x16, 0x00 || m || h),  r = HFSCX-256-DS(0x16, 0x01 || m || h)
+H(x)          HFSCX-256-DS(0x17, x)
+KDF(x, ct)    HFSCX-256-DS(0x18, x || H(ct))
+```
+
+**Samplers.** `Uniform(seed)`: walk X(0x00, seed); from each 32-byte block take ten
+3-byte big-endian windows at offsets 0, 3, ..., 27 (bytes 30-31 are skipped),
+mask each to 17 bits and keep it when it is below q, until n coefficients.
+`CBD1(seed)`: the first n/4 bytes of X(0x01, seed); coefficient i is bit 2k minus
+bit 2k+1 of byte floor(i/4), k = i mod 4, reduced mod q.
+
+**Packing.** Little-endian bit packing: coefficient i of a d-bit vector occupies
+bits [i*d, (i+1)*d) of the byte string, bit j of the string being bit (j mod 8) of
+byte floor(j/8). Message bit i is bit (i mod 8) of m[floor(i/8)].
+
+**Key generation.** Draw d and z (32 bytes each). `seed_a = HFSCX-256-DS(0x19, 0x02
+|| d)`, `sigma = HFSCX-256-DS(0x19, 0x03 || d)`, `a = Uniform(seed_a)`, `s =
+CBD1(sigma)`, `b = round_p(a*s)`. pk = seed_a || pack10(b) (1312 bytes); sk = d ||
+z (64 bytes) -- the public key is re-derived from d whenever it is needed.
+
+**Encryption** of m under coins r: `s' = CBD1(r)`, `u = round_p(a*s')`, `w =
+lift_p(b)*s'`, and for i < 256 `v_i = round_T(w_i + m_i*(q+1)/2)`. ct = pack10(u)
+|| pack3(v) (1376 bytes).
+
+**Encapsulation.** Draw m (32 bytes). `(Kbar, r) = G(m, H(pk))`; ct = Encrypt(pk, m,
+r); K = KDF(Kbar, ct).
+
+**Decapsulation** (implicit rejection; never fails). Re-derive (pk, s) from d. `x_i =
+lift_T(v_i) - (lift_p(u)*s)_i mod q`; m'_i = 1 iff q/4 <= x_i <= q - q/4 (integer
+q/4 = 16384). `(Kbar', r') = G(m', H(pk))`; ct' = Encrypt(pk, m', r'). K =
+KDF(Kbar', ct) if ct' = ct, else KDF(z, ct). Implementations compute both candidate
+inputs, compare the ciphertexts without an early exit and select by mask.
+
+**Wire format.** Each field is one fixed-width DER INTEGER: PRIVATE KEY
+`SEQUENCE(d[32], z[32])`; PUBLIC KEY `SEQUENCE(seed_a[32], b[1280])`; CIPHERTEXT
+`SEQUENCE(u[1280], v[96], E[32])`, where `E = FSCX_REVOLVE(P, K, i)` encrypts one
+32-byte block P under the KEM key exactly as `hpke-stern-kem` does, with no
+integrity tag. KAT/operation_replay.json's `rnl_kem_keygen` and `rnl_kem_encap` rows
+pin keygen, encapsulation and both decapsulation paths in all four ports.
+
+**Not a hybrid partner for HKEX-RNL.** Both would rest on the same ring at the same
+q (SecurityProofs-10.md §11.99.5).
+
 ## 10. Wire Format (Classical Quartet)
 
 All four classical-quartet protocols (§4, §5 lacks a standalone key

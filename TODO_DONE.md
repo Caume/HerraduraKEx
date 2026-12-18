@@ -30620,3 +30620,67 @@ belongs, and that break does not currently exist.
 Status: **DEPRECATED** — cancelled by maintainer decision; the HKEX-RNL wire stays as it is.
 The v22.0.0 break it could have ridden was declined on purpose to keep v21/v22 HKEX-RNL
 interoperability.  Analysis and size figures recorded above for any future wire break.
+
+### #455: evaluate a KEM built on HKEX-RNL's ring
+
+HKEX-RNL is a two-round key exchange, not a KEM.  The suite already analyses its ring
+(n = 1024, q = 65537, p = 4096; about 206 Core-SVP bits, SecurityProofs-4.md), and it
+is rated production-track (conjectured PQ-resistant).  A KEM on the same ring, in the
+style of Saber (a Module-LWR KEM that was a NIST round 3 finalist), would reuse that
+analysis instead of adding a new problem family.
+
+#446 measured the ring against ML-KEM: 3.3–7.5× slower and 2.7–5.3× the bytes.  A KEM
+needs a different message shape, so the evaluation should state its own sizes.  A
+seed-expanded public element and 12-bit packing of the rounded values would apply here
+too; TODO #453 analysed both for HKEX-RNL's own wire and was cancelled without
+shipping, so they are available as design input, not as existing machinery to reuse.
+
+Answer in a short analysis before any code:
+
+- **Construction.**  An LWR public-key encryption (public key `(seed, b = round(a·s))`,
+  ciphertext `(round(a·s'), round(b·s') + encode(m))`) under an FO transform with
+  implicit rejection.  Define the message encoding and the rounding moduli.
+- **Failure rate.**  An LWR KEM's decryption-failure rate can be bounded analytically.
+  Compute it for the chosen moduli; the FO proof needs it well below 2^-128.  Saber's
+  analysis is the model.
+- **Hardness.**  The KEM's public key is a single LWR sample like HKEX-RNL's, but the
+  ciphertext adds a second one under a fresh secret.  Say whether the existing Core-SVP
+  estimate still applies or must be redone.
+- **Hashes.**  The FO transform needs `H`, `G` and `K`.  Bind them to HFSCX-256-DS
+  under new tags, following #450 (SecurityProofs-5.md §11.8.12).
+- **Relation to the hybrid.**  If HYBRID-RNL-STERN pairs this KEM with a code-based one,
+  its two halves still rest on different problems.  Using it for both halves would not.
+  Say how it affects #451.
+- **Cost.**  New `--algo` tag in all four ports, PEM labels, KATs and spec rows.  A
+  MINOR bump.
+
+**This is a maintainer decision** once the analysis exists.
+
+**The analysis exists as of v22.0.1** -- SecurityProofs-10.md §11.99, gated by
+`SecurityProofsCode/rnl_kem_lwr.py`.  Every question above is answered; what is left is
+the decision.  In brief:
+
+- **Construction and moduli.** Saber's shape, one message bit per coefficient at scale
+  (q+1)/2, with (p, T) = (1024, 8).
+- **Failure rate.** Bounded below 2^-307 per ciphertext against the FO proof's 2^-128
+  bar, by Chernoff over laws enumerated across all 65537 residues (an upper bound, which
+  is the direction the proof needs).  p = 512 clears nothing at any T, so p = 1024 is the
+  smallest power of two that works.  The finding behind it: HKEX-RNL needs p = 4096 for
+  RECONCILIATION, not for the ring -- a KEM's error budget is q/4 rather than q/8.
+- **Hardness.** The existing Core-SVP estimate transfers: beta is unchanged at m = 2n, so
+  the ciphertext's second sample does not help the binding attack.  The lower modulus
+  raises the estimate to ~241 classical / ~219 quantum bits.  It also inherits that
+  estimate's caveats, being the same in-repo estimator.
+- **Hashes.** Tags 0x16-0x19 are free for G, H, K and the expander.  An expander is
+  REQUIRED here (FO re-encrypts, so s' must be a function of m), which is what #453's
+  cancelled seed expansion would have been; `_HcredTape` already has the shape.
+- **The hybrid.** Answered as a prohibition: this KEM must NOT become HYBRID-RNL-STERN's
+  second half, because both halves would then rest on the same ring at the same q.  #451's
+  resolution is untouched.
+- **Sizes.** pk 1312 B, ct 1376 B bit-packed -- both under ML-KEM-1024's 1568.
+
+So the decision is: build it as a new `--algo` (MINOR, four ports, PEM labels, KATs, spec
+rows, plus the tagged expander), or record that the ring will not carry a KEM and close
+this.  Nothing ships until that is made.
+
+Status: **DONE v22.1.0** — built as `--algo hpke-rnl-kem` (research) at (p, T) = (1024, 8) in all four ports and CLIs; SPEC.md §9.5, SECURITY.md row, operation-replay pins, CliTest/test_rnl_kem.sh; tags 0x16–0x19 held to it by qcmdpc_fo_hash.py.

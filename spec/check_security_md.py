@@ -60,6 +60,7 @@ ROW_PROTOCOLS = {
     "HKEX-RNL-128":                         [],   # withdrawn parameter set; never a shipped --algo tag
     "HPKS-Stern-F / HPKE-Stern-F":          ["hpks-stern", "hpke-stern"],
     "HPKE-Stern-KEM":                       ["hpke-stern-kem"],
+    "HPKE-RNL-KEM":                         ["hpke-rnl-kem"],
     "HYBRID-RNL-STERN":                     ["hybrid-rnl-stern"],
     "HPKS-Ring":                            ["hpks-ring"],
     "HPKS-T":                               ["hpks-t"],

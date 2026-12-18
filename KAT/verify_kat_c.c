@@ -646,6 +646,44 @@ static void op_qcmdpc_encap(void)
         ok("op qcmdpc_encap k");
 }
 
+/* HPKE-RNL-KEM (TODO #455): the shipped keygen and encap over fmemopen; decap
+ * on the same row, accepting and rejecting. */
+static void op_rnl_kem_keygen(void)
+{
+    uint8_t pk[RNL_KEM_PKBYTES], sk[RNL_KEM_SKBYTES];
+    FILE *f = fmemopen((void *)opr_rkg_stream, sizeof opr_rkg_stream, "rb");
+    if (!f) { bad("op rnl_kem_keygen (fmemopen)"); return; }
+    rnl_kem_keygen(pk, sk, f);
+    if (ftell(f) != OPR_RKG_CONSUMED) bad("op rnl_kem_keygen consumed");
+    fclose(f);
+    if (memcmp(pk, opr_rkg_pk, sizeof pk) != 0) bad("op rnl_kem_keygen pk");
+    else ok("op rnl_kem_keygen pk");
+    if (memcmp(sk, opr_rkg_sk, sizeof sk) != 0) bad("op rnl_kem_keygen sk");
+    else ok("op rnl_kem_keygen sk");
+}
+
+static void op_rnl_kem_encap(void)
+{
+    uint8_t ct[RNL_KEM_CTBYTES], k[RNL_KEM_SSBYTES];
+    FILE *f = fmemopen((void *)opr_ren_stream, sizeof opr_ren_stream, "rb");
+    if (!f) { bad("op rnl_kem_encap (fmemopen)"); return; }
+    rnl_kem_encap(ct, k, opr_ren_pk, f);
+    if (ftell(f) != OPR_REN_CONSUMED) bad("op rnl_kem_encap consumed");
+    fclose(f);
+    if (memcmp(ct, opr_ren_ct, sizeof ct) != 0) bad("op rnl_kem_encap ct");
+    else ok("op rnl_kem_encap ct");
+    if (memcmp(k, opr_ren_k, sizeof k) != 0) bad("op rnl_kem_encap k");
+    else ok("op rnl_kem_encap k");
+    rnl_kem_decap(k, opr_ren_sk, opr_ren_ct);
+    if (memcmp(k, opr_ren_k_decap, sizeof k) != 0) bad("op rnl_kem_encap k_decap");
+    else ok("op rnl_kem_encap k_decap");
+    memcpy(ct, opr_ren_ct, sizeof ct);
+    ct[0] ^= 1;
+    rnl_kem_decap(k, opr_ren_sk, ct);
+    if (memcmp(k, opr_ren_k_reject, sizeof k) != 0) bad("op rnl_kem_encap k_reject");
+    else ok("op rnl_kem_encap k_reject");
+}
+
 /* ZKB++ proving.  NARROWS a claim TODO #302 section 6 makes: its "covered
  * twice over" is true of the CIRCUIT, which neither port carries its own copy
  * of, and does not extend to the SEED DRAW ORDER -- this function's own
@@ -941,6 +979,9 @@ int main(void)
     /* TODO #307's four, in the order #305's census listed them. */
     op_qcmdpc_keygen();
     op_qcmdpc_encap();
+    /* TODO #455 */
+    op_rnl_kem_keygen();
+    op_rnl_kem_encap();
     op_zkp_nl_pp_prove();
     op_hcred_prove();
     /* TODO #382 stage 2: the long form at N = 2304. */

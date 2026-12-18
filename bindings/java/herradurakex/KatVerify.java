@@ -1050,6 +1050,23 @@ public final class KatVerify {
                 fails += replayCheck("op " + name + " k",
                         String.format("%064x", er.k), (String) expect.get("k"));
 
+            } else if ("rnl_kem_keygen".equals(name)) {   // TODO #455
+                byte[][] kp = RnlKem.keygen(rng);
+                fails += replayCheck("op " + name + " pk", hexOf(kp[0]), (String) expect.get("pk"));
+                fails += replayCheck("op " + name + " sk", hexOf(kp[1]), (String) expect.get("sk"));
+
+            } else if ("rnl_kem_encap".equals(name)) {    // TODO #455
+                byte[][] ek = RnlKem.encap(unhexBytes((String) stmt.get("pk")), rng);
+                fails += replayCheck("op " + name + " ct", hexOf(ek[0]), (String) expect.get("ct"));
+                fails += replayCheck("op " + name + " k", hexOf(ek[1]), (String) expect.get("k"));
+                byte[] sk = unhexBytes((String) stmt.get("sk"));
+                fails += replayCheck("op " + name + " k_decap", hexOf(RnlKem.decap(sk, ek[0])),
+                        (String) expect.get("k_decap"));
+                byte[] bad = ek[0].clone();
+                bad[0] ^= 1;
+                fails += replayCheck("op " + name + " k_reject", hexOf(RnlKem.decap(sk, bad)),
+                        (String) expect.get("k_reject"));
+
             } else if ("zkp_nl_pp_prove".equals(name)) {
                 // NARROWS TODO #302 section 6: its "covered twice over" is
                 // true of the CIRCUIT, which neither port carries its own

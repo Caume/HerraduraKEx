@@ -775,6 +775,31 @@ static void seq_and_write(const uint8_t **it, const size_t *il, int ni,
     free(der);
 }
 
+/* HPKE-RNL-KEM (TODO #455).  Each field is one fixed-width DER INTEGER: the
+ * private key (d, z), the public key (seed_a, b packed 10 bits a coefficient),
+ * the ciphertext (u, v, E).  PEM_DER_FIELD_CAPS holds every field to exactly
+ * its width before these run, so der_right_align only copies. */
+static void rkem_write_priv(const uint8_t sk[RNL_KEM_SKBYTES], const char *out_path)
+{
+    uint8_t i0[DER_INT_LEN(32)], i1[DER_INT_LEN(32)];
+    size_t l0, l1;
+    der_int_enc(sk, 32, i0, &l0);
+    der_int_enc(sk + 32, 32, i1, &l1);
+    const uint8_t *it[2] = {i0, i1}; size_t il[2] = {l0, l1};
+    seq_and_write(it, il, 2, PEM_HPKE_RNL_KEM_PRIV, out_path);
+    explicit_bzero(i0, sizeof i0); explicit_bzero(i1, sizeof i1);
+}
+
+static void rkem_write_pub(const uint8_t pk[RNL_KEM_PKBYTES], const char *out_path)
+{
+    uint8_t i0[DER_INT_LEN(RNL_KEM_SEEDBYTES)], i1[DER_INT_LEN(RNL_KEM_UBYTES)];
+    size_t l0, l1;
+    der_int_enc(pk, RNL_KEM_SEEDBYTES, i0, &l0);
+    der_int_enc(pk + RNL_KEM_SEEDBYTES, RNL_KEM_UBYTES, i1, &l1);
+    const uint8_t *it[2] = {i0, i1}; size_t il[2] = {l0, l1};
+    seq_and_write(it, il, 2, PEM_HPKE_RNL_KEM_PUB, out_path);
+}
+
 /* ─────────────────────────────────────────────────────────────────────────────
  * Passphrase-encrypted private-key envelope (TODO #166, ported by TODO #268)
  *
@@ -1950,6 +1975,14 @@ static int resolve_key_params(const char *algo, const char *bits_s, const char *
     return row->bits;
 }
 
+static void rkem_load_priv(uint8_t sk[RNL_KEM_SKBYTES], const PemKey *k, const char *who)
+{
+    if (strcmp(k->label, PEM_HPKE_RNL_KEM_PRIV) != 0 || k->n_items != 2)
+        dievf("%s: expected an HPKE-RNL-KEM PRIVATE KEY", who);
+    der_right_align(sk, 32, k->vals[0], k->vlens[0]);
+    der_right_align(sk + 32, 32, k->vals[1], k->vlens[1]);
+}
+
 static void cmd_genpkey(int argc, char **argv)
 {
     const char *algo = get_arg(argc, argv, "--algo");
@@ -2251,6 +2284,15 @@ static void cmd_genpkey(int argc, char **argv)
         fclose(urnd); return;
     }
 
+    /* HPKE-RNL-KEM (TODO #455): the private key is the seed pair (d, z). */
+    if (strcmp(algo, "hpke-rnl-kem") == 0) {
+        uint8_t pk[RNL_KEM_PKBYTES], sk[RNL_KEM_SKBYTES];
+        rnl_kem_keygen(pk, sk, urnd);
+        rkem_write_priv(sk, out);
+        explicit_bzero(sk, sizeof sk);
+        fclose(urnd); return;
+    }
+
     fclose(urnd);
     dief("genpkey: unsupported algorithm: %s", algo);
 }
@@ -2426,6 +2468,32 @@ static void cmd_pkey(int argc, char **argv)
                 free(pub);
             }
             free(body);
+            return;
+        }
+    }
+
+    /* HPKE-RNL-KEM (TODO #455): the public key is re-derived from d. */
+    {
+        char peek[80];
+        zkp_pem_peek_label(in_path, peek);
+        if (strcmp(peek, PEM_HPKE_RNL_KEM_PRIV) == 0) {
+            PemKey pk; pem_key_load(&pk, in_path);
+            uint8_t sk[RNL_KEM_SKBYTES];
+            rkem_load_priv(sk, &pk, "pkey");
+            pem_key_free(&pk);
+            if (text) {
+                printf("%-10s: %s\n", "algorithm", "hpke-rnl-kem");
+                printf("%-10s: %d\n", "n", RNL_N);
+                printf("%-10s: %d\n", "p", RNL_KEM_P);
+                printf("%-10s: %d\n", "T", RNL_KEM_T);
+                print_param_lines("hpke-rnl-kem", -1);
+            } else {
+                uint8_t pub[RNL_KEM_PKBYTES], sk2[RNL_KEM_SKBYTES];
+                rnl_kem_keygen_det(pub, sk2, sk, sk + 32);
+                rkem_write_pub(pub, out_path ? out_path : "-");
+                explicit_bzero(sk2, sizeof sk2);
+            }
+            explicit_bzero(sk, sizeof sk);
             return;
         }
     }
@@ -4535,6 +4603,32 @@ static void cmd_enc(int argc, char **argv)
         const uint8_t *it2[4] = {isyn, iE, ic1, ir}; size_t il2[4] = {lsyn, lE, lc1, lr};
         seq_and_write(it2, il2, 4, PEM_CIPHERTEXT, out_path);
 
+    } else if (strcmp(algo, "hpke-rnl-kem") == 0) {
+        /* TODO #455.  Public key: SEQUENCE(seed_a[32], b[1280]). */
+        if (pub_k.n_items != 2) die("enc: malformed HPKE-RNL-KEM public key");
+        one_block_ok(algo, in_len, KEYBYTES);
+        uint8_t pk[RNL_KEM_PKBYTES], ctb[RNL_KEM_CTBYTES], K[RNL_KEM_SSBYTES];
+        der_right_align(pk, RNL_KEM_SEEDBYTES, pub_k.vals[0], pub_k.vlens[0]);
+        der_right_align(pk + RNL_KEM_SEEDBYTES, RNL_KEM_UBYTES, pub_k.vals[1], pub_k.vlens[1]);
+        pem_key_free(&pub_k);
+        FILE *urnd = fopen("/dev/urandom", "rb");
+        if (!urnd) die("cannot open /dev/urandom");
+        rnl_kem_encap(ctb, K, pk, urnd);
+        fclose(urnd);
+        BitArray K_ba = BA_INIT, E = BA_INIT;
+        ba_from_ra(&K_ba, K, sizeof K);
+        ba_fscx_revolve(&E, &P, &K_ba, I_VALUE);
+        /* CT: SEQUENCE(u[1280], v[96], E[32]) */
+        uint8_t iu[DER_INT_LEN(RNL_KEM_UBYTES)], iv[DER_INT_LEN(RNL_KEM_CTBYTES - RNL_KEM_UBYTES)],
+                iE[DER_INT_LEN(KEYBYTES)];
+        size_t lu, lv, lE;
+        der_int_enc(ctb, RNL_KEM_UBYTES, iu, &lu);
+        der_int_enc(ctb + RNL_KEM_UBYTES, RNL_KEM_CTBYTES - RNL_KEM_UBYTES, iv, &lv);
+        der_i32(E.b, iE, &lE);
+        const uint8_t *it2[3] = {iu, iv, iE}; size_t il2[3] = {lu, lv, lE};
+        seq_and_write(it2, il2, 3, PEM_HPKE_RNL_KEM_CT, out_path);
+        explicit_bzero(K, sizeof K); explicit_bzero(&K_ba, sizeof K_ba);
+
     } else {
         pem_key_free(&pub_k);
         dief("enc: unsupported algorithm: %s", algo);
@@ -4562,8 +4656,12 @@ static void cmd_dec(int argc, char **argv)
     /* Load ciphertext PEM. */
     PemKey ct;
     pem_key_load(&ct, in_path);
-    if (strcmp(ct.label, PEM_CIPHERTEXT) != 0)
-        dief("dec: expected CIPHERTEXT PEM, got: %s", ct.label);
+    /* TODO #455: hpke-rnl-kem has a ciphertext label of its own. */
+    {
+        const char *want = strcmp(algo, "hpke-rnl-kem") == 0 ? PEM_HPKE_RNL_KEM_CT : PEM_CIPHERTEXT;
+        if (strcmp(ct.label, want) != 0)
+            dievf("dec: expected %s PEM, got: %s", want + strlen("HERRADURA "), ct.label);
+    }
 
     /* ── HSKE-NL-V2/V3-Duplex AEAD (arbitrary-length, single-pass) — TODO #118,
      * #255 ── */
@@ -4818,6 +4916,25 @@ static void cmd_dec(int argc, char **argv)
         qcmdpc_decap_bgf(&K_dec, &syn, c1, &priv);
         ba_fscx_revolve(&D, &E_ba, &K_dec, R_VALUE);
         write_binary_file(out_path, D.b, KEYBYTES);
+
+    } else if (strcmp(algo, "hpke-rnl-kem") == 0) {
+        /* TODO #455.  CT: SEQUENCE(u[1280], v[96], E[32]).  Priv: SEQUENCE(d, z). */
+        if (ct.n_items != 3) die("dec: malformed HPKE-RNL-KEM ciphertext");
+        uint8_t sk[RNL_KEM_SKBYTES], ctb[RNL_KEM_CTBYTES], K[RNL_KEM_SSBYTES];
+        rkem_load_priv(sk, &priv_k, "dec");
+        der_right_align(ctb, RNL_KEM_UBYTES, ct.vals[0], ct.vlens[0]);
+        der_right_align(ctb + RNL_KEM_UBYTES, RNL_KEM_CTBYTES - RNL_KEM_UBYTES,
+                        ct.vals[1], ct.vlens[1]);
+        BitArray E_ba = BA_INIT, K_ba = BA_INIT, D = BA_INIT;
+        ba_from_ra(&E_ba, ct.vals[2], ct.vlens[2]);
+        pem_key_free(&ct); pem_key_free(&priv_k);
+        /* Implicit rejection: a tampered ciphertext decrypts to garbage. */
+        rnl_kem_decap(K, sk, ctb);
+        ba_from_ra(&K_ba, K, sizeof K);
+        ba_fscx_revolve(&D, &E_ba, &K_ba, R_VALUE);
+        write_binary_file(out_path, D.b, KEYBYTES);
+        explicit_bzero(sk, sizeof sk); explicit_bzero(K, sizeof K);
+        explicit_bzero(&K_ba, sizeof K_ba);
 
     } else {
         pem_key_free(&ct); pem_key_free(&priv_k);

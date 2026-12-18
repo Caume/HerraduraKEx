@@ -7683,3 +7683,202 @@ func bitCount(v *big.Int) int {
 	}
 	return n
 }
+
+// ---------------------------------------------------------------------------
+// HPKE-RNL-KEM — a Saber-style LWR KEM on HKEX-RNL's ring (TODO #455, v22.1.0)
+//
+// SPEC.md §9.5 is normative; SecurityProofs-10.md §11.99 the analysis.  The
+// Python suite's rnl_kem_* is the reference; KAT/operation_replay.json pins all
+// four ports to it.  p = 1024 and T = 8 rather than the key exchange's 4096:
+// one-bit encryption against q/4 affords the coarser rounding, bounded below
+// 2^-307 per ciphertext (rnl_kem_lwr.py §3).  Tags 0x16 G, 0x17 H, 0x18 KDF,
+// 0x19 the expander (TODO #450's rule).  Decapsulation selects the KDF input
+// by mask and compares ciphertexts with crypto/subtle (TODO #448's rule).
+// ---------------------------------------------------------------------------
+
+const (
+	RnlKemP         = 1024
+	RnlKemT         = 8
+	rnlKemPBits     = 10
+	rnlKemTBits     = 3
+	RnlKemMBits     = 256
+	RnlKemSeedBytes = 32
+	RnlKemUBytes    = RnlN * rnlKemPBits / 8                       // 1280
+	RnlKemPKBytes   = RnlKemSeedBytes + RnlKemUBytes                 // 1312
+	RnlKemCTBytes   = RnlKemUBytes + RnlKemMBits*rnlKemTBits/8       // 1376
+	RnlKemSKBytes   = 64
+
+	rnlKemDsG = 0x16
+	rnlKemDsH = 0x17
+	rnlKemDsK = 0x18
+	rnlKemDsX = 0x19
+)
+
+// rnlKemXBlock: X(dom, seed) block i = HFSCX-256-DS(0x19, dom || seed || i_be32).
+func rnlKemXBlock(dom byte, seed []byte, i uint32) []byte {
+	in := make([]byte, 0, 1+len(seed)+4)
+	in = append(in, dom)
+	in = append(in, seed...)
+	in = binary.BigEndian.AppendUint32(in, i)
+	return Hfscx256DS(rnlKemDsX, in, nil)
+}
+
+// rnlKemUniform: a in R_q, 17-bit windows of 3 bytes, ten per block, kept when < q.
+func rnlKemUniform(seedA []byte) []int {
+	out := make([]int, 0, RnlN)
+	for ctr := uint32(0); len(out) < RnlN; ctr++ {
+		blk := rnlKemXBlock(0x00, seedA, ctr)
+		for j := 0; j < 30 && len(out) < RnlN; j += 3 {
+			v := (int(blk[j])<<16 | int(blk[j+1])<<8 | int(blk[j+2])) & 0x1FFFF
+			if v < RnlQ {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
+// rnlKemCbd1: CBD(1) from a seed, n/4 stream bytes in _rnl_cbd_poly's layout.
+func rnlKemCbd1(seed []byte) []int {
+	raw := make([]byte, 0, RnlN/4)
+	for ctr := uint32(0); len(raw) < RnlN/4; ctr++ {
+		raw = append(raw, rnlKemXBlock(0x01, seed, ctr)...)
+	}
+	s := make([]int, RnlN)
+	for i := range s {
+		off := uint(i&3) * 2
+		a := int(raw[i>>2]>>off) & 1
+		b := int(raw[i>>2]>>(off+1)) & 1
+		s[i] = (a - b + RnlQ) % RnlQ
+	}
+	return s
+}
+
+func rnlKemPack(c []int, bits int) []byte {
+	out := make([]byte, len(c)*bits/8)
+	for i, v := range c {
+		for k := 0; k < bits; k++ {
+			pos := i*bits + k
+			out[pos>>3] |= byte((v>>k)&1) << (pos & 7)
+		}
+	}
+	return out
+}
+
+func rnlKemUnpack(in []byte, count, bits int) []int {
+	c := make([]int, count)
+	for i := range c {
+		for k := 0; k < bits; k++ {
+			pos := i*bits + k
+			c[i] |= int(in[pos>>3]>>(pos&7)&1) << k
+		}
+	}
+	return c
+}
+
+func rnlKemH(data []byte) []byte { return Hfscx256DS(rnlKemDsH, data, nil) }
+
+func rnlKemKdf(x, ct []byte) []byte {
+	return Hfscx256DS(rnlKemDsK, append(append([]byte{}, x...), rnlKemH(ct)...), nil)
+}
+
+func rnlKemG(m, hpk []byte) (kbar, r []byte) {
+	in := append(append([]byte{0x00}, m...), hpk...)
+	kbar = Hfscx256DS(rnlKemDsG, in, nil)
+	in[0] = 0x01
+	r = Hfscx256DS(rnlKemDsG, in, nil)
+	return
+}
+
+// rnlKemDerive returns (pk, s) from the 32-byte key seed d.
+func rnlKemDerive(d []byte) ([]byte, []int) {
+	seedA := Hfscx256DS(rnlKemDsX, append([]byte{0x02}, d...), nil)
+	sigma := Hfscx256DS(rnlKemDsX, append([]byte{0x03}, d...), nil)
+	s := rnlKemCbd1(sigma)
+	b := RnlRound(RnlPolyMul(rnlKemUniform(seedA), s, RnlQ, RnlN), RnlQ, RnlKemP)
+	return append(seedA, rnlKemPack(b, rnlKemPBits)...), s
+}
+
+func rnlKemEncrypt(pk, m, r []byte) []byte {
+	b := rnlKemUnpack(pk[RnlKemSeedBytes:], RnlN, rnlKemPBits)
+	s2 := rnlKemCbd1(r)
+	u := RnlRound(RnlPolyMul(rnlKemUniform(pk[:RnlKemSeedBytes]), s2, RnlQ, RnlN), RnlQ, RnlKemP)
+	w := RnlPolyMul(RnlLift(b, RnlKemP, RnlQ), s2, RnlQ, RnlN)
+	v := make([]int, RnlKemMBits)
+	for i := range v {
+		bit := int(m[i>>3]>>(i&7)) & 1
+		x := (w[i] + bit*((RnlQ+1)/2)) % RnlQ
+		v[i] = (x*RnlKemT + RnlQ/2) / RnlQ % RnlKemT
+	}
+	return append(rnlKemPack(u, rnlKemPBits), rnlKemPack(v, rnlKemTBits)...)
+}
+
+// RnlKemKeygenDet derives (pk, sk) from explicit 32-byte seeds d and z.
+func RnlKemKeygenDet(d, z []byte) (pk, sk []byte) {
+	if len(d) != 32 || len(z) != 32 {
+		panic("RnlKemKeygenDet: d and z are 32 bytes each")
+	}
+	pk, _ = rnlKemDerive(d)
+	sk = append(append([]byte{}, d...), z...)
+	return
+}
+
+// RnlKemKeygen draws d and z from crypto/rand.
+func RnlKemKeygen() (pk, sk []byte) {
+	dz := make([]byte, 64)
+	if _, err := rand.Read(dz); err != nil {
+		log.Fatalf("RnlKemKeygen: %v", err)
+	}
+	return RnlKemKeygenDet(dz[:32], dz[32:])
+}
+
+// RnlKemEncapDet encapsulates under an explicit 32-byte message m (KATs).
+func RnlKemEncapDet(pk, m []byte) (ct, K []byte, err error) {
+	if len(pk) != RnlKemPKBytes {
+		return nil, nil, fmt.Errorf("RnlKemEncap: public key is %d bytes, expected %d", len(pk), RnlKemPKBytes)
+	}
+	if len(m) != 32 {
+		return nil, nil, fmt.Errorf("RnlKemEncap: m is %d bytes, expected 32", len(m))
+	}
+	kbar, r := rnlKemG(m, rnlKemH(pk))
+	ct = rnlKemEncrypt(pk, m, r)
+	return ct, rnlKemKdf(kbar, ct), nil
+}
+
+// RnlKemEncap draws m from crypto/rand.
+func RnlKemEncap(pk []byte) (ct, K []byte, err error) {
+	m := make([]byte, 32)
+	if _, err := rand.Read(m); err != nil {
+		return nil, nil, err
+	}
+	return RnlKemEncapDet(pk, m)
+}
+
+// RnlKemDecap decapsulates with implicit rejection: it always returns a key,
+// KDF(z, H(ct)) for a ciphertext that does not re-encrypt to itself.
+func RnlKemDecap(sk, ct []byte) ([]byte, error) {
+	if len(sk) != RnlKemSKBytes {
+		return nil, fmt.Errorf("RnlKemDecap: private key is %d bytes, expected %d", len(sk), RnlKemSKBytes)
+	}
+	if len(ct) != RnlKemCTBytes {
+		return nil, fmt.Errorf("RnlKemDecap: ciphertext is %d bytes, expected %d", len(ct), RnlKemCTBytes)
+	}
+	pk, s := rnlKemDerive(sk[:32])
+	u := RnlLift(rnlKemUnpack(ct[:RnlKemUBytes], RnlN, rnlKemPBits), RnlKemP, RnlQ)
+	v := RnlLift(rnlKemUnpack(ct[RnlKemUBytes:], RnlKemMBits, rnlKemTBits), RnlKemT, RnlQ)
+	w := RnlPolyMul(u, s, RnlQ, RnlN)
+	m := make([]byte, 32)
+	for i := 0; i < RnlKemMBits; i++ {
+		x := int32((v[i] - w[i] + RnlQ) % RnlQ)
+		// bit 1 iff q/4 <= x <= q - q/4 (|centred x| >= q/4), branch-free
+		bit := ((uint32(x-RnlQ/4) | uint32(RnlQ-RnlQ/4-x)) >> 31) ^ 1
+		m[i>>3] |= byte(bit) << (i & 7)
+	}
+	kbar, r := rnlKemG(m, rnlKemH(pk))
+	ct2 := rnlKemEncrypt(pk, m, r)
+	eq := subtle.ConstantTimeCompare(ct, ct2)
+	x := make([]byte, 32)
+	subtle.ConstantTimeCopy(1, x, sk[32:])
+	subtle.ConstantTimeCopy(eq, x, kbar)
+	return rnlKemKdf(x, ct), nil
+}

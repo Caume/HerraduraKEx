@@ -565,6 +565,31 @@ SECURITY = {
                                 "SecurityProofsCode/qcmdpc_bgf_failure_rate.py",
                                 "SecurityProofsCode/qcmdpc_dfr_weak_keys.py",
                                 "SecurityProofs-5.md 11.8.7"]),
+    "hpke-rnl-kem": dict(status="research", quantum_resistant="conjectured",
+                        classical_security_bits="~241 Core-SVP at n=1024/p=1024 (~219 quantum), "
+                                                  "on the same in-repo estimator as hkex-rnl",
+                        notes="Saber-style LWR KEM on HKEX-RNL's ring (TODO #455, v22.1.0): n=1024, "
+                              "q=65537, CBD(1) secrets, b and u rounded to p=1024, v to T=8, one "
+                              "message bit per coefficient for 256 bits. FO transform with implicit "
+                              "rejection: (Kbar, r) = G(m, H(pk)), s' expanded from r, decapsulation "
+                              "re-encrypts and returns KDF(z, H(ct)) on any mismatch, never an error. "
+                              "G, H, KDF and the expander are HFSCX-256-DS under tags 0x16-0x19 "
+                              "(TODO #450's rule). Decryption failure is bounded below 2^-307 per "
+                              "ciphertext by Chernoff over the exact rounding-error laws (an upper "
+                              "bound), and Core-SVP is ~241 classical / ~219 quantum bits "
+                              "(SecurityProofs-10.md 11.99, gated by rnl_kem_lwr.py). The private key "
+                              "is the 64-byte seed pair (d, z); the public key (1312 B) is re-derived "
+                              "from d. RESEARCH, not production: the construction and its four ports "
+                              "are new, the hardness figure comes from the same unreviewed in-repo "
+                              "estimator as hkex-rnl, and the FO proof models HFSCX-256 as a random "
+                              "oracle. It must NOT be paired with hkex-rnl as a hybrid: both halves "
+                              "would rest on the same ring at the same q (11.99.5). Promotion is a "
+                              "separate decision.",
+                        source=["herradura.h rnl_kem_*", "herradura/herradura.go RnlKem*",
+                                "bindings/java/herradurakex/RnlKem.java",
+                                "CliTest/test_rnl_kem.sh",
+                                "SecurityProofsCode/rnl_kem_lwr.py",
+                                "SecurityProofs-10.md 11.99", "SPEC.md 9.5"]),
     "hpks-zkp-nl": dict(status="demo-only", quantum_resistant="conjectured",
                         notes="Key-generation entry point for the ZKB[oo/++] proof-of-knowledge protocols. "
                               "It produces nothing but a keypair, so it has no soundness of its own -- its "
@@ -1026,7 +1051,7 @@ PROTOCOL_KIND = {
     "hpks-wots": "signature", "hpks-xmss": "signature", "hpks-ring": "signature",
     "hpks-t": "signature", "hybrid-rnl-stern": "kex", "rnl-sigma": "zkp", "nl-zkboo": "zkp", "nl-zkbpp": "zkp",
     "hpke": "encryption", "hpke-nl": "encryption",
-    "hpke-stern": "kem", "hpke-stern-kem": "kem",
+    "hpke-stern": "kem", "hpke-stern-kem": "kem", "hpke-rnl-kem": "kem",
     "hpks-zkp-nl": "zkp",
     "hske": "encryption", "hske-nla1": "aead", "hske-nla2": "encryption", "hske-duplex": "aead",
     "hske-nla3": "encryption", "hske-duplex3": "aead", "hpke-nl3": "encryption",
@@ -1046,6 +1071,7 @@ PROTOCOL_NAME = {
     "hpks-stern": "HPKS-Stern-F (Fiat-Shamir signature from Stern ZKID)",
     "hpke-stern": "HPKE-Stern-F (Niederreiter KEM)",
     "hpke-stern-kem": "HPKE-Stern-KEM (Niederreiter KEM, alternate encoding)",
+    "hpke-rnl-kem": "HPKE-RNL-KEM (Saber-style LWR KEM on HKEX-RNL's ring)",
     "hpks-zkp-nl": "HPKS-ZKP-NL (keygen for ZKBoo/ZKB++)",
     "rnl-sigma": "ZKP-RNL Sigma-protocol",
     "nl-zkboo": "ZKBoo (NL-FSCX preimage proof)",
@@ -1947,6 +1973,7 @@ _KF_GF = ["hkex-gf", "hpks", "hpks-nl", "hpke", "hpke-nl"]
 _KF_STERN = ["hpks-stern", "hpke-stern"]
 _KF_RNL = ["hkex-rnl"]
 _KF_KEM = ["hpke-stern-kem"]
+_KF_RKEM = ["hpke-rnl-kem"]
 
 # (subcommand, --algo or "", key flag, "priv" | "pub" | "either", accepted key tags)
 KEY_LABEL_SITES = (
@@ -1960,7 +1987,7 @@ KEY_LABEL_SITES = (
      ("kex", "hybrid-rnl-stern", "--their-kem", "pub", _KF_KEM)]
     + [(sub, algo, flag, role, fam)
        for algo, fam in (("hpke", _KF_GF), ("hpke-nl", _KF_GF), ("hpke-nl3", ["hpke-nl3"]),
-                         ("hpke-stern-kem", _KF_KEM))
+                         ("hpke-stern-kem", _KF_KEM), ("hpke-rnl-kem", _KF_RKEM))
        for sub, flag, role in (("enc", "--pubkey", "pub"), ("dec", "--key", "priv"))]
     + [(sub, algo, flag, role, fam)
        for algo, fam in (("hpks", _KF_GF), ("hpks-nl", _KF_GF), ("hpks-stern", _KF_STERN),
@@ -2014,6 +2041,9 @@ PEM_DER_ITEMS = {
     "HERRADURA HPKE-STERN PUBLIC KEY": (3, 3),
     "HERRADURA HPKE-STERN-KEM PRIVATE KEY": (6, 6),
     "HERRADURA HPKE-STERN-KEM PUBLIC KEY": (2, 2),
+    "HERRADURA HPKE-RNL-KEM PRIVATE KEY": (2, 2),
+    "HERRADURA HPKE-RNL-KEM PUBLIC KEY": (2, 2),
+    "HERRADURA HPKE-RNL-KEM CIPHERTEXT": (3, 3),
     "HERRADURA HPKS-WOTS PRIVATE KEY": (2, 2),
     "HERRADURA HPKS-WOTS PUBLIC KEY": (2, 2),
     "HERRADURA HPKS-WOTS SIGNATURE": (2, 2),
@@ -2115,6 +2145,8 @@ def _param_rows():
         rows.append((a, _STERN_LONG[0], "128", False, _STERN_LONG[1], all4, None))
     rows.append(("hpke-stern-kem", -1, "128", True,
                  "2^128 classical by its parameters (BIKE-128)", all4, None))
+    rows.append(("hpke-rnl-kem", -1, "128", True,
+                 "~2^241 classical Core-SVP (conjectured; SecurityProofs-10.md 11.99)", all4, None))
     rows.append(("hpks-zkp-nl", 8, "demo", True,
                  "demonstration keypair; no security claim", all4, None))
     return rows
@@ -2201,6 +2233,9 @@ ENC_INTEGRITY = {
     "hpke-stern-kem": ("none", "predictable",
                        _LIN_E + "; a corrupt syndrome decrypts to garbage by design, as "
                          "implicit rejection requires (TODO #235)", _ASYM_ADVICE),
+    "hpke-rnl-kem":   ("none", "predictable",
+                       _LIN_E + "; a corrupt u or v decrypts to garbage by design, as "
+                         "implicit rejection requires (TODO #455)", _ASYM_ADVICE),
 }
 
 
@@ -2490,6 +2525,12 @@ PEM_DER_FIELD_CAPS = [
       ("le_poly_of", 0, 2, "f5", "f4"), ("le_poly_of", 1, 3, "f5", "f4")]),
     ("HERRADURA HPKE-STERN-KEM PUBLIC KEY", (2, 2), None, {0: "=(f1+7)/8", 1: "2"},
      [("le_bits", 0, "f1")]),
+    # TODO #455: (d, z), (seed_a, b) and (u, v, E) -- fixed-width byte strings,
+    # b and u 10 bits a coefficient (1280 B), v 3 bits for 256 (96 B).  Every
+    # bit pattern is a valid packed value, so there are no value rules.
+    ("HERRADURA HPKE-RNL-KEM PRIVATE KEY", (2, 2), None, {0: "=32", 1: "=32"}),
+    ("HERRADURA HPKE-RNL-KEM PUBLIC KEY", (2, 2), None, {0: "=32", 1: "=1280"}),
+    ("HERRADURA HPKE-RNL-KEM CIPHERTEXT", (3, 3), None, {0: "=1280", 1: "=96", 2: "=32"}),
     ("HERRADURA HPKS-WOTS PRIVATE KEY", (2, 2), None, {0: "=32", 1: "4"}),
     ("HERRADURA HPKS-WOTS PUBLIC KEY", (2, 2), None, {0: "=f1*32", 1: "2"}),
     ("HERRADURA HPKS-WOTS SIGNATURE", (2, 2), None, {0: "=f1*32", 1: "2"}),
