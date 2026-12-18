@@ -283,7 +283,8 @@ while p < len(b):
 # SEQUENCE(syn, E, c1, r) since TODO #447, where c1 sits between them.  Flipping
 # c1 instead changes m', so H(m') != e' and decapsulation REJECTS -- a diffuse
 # result that says nothing about E's malleability.
-q, l = items[-3] if sys.argv[4] == 'hpke-stern-kem' else items[-2]
+# hpke-rnl-kem's SEQUENCE(u, v, E) (TODO #455) has no width field: E is last.
+q, l = {'hpke-stern-kem': items[-3], 'hpke-rnl-kem': items[-1]}.get(sys.argv[4], items[-2])
 byte, off = divmod(int(sys.argv[3]), 8)
 assert byte < l - 1               # never the leading byte, so the DER stays minimal
 b[q + l - 1 - byte] ^= 1 << off
@@ -305,6 +306,8 @@ mk --algo hpke-nl3 --out "$TMP/n1.pem"; mk --algo hpke-nl3 --out "$TMP/n2.pem"
 pub "$TMP/n1.pem" "$TMP/n1p.pem"; pub "$TMP/n2.pem" "$TMP/n2p.pem"
 mk --algo hpke-stern-kem --out "$TMP/q1.pem"; mk --algo hpke-stern-kem --out "$TMP/q2.pem"
 pub "$TMP/q1.pem" "$TMP/q1p.pem"; pub "$TMP/q2.pem" "$TMP/q2p.pem"
+mk --algo hpke-rnl-kem --out "$TMP/r1.pem"; mk --algo hpke-rnl-kem --out "$TMP/r2.pem"
+pub "$TMP/r1.pem" "$TMP/r1p.pem"; pub "$TMP/r2.pem" "$TMP/r2p.pem"
 head -c 32 /dev/urandom > "$TMP/pa"; head -c 32 /dev/urandom > "$TMP/pb"
 # unauth ALGO WANT-MALLEABILITY ENC-A DEC-A ENC-B DEC-B (key flags of pair A and B)
 unauth() {
@@ -352,6 +355,7 @@ for r in json.load(open('spec/herradura-protocol-spec.json'))['enc_integrity']:
         hpke|hpke-nl)   unauth $a "$m" "--pubkey $TMP/g1p.pem" "--key $TMP/g1.pem" "--pubkey $TMP/g3p.pem" "--key $TMP/g3.pem" ;;
         hpke-nl3)       unauth $a "$m" "--pubkey $TMP/n1p.pem" "--key $TMP/n1.pem" "--pubkey $TMP/n2p.pem" "--key $TMP/n2.pem" ;;
         hpke-stern-kem) unauth $a "$m" "--pubkey $TMP/q1p.pem" "--key $TMP/q1.pem" "--pubkey $TMP/q2p.pem" "--key $TMP/q2.pem" ;;
+        hpke-rnl-kem)   unauth $a "$m" "--pubkey $TMP/r1p.pem" "--key $TMP/r1.pem" "--pubkey $TMP/r2p.pem" "--key $TMP/r2.pem" ;;
         *)              fail "$a: enc_integrity names a mode this test has no keys for" ;;
     esac
 done
