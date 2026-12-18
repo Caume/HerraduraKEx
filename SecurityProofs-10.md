@@ -13,7 +13,7 @@
 > - **Part 7 — §11.10–§11.13, §11.15–§11.33** (SecurityProofs-7.md): Zero-Knowledge Proof Extensions · Research-Review Sections
 > - **Part 8 — §11.34–§11.36** (SecurityProofs-8.md): NL-FSCX v3 — Exact Row Analysis · Asymptotic Trail Slopes
 > - **Part 9 — §11.37–§11.42** (SecurityProofs-9.md): The Width Residue · The Annealed Threshold at n = 256 · The Pair Correlation · The Quenched Check · The Certified Ladder · The Exact Slope
-> - **Part 10 — §11.43–§11.99** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key · A Coupled v3 Floor for Every Key · Pair Rows for the v3 Floor · The Row Below the Top · The v2 Sweep Bound · The v2 Linear Certificate · The Period Series to n = 22 · Exact Trail Search at n = 256 · A KEM on HKEX-RNL’s Ring
+> - **Part 10 — §11.43–§11.100** (this file): The Local Certificate · The Local Certificate at n = 256 · The Linear Hull, Measured · Where the Cycles Pay · Two Routes Without a Potential · The Coupled Ladder · The Period Exponent · The Period Series to n = 19 · The Period Series to n = 20 · The v3 Trail Criterion · The v3 Linear Slope · The v2 Measurement Audit · The Period Series Over Keys · The Implicit Solver · The Transient Over Keys · The Quantiles Over Keys · The Short-Window Class · The Discount as a Share · The Long-Window Keys · The Series at n = 22 · The Tail and the Arc · The Arc Curve · The Gap Curve · The Gap at n = 23 · The Series at n = 23 · The v2 and v3 Rating Review · NL-FSCX v1 in Its n/4-Round Modes · The Floor Under v1's Cores · Breaking the Cores · v1's Modes at 3n/4 Rounds · v1's Remaining Sites · 32-bit Targets at 3n/4 · HFSCX-256 Moves to MMO · Schnorr and Stern Leave v1 · Who Sets v2's Key · The n = 22 Fail Share · The Fail-Share Fall · The Fall Within a Class · Would an Arc Screen Help? · The v3 Worst Class at n = 17 · The Literature, June–November 2026 · Stern-L Against Sieving ISD · The v3 Row Windows · The v3 Wide Windows · The v3 Slope at n = 20 · CIAT Randomness Tests · The v3 Slope at n = 22 and 25 · A v3 Floor for Every Key · A Sharper v3 Floor per Key · A Coupled v3 Floor for Every Key · Pair Rows for the v3 Floor · The Row Below the Top · The v2 Sweep Bound · The v2 Linear Certificate · The Period Series to n = 22 · Exact Trail Search at n = 256 · A KEM on HKEX-RNL’s Ring · HQC, Evaluated
 
 ---
 
@@ -3056,3 +3056,99 @@ What the analysis settles is narrower and worth stating plainly. The ring carrie
 No rating moves. HKEX-RNL stays "Production-track (conjectured PQ-resistant)" and HYBRID-RNL-STERN stays Demo-only.
 
 **Shipped in v22.1.0 (TODO #455)** as `--algo hpke-rnl-kem`, rated *research*, at exactly the parameters above; SPEC.md §9.5 is the normative text and `KAT/operation_replay.json` pins keygen, encapsulation and both decapsulation paths in all four ports. Two details differ from the sketch in §11.99.4, both in the direction of the literature. `G` takes `H(pk)` as well as `m`, as ML-KEM's does, so one `m` does not yield the same coins under two recipients' keys; and it is two calls with a one-byte selector (0x00 for the pre-key, 0x01 for the coins) rather than one output split in two. The expander also derives the secrets: `X(0x01, ·)` feeds CBD(1) the way `X(0x00, ·)` feeds `a`. The private key is `d ‖ z` (64 bytes) and the public key is re-derived from `d`, so no stored key can carry a public half that disagrees with its secret. None of this moves a figure above, and `rnl_kem_lwr.py` now checks that the tags it proposed are the ones the shipped suite uses. Not measured: decapsulation's timing. It is constant-time by construction — an accumulated ciphertext difference and a mask select — and that is all that is claimed.
+
+---
+
+## 11.100 HQC as a second code-based KEM — TODO #454 (v22.1.1)
+
+HPKE-Stern-KEM is Demo-only for two reasons (§11.8.11). TODO #447 fixed the first, the sender-chosen error. The second remains: its $2^{-128}$ decoding-failure rate is BIKE's, obtained by simulation and extrapolation, and the suite runs its own reimplementation of BIKE's iterative decoder. HQC, which NIST selected on 2025-03-11 as ML-KEM's backup, computes its failure rate instead of simulating it. TODO #454 asked whether that removes the second reason, and set six questions. The gate is `SecurityProofsCode/hqc_evaluation.py`. It answers the four that are computations, is deterministic, and carries controls that are shown to fire.
+
+The short answer is **partly**. HQC's rate is a computation, but a computation *under a model of the error*. Under the model HQC used until 2026, HQC-1 does not clear $2^{-128}$.
+
+### 11.100.1 Which HQC
+
+#454 asked for the draft standard to win where it differs from the round-4 submission. There is no draft standard. NIST's project page (updated 2026-12-14) still records only the selection, and an October 2026 IETF draft says FIPS 207 has not appeared even as an initial public draft. The newest document is the HQC team's **specification v5.1, dated 2026-11-09**, and that is what the gate pins, as literals cited by table number.
+
+The pin is provisional because the design is still moving. v5.0 (2025-08-22) replaced the FO transform with a salted one with implicit rejection, after a public IND-CCA2 comment. It also made the keygen sampler exactly uniform by rejection and moved the hashes to SHA3 as in FIPS 203. v5.1 raised $w$ and $w_r$ by one at HQC-1 (66 → 67, 75 → 76), cut the decapsulation key to its 32-byte seed, and changed the GF(256) polynomial. Each release changes every known-answer vector. The latest landed five weeks before this section.
+
+The pinned tables are consistent with one another, which the gate checks rather than assumes. At each level, $n$ is exactly the smallest prime above the concatenated code's length for which $x^n - 1$ has only two irreducible factors over GF(2), the condition §11.8.9 imposed on BIKE's $r$. Each Reed–Solomon code carries exactly the security level's message bits. The specification's size formula reproduces its size table:
+
+| set | $n$ | $w$ | $w_r = w_e$ | outer code | inner code | public key | ciphertext |
+|---|---|---|---|---|---|---|---|
+| HQC-1 | 17669 | 67 | 76 | RS [46, 16, 31] | RM(1,7) × 3 | 2241 B | 4433 B |
+| HQC-3 | 35851 | 101 | 114 | RS [56, 24, 33] | RM(1,7) × 5 | 4514 B | 8978 B |
+| HQC-5 | 57637 | 132 | 150 | RS [90, 32, 59] | RM(1,7) × 5 | 7237 B | 14421 B |
+
+### 11.100.2 The failure bound: what is a theorem, and what is a model
+
+HQC decrypts correctly when the concatenated code corrects the error $e' = x r_2 - r_1 y + e$. Its failure analysis has three layers:
+
+1. **Each coordinate of $e'$ is Bernoulli with an exact parameter $p^\star$** (spec Propositions 6.1.1–6.1.2). This is a theorem for uniformly random fixed-weight $x, y, r_1, r_2, e$.
+2. **The joint law of those coordinates** is a *model*. Model 1 treats them as independent, a binary symmetric channel. Model 2 (Bitzer et al., EUROCRYPT 2026) keeps the weight constraint that the integer products satisfy exactly. Both are validated by simulation, and neither is proved.
+3. **Given the model, the inner Reed–Muller decoder's failure is bounded above** (Proposition 6.1.4), and the outer Reed–Solomon tail follows (Theorem 6.1). This layer is a theorem.
+
+The gate recomputes layers 1 and 3 and takes Model 2's figure from the specification's Table 16. It does not reproduce Model 2's weight distribution, which is a hypergeometric convolution under a sum constraint. Two checks confirm that the recomputation is the specification's own. $p^\star$ at HQC-1 is 0.3449, matching Table 12. Proposition 6.1.4 matches Table 14's three inner-code figures to within 0.01 bits, which the simpler Proposition 6.1.3 does not.
+
+| set | $p^\star$ | inner RM, $\log_2$ | Model 1, $\log_2$ DFR | Model 2, $\log_2$ DFR (Table 16) | level |
+|---|---|---|---|---|---|
+| HQC-1 | 0.3449 | −9.82 | **−117.4** | −127.9 | 128 |
+| HQC-3 | 0.3636 | −13.65 | −185.6 | −196.4 | 192 |
+| HQC-5 | 0.3750 | −10.72 | −242.4 | −257.0 | 256 |
+
+**Under Model 1, HQC-1 is about 11 bits short of the $2^{-128}$ an FO proof wants.** This is the same bar §11.99 held HPKE-RNL-KEM to, and that KEM clears it by about 180 bits. HQC-3 and HQC-5 fall short of their levels under Model 1 in the same way. The published $2^{-127.9}$ exists only under Model 2, and even that is a tenth of a bit on the wrong side of $2^{-128}$: the specification writes HQC-1's rate as "$< 2^{-127}$".
+
+The versions sharpen this. v5.0's lighter weights give $2^{-132.9}$ under Model 1, which clears the bar. v5.1 raised the weights, which raises the failure rate, so the team spent Model 2's new margin on attack cost rather than on correctness. **Choosing v5.1 therefore means choosing Model 2.** The version question and the failure-model question are one question.
+
+So #454's premise, "an analytic upper bound rather than only a simulated one", is half true. What HQC does improve is *what* is simulated. BIKE's rate is a measurement of an iterative decoder, extrapolated across about 100 bits, and it belongs to that decoder's exact threshold rule (§11.8.9 found the rule and the parameters fail outright when separated). HQC's simulated object is the weight law of a sum of sparse products, which involves no decoder at all. Reed–Solomon bounded-distance decoding and maximum-likelihood Reed–Muller decoding fail on exactly the same inputs in every correct implementation; the specification's §6.1.5 covers the Reed–Muller tie-break. A suite reimplementation would therefore inherit the specification's rate as soon as it decodes correctly, which a bit-for-bit comparison can establish, and that is something HPKE-Stern-KEM's decoder can never have.
+
+**What a reimplementation must preserve.** The model assumes $x, y, r_1, r_2, e$ uniform of fixed weight. HQC's keygen sampler is exactly uniform. Its encapsulation sampler (Lemire reduction, no rejection) is slightly biased, and the specification relies on Sendrier's ePrint 2021/1631 for that bias being negligible. A port that replaced SHAKE256 with HFSCX-256-DS would carry the rate only under a random-oracle assumption on HFSCX-256-DS. That is the same assumption TODO #450's tags already make.
+
+**A sender-chosen error cannot reach the model** (#445's question). The ciphertext's randomness is $\theta = G(H(\text{ek}) \Vert m \Vert \text{salt})$, and decapsulation re-encrypts and compares, so an accepted ciphertext's error is the hash's choice, not the sender's. A sender can still submit an arbitrary $(u, v)$. It is decoded, fails the comparison, and receives the implicit-rejection key. The only remaining signal is decoding *time*, which is why §11.100.4 matters more for HQC than it did for BIKE. Grinding $m$ and the salt for failing ciphertexts costs about one failure per $1/\text{DFR}$ hash calls, with no knowledge of $(x, y)$ to steer it. That is the HHK bound's $q_G \cdot \delta$ term, and at $\delta = 2^{-127.9}$ it is the binding one.
+
+### 11.100.3 Hardness on §11.8.9's model
+
+The gate imports §11.8.9's estimator (`qcmdpc_parameter_selection.py`): Dumer ISD minimised over its internal parameters, a quasi-cyclic credit, and the flat correction calibrated against BIKE's three published levels (Dumer overstates by +8.0 bits). This places HQC and BIKE on the same scale.
+
+One credit differs, and the difference is structural. BIKE's private key is a low-weight **codeword** of the public code, so all $r$ cyclic shifts of it are answers and key recovery is credited the full factor $r$. HQC's key is the solution of a **decoding** problem, $s = x + h y$. A shift of $(x, y)$ solves a shifted syndrome, not this one, so key recovery earns only DOOM's $\sqrt{n}$, the same credit as message recovery.
+
+| set | key: $(2n, n)$, weight $2w$ | message from $u$: weight $2w_r$ | message, 3-block: $(3n, n)$, weight $3w_r$ | calibrated | quantum (Grover–Prange) |
+|---|---|---|---|---|---|
+| HQC-1 | $2^{137.7}$ | $2^{154.4}$ | $2^{138.9}$ | $2^{129.8}$ | $2^{103.0}$ |
+| HQC-3 | $2^{204.4}$ | $2^{229.2}$ | $2^{204.3}$ | $2^{196.3}$ | $2^{139.6}$ |
+| HQC-5 | $2^{265.6}$ | $2^{300.3}$ | $2^{266.6}$ | $2^{257.6}$ | $2^{172.3}$ |
+
+BIKE-128 on the same calibrated model is $2^{128.3}$, so **HQC-1 and BIKE-128 are the same strength on this scale**, as their shared NIST level says they should be. The binding attack is key recovery or the joint 3-block decode, within about a bit of each other. Recovering $(r_1, r_2)$ from $u$ alone is 17 bits harder. Two caveats from §11.8.9 carry over. The calibration was fitted on rate-1/2 QC-MDPC instances, so the rate-1/3 column borrows it. The quantum column is an upper bound on quantum security.
+
+### 11.100.4 Constant time
+
+Decapsulation decodes a ciphertext the attacker may have chosen, and any secret-dependent timing in that decode is a plaintext-checking oracle that implicit rejection does not close. Guo, Hlauschek, Johansson, Lahr, Nilsson and Schröder (TCHES 2022) recovered HQC and BIKE keys from rejection-sampling timing alone. That attack is why the specification's samplers now take the form they do. A C port would have to do all of the following:
+
+- Decode Reed–Muller by a fast Hadamard transform with a branch-free arg-max over all 256 candidates per block.
+- Decode Reed–Solomon (syndromes, Berlekamp–Massey, Chien search, Forney) with a fixed iteration count and **no secret-indexed log/antilog tables**. The table lookups are the classic cache channel in this decoder.
+- Implement both samplers without secret-dependent branches. The encapsulation sampler (Lemire reduction, fixed draw count) needs only a masked duplicate fix-up. Keygen's rejection sampler is the harder one: how many candidates it discards depends on collisions within the secret support, which is the kind of count GHJLNS turned into a key-recovery channel.
+- Compare the re-encryption in constant time and select the rejection key with a mask, as TODO #448 did for `qcmdpc_decap_bgf`.
+
+The four items are directly analogous to #448's four changes, and the same dudect harness (§11.11 Batch 10) is the instrument that would check them. The other three ports cannot promise any of this, for the reasons SECURITY.md already gives: Go is unaudited, and Java and Python run their arithmetic on variable-time big integers. An HQC there would carry the same "must not be used where a local attacker can time decapsulation" restriction that HPKE-Stern-KEM carries now.
+
+### 11.100.5 Hashes, testing, and the route the choice forces
+
+HQC v5.1 uses five symmetric functions, all from FIPS 202: SHAKE256 as the XOF that expands every seed, SHA3-512 for $G$ and $I$, and SHA3-256 for $H$ and $J$, each with a one-byte domain suffix. The suite's shipped primitives contain **no Keccak-f[1600], SHA3 or SHAKE in any port**. The gate searches all four for the permutation's round constants and the usual names and finds nothing. (NL-FSCX v3 uses Keccak's χ step on its own rows, which is not the permutation.)
+
+That makes two of #454's goals pull against each other:
+
+- **Bit-for-bit HQC.** #454's own test plan is a differential against HQC's reference implementation (gitlab.com/pqc-hqc/hqc), an analysis-only dependency as BIKE's was for TODO #449. That plan, and any interoperability with other HQC implementations, needs FIPS 202 in all four ports. Python's `hashlib` and Java's `MessageDigest` have SHA3. Java has no public SHAKE. Go has `crypto/sha3` only from Go 1.24, and `go.mod` says 1.20. C must implement Keccak itself. None of this is a third-party dependency, but it is a new primitive with its own KAT family.
+- **Suite-hashed HQC.** Instantiate $G, H, I, J$ and the XOF as HFSCX-256-DS under new tags, following #450's method; 0x1A–0x1F are free. The reference implementation could then check only the code layer (Reed–Solomon and Reed–Muller encoding and decoding, and the ring product), not one ciphertext end to end. The failure rate would hold only under a random-oracle assumption on HFSCX-256-DS, and the result would be HQC-shaped, not HQC.
+
+#454 asked for "its own tags", which assumed the second route. The first route is the one that delivers what #454 wanted HQC *for*: a failure rate that transfers because the implementation is provably the specification's.
+
+### 11.100.6 What it changes
+
+Nothing yet. This section is analysis, and the choice belongs to the maintainer. The three options #454 named, priced:
+
+- **Add HQC** as `--algo hpke-hqc` alongside HPKE-Stern-KEM: a MINOR bump. It needs four ports, PEM labels, KATs and spec rows, plus FIPS 202 in four ports on the bit-for-bit route.
+- **Replace HPKE-Stern-KEM** with it: MAJOR, with a `MIGRATING.md` entry. HYBRID-RNL-STERN's KEM half would move with it.
+- **Keep BIKE only**, and record why.
+
+Three findings bear on the choice and do not depend on it. First, **the version is not settled**. Two KAT-breaking releases in sixteen months, no FIPS 207 draft, and a draft standard may yet move again. Anything built now is built to be rebuilt. Second, **HQC-1's correctness claim stands on Model 2**. That is better grounded than BIKE's extrapolated decoder measurement, and it does not depend on the implementer, but it is not the unconditional bound #454 assumed, and at HQC-1 it lands within 0.1 bit of the bar. Third, **the size cost is about 3×**. HQC-1's ciphertext is 4433 B against HPKE-Stern-KEM's 1541-byte syndrome and HPKE-RNL-KEM's 1376 B.
+
+No rating moves. HPKE-Stern-KEM stays Demo-only, and #454 stays open for the decision.
