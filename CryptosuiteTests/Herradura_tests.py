@@ -4529,6 +4529,77 @@ def _stern_solve_syndrome(H_rows, syndrome, n, avoid_weight=-1):
     return e
 
 
+# ---------------------------------------------------------------------------
+# Security test [55]: HPKE-RNL-KEM (TODO #458).
+#
+# #455 shipped the KEM with KAT replay pins and CLI tests but no numbered test,
+# so a regression in one port's SUITE code was visible only through the CLI.
+# EXACT, NOT SAMPLED: three fixed-seed cases, the seeds a byte formula every
+# port computes identically, so all four test the same instances and no
+# assertion carries a failure rate a correct implementation can hit (the
+# decryption-failure rate is < 2^-307, and these instances are known to
+# decapsulate).  Per case:
+#
+#   round trip         decap(sk, ct) == K
+#   z ignored          the SAME d with a different rejection seed z' still
+#                      decapsulates ct to K -- the success path never reads z
+#   rejection differs  ct with one byte flipped decapsulates to K1 != K
+#   ... deterministic  decapsulating it again gives K1
+#   ... z-dependent    under z' it gives a key != K1: the implicit-rejection
+#                      path was taken (KDF(z, H(ct))), not the success path
+#   wrong key          a different d decapsulates ct to a key != K
+#
+# The flipped byte is in u, in v, and the last byte across the three cases;
+# both fields pack exactly (10 x 1024 and 3 x 256 bits), so every flip moves a
+# coefficient.  Calls the SUITE, as [52]-[54] do.
+# ---------------------------------------------------------------------------
+
+def _rnl_kem_case_seeds(c):
+    f = lambda off: bytes((c * 37 + j + off) & 0xFF for j in range(32))
+    return f(0), f(64), f(128), f(192)          # d, z, m, d_other
+
+
+def test_rnl_kem():
+    print("[55] HPKE-RNL-KEM round trip + implicit rejection + wrong key  [PQC]")
+    try:
+        import importlib.util as _ilu
+        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                          "Herradura cryptographic suite.py")
+        _sp = _ilu.spec_from_file_location("_hsuite_rkem", _p)
+        suite = _ilu.module_from_spec(_sp)
+        _sp.loader.exec_module(suite)
+    except Exception as e:                      # noqa: BLE001 - reported, not raised
+        print(f"    suite not importable: {type(e).__name__}  [FAIL]\n")
+        return
+    cases = 3
+    ubytes = suite.RNL_KEM_PKBYTES - suite.RNL_KEM_SEEDBYTES
+    flips = (0, ubytes + 20, suite.RNL_KEM_CTBYTES - 1)
+    n_rt = n_zi = n_rd = n_rdet = n_rz = n_wk = 0
+    for c in range(cases):
+        d, z, m, d_other = _rnl_kem_case_seeds(c)
+        z2 = bytes(b ^ 0xFF for b in z)
+        pk, sk = suite.rnl_kem_keygen(d, z)
+        _pk_o, sk_other = suite.rnl_kem_keygen(d_other, z)
+        sk_z2 = d + z2
+        ct, K = suite.rnl_kem_encap(pk, m)
+        bad = bytearray(ct)
+        bad[flips[c]] ^= 0x01
+        bad = bytes(bad)
+        K1 = suite.rnl_kem_decap(sk, bad)
+        n_rt += suite.rnl_kem_decap(sk, ct) == K
+        n_zi += suite.rnl_kem_decap(sk_z2, ct) == K
+        n_rd += K1 != K
+        n_rdet += suite.rnl_kem_decap(sk, bad) == K1
+        n_rz += suite.rnl_kem_decap(sk_z2, bad) != K1
+        n_wk += suite.rnl_kem_decap(sk_other, ct) != K
+    ok = all(x == cases for x in (n_rt, n_zi, n_rd, n_rdet, n_rz, n_wk))
+    print(f"    cases={cases}  round-trip={n_rt}/{cases}  z-ignored-on-success={n_zi}/{cases}")
+    print(f"    rejection: differs={n_rd}/{cases}  deterministic={n_rdet}/{cases}  "
+          f"z-dependent={n_rz}/{cases}  wrong-key differs={n_wk}/{cases}  "
+          f"[{'PASS' if ok else 'FAIL'}]")
+    print()
+
+
 def test_stern_witness_binding():
     print("[53] Stern-F witness binding + ring commitment distinctness  [SECURITY]")
     n = 64
@@ -4756,6 +4827,7 @@ if __name__ == '__main__':
         test_qcmdpc_weak_key_screen,
         test_qcprf_seed_expansion,
         test_stern_witness_binding,
+        test_rnl_kem,
     ]
     # Seconds per function at -t 2.0, measured on an aarch64 SBC (CI runners
     # are about 1.6x faster; only the ratios matter).  A stale figure only
@@ -4786,6 +4858,7 @@ if __name__ == '__main__':
         "test_nl_fscx_v3_consumers": 3, "test_rnl_m_blind_guard": 1,
         "test_hcred_kkw": 11, "test_qcmdpc_weak_key_screen": 1,
         "test_qcprf_seed_expansion": 1, "test_stern_witness_binding": 56,
+        "test_rnl_kem": 12,
     }
     _run_fns = [x for x in _RUN if callable(x)]
     _stale = sorted(set(_SHARD_COST) - {f.__name__ for f in _run_fns})

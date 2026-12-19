@@ -1970,6 +1970,7 @@ func main() {
 	testQcmdpcWeakKeyScreen()
 	testQcprfSeedExpansion()
 	testSternWitnessBinding()
+	testRnlKem()
 
 	// Failure gate (TODO #233).  Exit non-zero if any check reported [FAIL],
 	// so that `native-go` can actually fail.  There is no allow-list: the C
@@ -2685,6 +2686,83 @@ func popcountBig(x *big.Int) int {
 		w += bits.OnesCount(uint(word))
 	}
 	return w
+}
+
+// [55] HPKE-RNL-KEM (TODO #458).  EXACT: three fixed-seed cases whose seeds
+// are a byte formula all four ports compute identically -- round trip, z
+// ignored on the success path, implicit rejection (differs, deterministic,
+// z-dependent) and wrong key.  See the Python harness's [55] for the full
+// statement of each assertion.
+func rnlKemCaseSeeds(c int) (d, z, m, dOther []byte) {
+	f := func(off int) []byte {
+		b := make([]byte, 32)
+		for j := range b {
+			b[j] = byte((c*37 + j + off) & 0xFF)
+		}
+		return b
+	}
+	return f(0), f(64), f(128), f(192)
+}
+
+func testRnlKem() {
+	const cases = 3
+	fmt.Println("[55] HPKE-RNL-KEM round trip + implicit rejection + wrong key  [PQC]")
+	flips := [cases]int{0, RnlKemUBytes + 20, RnlKemCTBytes - 1}
+	nRt, nZi, nRd, nRdet, nRz, nWk := 0, 0, 0, 0, 0, 0
+	errs := 0
+	dec := func(sk, ct []byte) []byte {
+		k, err := RnlKemDecap(sk, ct)
+		if err != nil {
+			errs++
+		}
+		return k
+	}
+	for c := 0; c < cases; c++ {
+		d, z, m, dOther := rnlKemCaseSeeds(c)
+		pk, sk := RnlKemKeygenDet(d, z)
+		_, skO := RnlKemKeygenDet(dOther, z)
+		skZ2 := append([]byte{}, d...)
+		for _, b := range z {
+			skZ2 = append(skZ2, b^0xFF)
+		}
+		ct, K, err := RnlKemEncapDet(pk, m)
+		if err != nil {
+			errs++
+			continue
+		}
+		bad := append([]byte{}, ct...)
+		bad[flips[c]] ^= 0x01
+		K1 := dec(sk, bad)
+		if bytes.Equal(dec(sk, ct), K) {
+			nRt++
+		}
+		if bytes.Equal(dec(skZ2, ct), K) {
+			nZi++
+		}
+		if !bytes.Equal(K1, K) {
+			nRd++
+		}
+		if bytes.Equal(dec(sk, bad), K1) {
+			nRdet++
+		}
+		if !bytes.Equal(dec(skZ2, bad), K1) {
+			nRz++
+		}
+		if !bytes.Equal(dec(skO, ct), K) {
+			nWk++
+		}
+	}
+	ok := errs == 0 && nRt == cases && nZi == cases && nRd == cases &&
+		nRdet == cases && nRz == cases && nWk == cases
+	verdict := "FAIL"
+	if ok {
+		verdict = "PASS"
+	}
+	fmt.Printf("    cases=%d  round-trip=%d/%d  z-ignored-on-success=%d/%d\n",
+		cases, nRt, cases, nZi, cases)
+	fmt.Printf("    rejection: differs=%d/%d  deterministic=%d/%d  z-dependent=%d/%d  "+
+		"wrong-key differs=%d/%d  [%s]\n\n",
+		nRd, cases, nRdet, cases, nRz, cases, nWk, cases, verdict)
 }
 
 func testSternWitnessBinding() {

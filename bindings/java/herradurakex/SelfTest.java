@@ -35,8 +35,8 @@ import java.security.SecureRandom;
  * [26] hpks_stern_ring [27] rnl_m_blind_guard [28] zkp_nl_zkboo
  * [29] zkp_nl_zkbpp [30] rnl_sigma [31] hcred_kkw
  * [32] qcmdpc_weak_key_screen [33] hske_nl_aead
- * [34] qcprf_seed_expansion [35] stern_witness_binding.
- * New checks append at [37]
+ * [34] qcprf_seed_expansion [35] stern_witness_binding [37] rnl_kem.
+ * New checks append at [38]
  * onward; a check's
  * number is never reassigned once given, matching TODO.md/TODO_DONE.md's
  * own numbering discipline (TODO #154).
@@ -1378,6 +1378,51 @@ public final class SelfTest {
                 fails++;
             } else {
                 System.out.println("PASS [35] stern_witness_binding");
+            }
+        }
+
+        // [37] HPKE-RNL-KEM (TODO #458): the shared [55] row in this port's
+        // numbering.  EXACT -- three fixed-seed cases whose seeds are a byte
+        // formula all four ports compute identically: round trip, z ignored
+        // on the success path, implicit rejection (differs, deterministic,
+        // z-dependent) and wrong key.  The Python harness's [55] states each.
+        {
+            final int cases = 3;
+            int[] flips = {0, RnlKem.U_BYTES + 20, RnlKem.CT_BYTES - 1};
+            int nRt = 0, nZi = 0, nRd = 0, nRdet = 0, nRz = 0, nWk = 0;
+            for (int c = 0; c < cases; c++) {
+                byte[] d = new byte[32], z = new byte[32], m = new byte[32], dOther = new byte[32];
+                for (int j = 0; j < 32; j++) {
+                    d[j] = (byte) ((c * 37 + j) & 0xFF);
+                    z[j] = (byte) ((c * 37 + j + 64) & 0xFF);
+                    m[j] = (byte) ((c * 37 + j + 128) & 0xFF);
+                    dOther[j] = (byte) ((c * 37 + j + 192) & 0xFF);
+                }
+                byte[][] kp = RnlKem.keygenDet(d, z);
+                byte[] skO = RnlKem.keygenDet(dOther, z)[1];
+                byte[] skZ2 = new byte[64];
+                System.arraycopy(d, 0, skZ2, 0, 32);
+                for (int j = 0; j < 32; j++) skZ2[32 + j] = (byte) (z[j] ^ 0xFF);
+                byte[][] enc = RnlKem.encapDet(kp[0], m);
+                byte[] ct = enc[0], key = enc[1];
+                byte[] bad = ct.clone();
+                bad[flips[c]] ^= 0x01;
+                byte[] k1 = RnlKem.decap(kp[1], bad);
+                if (java.util.Arrays.equals(RnlKem.decap(kp[1], ct), key)) nRt++;
+                if (java.util.Arrays.equals(RnlKem.decap(skZ2, ct), key)) nZi++;
+                if (!java.util.Arrays.equals(k1, key)) nRd++;
+                if (java.util.Arrays.equals(RnlKem.decap(kp[1], bad), k1)) nRdet++;
+                if (!java.util.Arrays.equals(RnlKem.decap(skZ2, bad), k1)) nRz++;
+                if (!java.util.Arrays.equals(RnlKem.decap(skO, ct), key)) nWk++;
+            }
+            if (nRt == cases && nZi == cases && nRd == cases && nRdet == cases
+                    && nRz == cases && nWk == cases) {
+                System.out.println("PASS [37] rnl_kem");
+            } else {
+                System.out.println("FAIL [37] rnl_kem (roundTrip=" + nRt + " zIgnored=" + nZi
+                        + " rejDiffers=" + nRd + " rejDeterministic=" + nRdet
+                        + " rejZDependent=" + nRz + " wrongKey=" + nWk + " of " + cases + ")");
+                fails++;
             }
         }
 
