@@ -430,6 +430,14 @@ No padding, no modes, no IV — the key and the orbit position play the role tha
 IV plays in AES-CBC.  For the NL variant (HSKE-NL-A1, HSKE-NL-A2) a counter or
 the NL-FSCX mixing step is added to break the linearity; see Part 5.
 
+The split `(n/4, 3n/4)` costs something: at even `i` the key reaches the ciphertext
+through a singular map, so the ciphertext alone leaks 126 of 256 linear functionals of
+the plaintext.  `--algo hske-otp` (v22.2.0, TODO #444) is the same cipher at the odd
+split `(n/4 + 1, 3n/4 − 1)`, still 256 steps, where the leak is gone and a key used
+once gives perfect secrecy — a one-time pad's guarantee.  It is demo-only for the
+reason a pad is: reuse the key, or let one plaintext be known, and it is broken.
+SP1 §1.3.2 has the proof; SPEC.md §5.2 the format.
+
 → TUT §HSKE for API usage.
 → SP2 §2 for the formal encryption scheme definition.
 

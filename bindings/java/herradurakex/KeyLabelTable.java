@@ -684,6 +684,18 @@ final class KeyLabelTable {
                 if ((e = ruleBits(label, 0, v.get(0), F0.applyAsLong(3), true)) != null) return e;
                 return null;
             }
+            if (n >= 4 && n <= 4 && (F0.applyAsLong(0) == 5L)) {
+                if (n > 0) { long c = 1L; if (L.applyAsInt(0) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 0, (long) L.applyAsInt(0), c); }
+                if (n > 1) { long c = 1L; if (L.applyAsInt(1) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 1, (long) L.applyAsInt(1), c); }
+                if (n > 3) { long c = 2L; if (L.applyAsInt(3) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 3, (long) L.applyAsInt(3), c); }
+                if (n > 2) { long c = (F0.applyAsLong(3) + 7L)/8L; if (L.applyAsInt(2) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 2, (long) L.applyAsInt(2), c); }
+                if (n > 0 && lz[0] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 0);
+                if (n > 1 && lz[1] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 1);
+                if (n > 3 && lz[3] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 3);
+                if (n > 2) { long c = (F0.applyAsLong(3) + 7L)/8L; if (!(ew[2] == c || (lz[2] == 2 && ew[2] + 1 == c) || (c == 0 && ew[2] == 1 && L.applyAsInt(2) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 2, (long) ew[2], c); }
+                if ((e = ruleEquals(label, 1, F0.applyAsLong(1), F0.applyAsLong(3)/4L + 1L)) != null) return e;
+                return null;
+            }
             if (n >= 4 && n <= 4) {
                 if (n > 0) { long c = 1L; if (L.applyAsInt(0) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 0, (long) L.applyAsInt(0), c); }
                 if (n > 3) { long c = 2L; if (L.applyAsInt(3) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 3, (long) L.applyAsInt(3), c); }
@@ -896,6 +908,8 @@ final class KeyLabelTable {
     static final String[][] ENC_INTEGRITY = {
         {"hske", "none",
          "--algo hske has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping ciphertext bit j flips plaintext bits j and j +/- n/4 under every key); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"},
+        {"hske-otp", "none",
+         "--algo hske-otp has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping ciphertext bit j flips a fixed 85-bit pattern of plaintext bits under every key; and the key is ONE-TIME: two ciphertexts under one key give away the XOR of their plaintexts); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"},
         {"hske-nla1", "aead-flag",
          "--algo hske-nla1 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (without --aead, flipping ciphertext bit j flips plaintext bit j); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"},
         {"hske-nla2", "none",

@@ -1261,9 +1261,35 @@ public final class HerraduraCli {
         } else if (formatTag == 2) {
             // E, nbits, nonce, authTag
             return new BigInteger[] { ints.get(2), ints.get(4), ints.get(1), ints.get(3) };
+        } else if (formatTag == 5) {
+            throw new CliError("dec: this is an hske-otp ciphertext (format tag 5); use --algo hske-otp");
         } else {
             throw new CliError("hske ciphertext has unknown format tag " + formatTag);
         }
+    }
+
+    /** HSKE-OTP ciphertext (TODO #444), format tag 5: SEQUENCE(5, steps, E,
+     * nbits) -- matches herradura.py's _encode_otp_ct.  steps = n/4 + 1. */
+    private static String encodeOtpCt(BigInteger e, int nbits) {
+        byte[] der = Codec.derSeq(Codec.derInt(BigInteger.valueOf(5), -1),
+                                   Codec.derInt(BigInteger.valueOf(nbits / 4 + 1), -1),
+                                   Codec.derInt(e, nbits / 8),
+                                   Codec.derInt(BigInteger.valueOf(nbits), -1));
+        return Codec.pemWrap(Codec.PEM_CIPHERTEXT, der);
+    }
+
+    /** Returns {E, nbits} of an hske-otp ciphertext; refuses any other layout. */
+    private static BigInteger[] decodeOtpCt(String pem) {
+        Codec.PemBlock b = Codec.pemUnwrap(pem);
+        if (!b.label.equals(Codec.PEM_CIPHERTEXT)) {
+            throw new CliError("expected " + Codec.PEM_CIPHERTEXT + ", got " + b.label);
+        }
+        List<BigInteger> ints = Codec.derParseSeq(b);
+        if (ints.size() != 4 || !ints.get(0).equals(BigInteger.valueOf(5))) {
+            throw new CliError("dec: not an hske-otp ciphertext (format tag 5); "
+                               + "use the --algo that produced it");
+        }
+        return new BigInteger[] { ints.get(2), ints.get(3) };
     }
 
     /** HSKE-NL-V2/V3-Duplex AEAD ciphertext DER, format tag 3 (v2) or 4 (v3)
@@ -1353,6 +1379,15 @@ public final class HerraduraCli {
                 ? Duplex.v3Encrypt(key, inBytes, ad, RNG)
                 : Duplex.v2Encrypt(key, inBytes, ad, RNG);
             writeString(out, encodeDuplexCt(r.nonce.toBigInteger(), r.ct, r.tag, nbits, v3));
+        } else if (algo.equals("hske-otp")) {
+            // TODO #444: format tag 5.
+            BitArray key = loadKey(req(opt, "key", "enc"));
+            int nbits = key.size();
+            sym256OK(nbits, "enc hske-otp", "key");
+            int nbytes = nbits / 8;
+            oneBlockOK(algo, inBytes.length, nbytes);
+            BitArray p = BitArray.fromBytes(padTrunc(inBytes, nbytes), nbits);
+            writeString(out, encodeOtpCt(Herradura.hskeOtpEncrypt(p, key).toBigInteger(), nbits));
         } else if (algo.equals("hske")) {
             BitArray key = loadKey(req(opt, "key", "enc"));
             int nbits = key.size();
@@ -1507,6 +1542,15 @@ public final class HerraduraCli {
                 throw new CliError("dec: authentication tag mismatch — ciphertext corrupt, wrong key, or wrong --ad");
             }
             writeBytes(out, pt);
+        } else if (algo.equals("hske-otp")) {
+            // TODO #444: format tag 5.
+            BitArray key = loadKey(req(opt, "key", "dec"));
+            int nbits = key.size();
+            sym256OK(nbits, "dec hske-otp", "key");
+            BigInteger[] ct = decodeOtpCt(readString(req(opt, "in", "dec")));
+            sym256OK(declaredWidth(ct[1]), "dec hske-otp", "ciphertext");
+            BitArray d = Herradura.hskeOtpDecrypt(BitArray.fromBytes(toFixedBytes(ct[0], nbits / 8), nbits), key);
+            writeBytes(out, d.toBytes());
         } else if (algo.equals("hske")) {
             BitArray key = loadKey(req(opt, "key", "dec"));
             int nbits = key.size();

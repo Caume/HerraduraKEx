@@ -5333,6 +5333,19 @@ def fscx_revolve_masked(A: BitArray, B: BitArray, mask: BitArray, steps: int) ->
     return BitArray(KEYBITS, fm.uint ^ fz.uint)
 
 
+def hske_otp_encrypt(pt: BitArray, key: BitArray) -> BitArray:
+    """HSKE-OTP (TODO #444): HSKE at the odd step split (n/4 + 1, 3n/4 - 1),
+    (65, 191) at n = 256.  The key map has full rank, so one-time use is
+    Shannon-perfect (SecurityProofs-1.md 1.3.2); still affine in the key, so a
+    known plaintext or a reused key breaks it.  DEMO-ONLY."""
+    return fscx_revolve(pt, key, pt.size // 4 + 1)
+
+
+def hske_otp_decrypt(ct: BitArray, key: BitArray) -> BitArray:
+    """Inverse of hske_otp_encrypt."""
+    return fscx_revolve(ct, key, 3 * ct.size // 4 - 1)
+
+
 def hske_encrypt_masked(pt: BitArray, key: BitArray) -> tuple:
     """HSKE encrypt with masking.  Returns (ciphertext, mask)."""
     mask = BitArray.random(KEYBITS)

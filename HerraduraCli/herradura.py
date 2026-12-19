@@ -70,6 +70,7 @@ from primitives import (
     nl_fscx_revolve_v3, nl_fscx_revolve_v3_inv, v3_rows,
     hfscx_256, hfscx_256_ds, hmac_hfscx_256, _HFSCX256_IV_BYTES, hpks_nl_challenge,
     rnl_kdf_seed, hske_nla1_encrypt, hske_nla1_decrypt,
+    hske_otp_encrypt, hske_otp_decrypt,
     hske_nl_aead_encrypt, hske_nl_aead_decrypt,
     hske_nla3_aead_encrypt, hske_nla3_aead_decrypt,
     hske_nl_v2_duplex_encrypt, hske_nl_v2_duplex_decrypt,
@@ -1103,6 +1104,27 @@ def _der_field_check(label, v, enc):
             if e:
                 return e
             return None
+        if 4 <= n <= 4 and (F[0] == 5):
+            if n > 0 and L[0] > (1):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 0, L[0], 1)
+            if n > 1 and L[1] > (1):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 1, L[1], 1)
+            if n > 3 and L[3] > (2):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 3, L[3], 2)
+            if n > 2 and L[2] > ((F[3] + 7)//8):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 2, L[2], (F[3] + 7)//8)
+            if n > 0 and enc[0][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 0)
+            if n > 1 and enc[1][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 1)
+            if n > 3 and enc[3][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 3)
+            if n > 2 and enc[2][0] != ((F[3] + 7)//8) and not (enc[2][1] == 2 and enc[2][0] + 1 == ((F[3] + 7)//8)) and not (((F[3] + 7)//8) == 0 and enc[2][0] == 1 and L[2] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 2, enc[2][0], (F[3] + 7)//8)
+            e = _rule_equals(label, 1, F[1], F[3]//4 + 1)
+            if e:
+                return e
+            return None
         if 4 <= n <= 4:
             if n > 0 and L[0] > (1):
                 return '%s: field %d is %d bytes (expected at most %d)' % (label, 0, L[0], 1)
@@ -1337,6 +1359,8 @@ _PARAM_LEVEL_NOTES = {
 _ENC_INTEGRITY = {
     'hske': ('none',
         '--algo hske has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping ciphertext bit j flips plaintext bits j and j +/- n/4 under every key); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)'),
+    'hske-otp': ('none',
+        '--algo hske-otp has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping ciphertext bit j flips a fixed 85-bit pattern of plaintext bits under every key; and the key is ONE-TIME: two ciphertexts under one key give away the XOR of their plaintexts); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)'),
     'hske-nla1': ('aead-flag',
         '--algo hske-nla1 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (without --aead, flipping ciphertext bit j flips plaintext bit j); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)'),
     'hske-nla2': ('none',
@@ -2666,12 +2690,42 @@ def _encode_sym_ct(algo, E_int, nbits, nonce_int=None, tag_int=None):
     return pem_wrap(_LABEL_CT, der)
 
 
+# TODO #444: hske-otp's ciphertext is format tag 5, SEQ(5, steps, E, nbits).
+# It records the step count -- the thing whose absence kept #444 from
+# shipping in place -- and its four items make an older build's three-item
+# format-0 reader fail to parse it rather than decrypt it at (64, 192).
+_FMT_HSKE_OTP = 5
+
+
+def _encode_otp_ct(E_int, nbits):
+    nbytes = nbits // 8
+    return pem_wrap(_LABEL_CT, der_seq(der_int(_FMT_HSKE_OTP),
+                                       der_int(nbits // 4 + 1),
+                                       der_int(E_int, nbytes),
+                                       der_int(nbits)))
+
+
+def _decode_otp_ct(path):
+    """Return (E_int, nbits) of an hske-otp ciphertext; refuse anything else."""
+    label, ints = _read_pem_ints(path)
+    if label != _LABEL_CT:
+        raise ValueError(f"Expected CIPHERTEXT PEM, got {label!r}")
+    if ints[0] != _FMT_HSKE_OTP or len(ints) != 4:
+        sys.exit("dec: not an hske-otp ciphertext (format tag 5); "
+                 "use the --algo that produced it")
+    _, _steps, E_int, nbits = ints
+    return E_int, nbits
+
+
 def _decode_sym_ct(path):
     """Return (E_int, nbits, nonce_int_or_None, tag_int_or_None)."""
     label, ints = _read_pem_ints(path)
     if label != _LABEL_CT:
         raise ValueError(f"Expected CIPHERTEXT PEM, got {label!r}")
     fmt = ints[0]
+    if fmt == _FMT_HSKE_OTP:
+        sys.exit("dec: this is an hske-otp ciphertext (format tag 5); "
+                 "use --algo hske-otp")
     if fmt == 2:
         _, nonce_int, E_int, tag_int, nbits = ints
         return E_int, nbits, nonce_int, tag_int
@@ -3085,7 +3139,7 @@ def _load_key(path):
 # every one of them refuses any other width, on the key and (at dec) on the
 # ciphertext, as #313 did for hske-nla1 before #314 gave it a width contract.
 # MIGRATING.md §27.
-_SYM_256_ALGOS = ('hske', 'hske-nla2', 'hske-nla3')
+_SYM_256_ALGOS = ('hske', 'hske-nla2', 'hske-nla3', 'hske-otp')
 
 
 # TODO #378.  Which --algo values each AEAD flag means anything for.  Every
@@ -3715,6 +3769,19 @@ def cmd_enc(args):
             v3=(algo == 'hske-duplex3')))
         return
 
+    # ── HSKE-OTP (TODO #444) ────────────────────────────────────────────────
+    if algo == 'hske-otp':
+        if not args.key:
+            sys.exit("--key required for hske-otp")
+        key_int, nbits = _load_key(args.key)
+        _sym256_ok(nbits, "enc hske-otp")
+        nbytes = nbits // 8
+        _one_block_ok(algo, len(in_bytes), nbytes)
+        P = BitArray(nbits, int.from_bytes(in_bytes.ljust(nbytes, b'\x00'), 'big'))
+        E = hske_otp_encrypt(P, BitArray(nbits, key_int))
+        _write_file(out_path, _encode_otp_ct(E.uint, nbits))
+        return
+
     # ── Symmetric algos ─────────────────────────────────────────────────────
     if algo in ('hske', 'hske-nla1', 'hske-nla2', 'hske-nla3'):
         key_path = args.key
@@ -3882,6 +3949,18 @@ def cmd_dec(args):
             sys.exit("dec: authentication tag mismatch — "
                      "ciphertext corrupt, wrong key, or wrong --ad")
         _write_file(out_path, pt)
+        return
+
+    # ── HSKE-OTP (TODO #444) ────────────────────────────────────────────────
+    if algo == 'hske-otp':
+        if not args.key:
+            sys.exit("--key required for hske-otp")
+        key_int, nbits = _load_key(args.key)
+        _sym256_ok(nbits, "dec hske-otp")
+        E_int, ct_nbits = _decode_otp_ct(getattr(args, 'in'))
+        _sym256_ok(ct_nbits, "dec hske-otp", what='ciphertext')
+        D = hske_otp_decrypt(BitArray(nbits, E_int), BitArray(nbits, key_int))
+        _write_file(out_path, D.uint.to_bytes(nbits // 8, 'big'))
         return
 
     # ── Symmetric algos ─────────────────────────────────────────────────────
@@ -5217,7 +5296,7 @@ def build_parser():
     en = sub.add_parser('enc', help='Encrypt', epilog=_no_integrity_epilog(),
                         formatter_class=argparse.RawDescriptionHelpFormatter)
     en.add_argument('--algo', required=True,
-                    choices=['hske', 'hske-nla1', 'hske-nla2', 'hske-nla3',
+                    choices=['hske', 'hske-otp', 'hske-nla1', 'hske-nla2', 'hske-nla3',
                              'hske-duplex', 'hske-duplex3',
                              'hpke', 'hpke-nl', 'hpke-nl3', 'hpke-stern-kem',
                              'hpke-rnl-kem'],
@@ -5237,7 +5316,7 @@ def build_parser():
     de = sub.add_parser('dec', help='Decrypt', epilog=_no_integrity_epilog(),
                         formatter_class=argparse.RawDescriptionHelpFormatter)
     de.add_argument('--algo', required=True,
-                    choices=['hske', 'hske-nla1', 'hske-nla2', 'hske-nla3',
+                    choices=['hske', 'hske-otp', 'hske-nla1', 'hske-nla2', 'hske-nla3',
                              'hske-duplex', 'hske-duplex3',
                              'hpke', 'hpke-nl', 'hpke-nl3', 'hpke-stern-kem',
                              'hpke-rnl-kem'],

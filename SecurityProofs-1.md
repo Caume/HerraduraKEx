@@ -242,6 +242,8 @@ The usable conclusion is therefore about the parameter rather than the protocol.
 
 **Why this is documented rather than deployed.** Changing the step count changes what every existing HSKE and HPKE ciphertext decrypts to, which is a wire-format break under the versioning rules in `CLAUDE.md`. The symmetric-ciphertext PEM records a format tag and `nbits` but no step count, so a build using an odd step count would decrypt an old ciphertext to silent garbage — HSKE has no integrity check to catch it. Any adoption therefore needs its own format tag (the tag mechanism already distinguishes the plain, nonce-carrying, and AEAD layouts) plus a `MIGRATING.md` entry, and is left to a future major version rather than taken here.
 
+**Shipped as a separate protocol (TODO #444, v22.2.0).** The odd split now runs as `--algo hske-otp` in all four CLIs, at `(65, 191)`, rather than replacing HSKE's: `hske` and `hpke` are unchanged, so no stored artifact changes meaning. Its ciphertext is format tag 5, which records the step count, so the silent-garbage hazard above cannot arise. Security test `[56]` checks this section's central quantity on the shipped code: the key map read off column by column has rank 256 at the odd split and 130 at HSKE's own, and the two-time-pad break of the previous paragraph still recovers the XOR of the plaintexts. The protocol is rated demo-only, for exactly the reason this section gives: it is as strong as a one-time pad and no stronger (`SPEC.md` §5.2, `SECURITY.md`).
+
 ---
 
 ### 1.4 FSCX\_REVOLVE\_N — Nonce-Augmented Variant

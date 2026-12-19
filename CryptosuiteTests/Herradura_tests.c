@@ -120,6 +120,9 @@
     Security test [55] appended after [54] (TODO #458):
       [55] HPKE-RNL-KEM round trip + implicit rejection + wrong key, fixed seeds  [PQC].
 
+    Security test [56] appended after [55] (TODO #444):
+      [56] HSKE-OTP odd step split: full-rank key map + one-time caveat  [SECURITY].
+
     Copyright (C) 2024-2026 Omar Alejandro Herrera Reyna
 
     This program is free software: you can redistribute it and/or modify
@@ -3849,6 +3852,70 @@ static void rnl_kem_case_seeds(int c, uint8_t d[32], uint8_t z[32], uint8_t m[32
     }
 }
 
+/* TODO #444: rank over GF(2) of `count` 32-byte big-endian rows (destroyed). */
+static int gf2_rank_rows(uint8_t rows[][32], int count)
+{
+    int r = 0, bit, i, k;
+    for (bit = 255; bit >= 0 && r < count; bit--) {
+        int byte = 31 - bit / 8, mask = 1 << (bit % 8), p = -1;
+        for (i = r; i < count; i++) if (rows[i][byte] & mask) { p = i; break; }
+        if (p < 0) continue;
+        if (p != r) for (k = 0; k < 32; k++) { uint8_t t = rows[p][k]; rows[p][k] = rows[r][k]; rows[r][k] = t; }
+        for (i = 0; i < count; i++)
+            if (i != r && (rows[i][byte] & mask))
+                for (k = 0; k < 32; k++) rows[i][k] ^= rows[r][k];
+        r++;
+    }
+    return r;
+}
+
+/* TODO #444.  Exact, not sampled: T_i read off as E(P = 0, K = e_j). */
+static void test_hske_otp(void)
+{
+    enum { CASES = 3 };
+    static uint8_t rows_otp[256][32], rows_hske[256][32];
+    BitArray zero = BA_INIT, K = BA_INIT, P = BA_INIT, P2 = BA_INIT;
+    BitArray E = BA_INIT, E2 = BA_INIT, X = BA_INIT, D = BA_INIT, Q = BA_INIT;
+    int j, c, rank_otp, rank_hske, n_rt = 0, n_2tp = 0, ok;
+
+    printf("[56] HSKE-OTP odd step split: full-rank key map + one-time caveat  [SECURITY]\n");
+    ba_zero_w(&zero, 256);
+    for (j = 0; j < 256; j++) {
+        ba_zero_w(&K, 256);
+        K.b[31 - j / 8] = (uint8_t)(1 << (j % 8));
+        hske_otp_encrypt(&zero, &K, &E);
+        memcpy(rows_otp[j], E.b, 32);
+        hske_encrypt(&zero, &K, &E);        /* the control: hske's own split */
+        memcpy(rows_hske[j], E.b, 32);
+    }
+    rank_otp = gf2_rank_rows(rows_otp, 256);
+    rank_hske = gf2_rank_rows(rows_hske, 256);
+    for (c = 0; c < CASES; c++) {
+        uint8_t bp[32], bk[32], bp2[32];
+        for (j = 0; j < 32; j++) {
+            bp[j]  = (uint8_t)(c * 37 + j);
+            bk[j]  = (uint8_t)(c * 37 + j + 64);
+            bp2[j] = (uint8_t)(c * 37 + j + 128);
+        }
+        ba_try_from_bytes(&P, bp, 32, 256);
+        ba_try_from_bytes(&K, bk, 32, 256);
+        ba_try_from_bytes(&P2, bp2, 32, 256);
+        hske_otp_encrypt(&P, &K, &E);
+        hske_otp_encrypt(&P2, &K, &E2);
+        hske_otp_decrypt(&E, &K, &D);
+        n_rt += ba_equal(&D, &P);
+        ba_xor(&X, &E, &E2);                /* key reuse: P1 ^ P2, no key */
+        hske_otp_decrypt(&X, &zero, &D);
+        ba_xor(&Q, &P, &P2);
+        n_2tp += ba_equal(&D, &Q);
+    }
+    ok = rank_otp == 256 && rank_hske == 130 && n_rt == CASES && n_2tp == CASES;
+    printf("    key-map rank: hske-otp=%d/256 (256 means no leak)  control hske=%d (130 means a 126-bit leak)\n",
+           rank_otp, rank_hske);
+    printf("    cases=%d  round-trip=%d/%d  key-reuse leaks P1^P2=%d/%d  [%s]\n\n",
+           CASES, n_rt, CASES, n_2tp, CASES, ok ? "PASS" : "FAIL");
+}
+
 static void test_rnl_kem(void)
 {
     enum { CASES = 3 };
@@ -6379,6 +6446,7 @@ int main(int argc, char *argv[])
     /* Must run BEFORE fclose(urnd_fp): it draws keys. */
     test_stern_witness_binding();
     test_rnl_kem();
+    test_hske_otp();
 
     fclose(urnd_fp);
 

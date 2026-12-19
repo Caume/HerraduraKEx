@@ -946,6 +946,7 @@ DOC_COVERAGE = {
     # The classical quartet and the NL/PQC quartet: both front doors list these.
     "hkex-gf":          ("HKEX-GF", "HKEX-GF"),
     "hske":             ("HSKE", "HSKE"),
+    "hske-otp":         ("hske-otp", "hske-otp"),
     "hpks":             ("HPKS", "HPKS"),
     "hpke":             ("HPKE", "HPKE"),
     "hske-nla1":        ("HSKE-NL-A1", "HSKE-NL-A1"),

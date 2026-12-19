@@ -4586,6 +4586,33 @@ func cmdEnc(args []string) {
 			die("enc", err)
 		}
 
+	case "hske-otp":
+		// TODO #444: format tag 5, SEQ(5, steps, E, nbits).
+		if *key == "" {
+			fmt.Fprintln(os.Stderr, "enc: --key required for hske-otp")
+			os.Exit(1)
+		}
+		keyInt, n, err := loadKey(*key)
+		if err != nil {
+			die("enc", err)
+		}
+		sym256OK(n, "enc hske-otp", "key")
+		nb := n / 8
+		oneBlockOK(*algo, len(inBytes), nb)
+		P := NewBitArray(n, new(big.Int).SetBytes(msgPad(inBytes, nb)))
+		E := HskeOtpEncrypt(P, NewBitArray(n, keyInt))
+		tag, _ := derIntSmall(5)
+		st, _ := derIntSmall(n/4 + 1)
+		ed, _ := derIntBig(E.BigInt(), nb)
+		nn, _ := derIntSmall(n)
+		seq, err := DerSeqEnc(tag, st, ed, nn)
+		if err != nil {
+			die("enc", err)
+		}
+		if err := writeString(*out, PemWrap(lblCT, seq)); err != nil {
+			die("enc", err)
+		}
+
 	case "hske", "hske-nla1", "hske-nla2", "hske-nla3":
 		if *key == "" {
 			fmt.Fprintf(os.Stderr, "enc: --key required for %s\n", *algo)
@@ -4863,6 +4890,35 @@ func cmdDec(args []string) {
 		}
 		return
 
+	case "hske-otp":
+		// TODO #444: format tag 5, SEQ(5, steps, E, nbits).
+		if *key == "" {
+			fmt.Fprintln(os.Stderr, "dec: --key required for hske-otp")
+			os.Exit(1)
+		}
+		keyInt, keyBits, err := loadKey(*key)
+		if err != nil {
+			die("dec", err)
+		}
+		sym256OK(keyBits, "dec hske-otp", "key")
+		_, ctInts, err := readPEMInts(*in)
+		if err != nil {
+			die("dec", err)
+		}
+		if len(ctInts) != 4 || bytesToInt(ctInts[0]) != 5 {
+			fmt.Fprintln(os.Stderr, "dec: not an hske-otp ciphertext (format tag 5); "+
+				"use the --algo that produced it")
+			os.Exit(1)
+		}
+		n := wireInt(ctInts[3], "n", "dec")
+		sym256OK(n, "dec hske-otp", "ciphertext")
+		E := NewBitArray(n, new(big.Int).SetBytes(ctInts[2]))
+		D := HskeOtpDecrypt(E, NewBitArray(n, keyInt))
+		if err := writeBytes(*out, D.Bytes()); err != nil {
+			die("dec", err)
+		}
+		return
+
 	case "hske", "hske-nla1", "hske-nla2", "hske-nla3":
 		if *key == "" {
 			fmt.Fprintf(os.Stderr, "dec: --key required for %s\n", *algo)
@@ -4881,6 +4937,11 @@ func cmdDec(args []string) {
 		}
 		// ctInts[0] = fmt tag; tag 1 → nonce present; tag 2 → AEAD (TODO #95)
 		fmtTag := bytesToInt(ctInts[0])
+		if fmtTag == 5 && len(ctInts) == 4 {
+			fmt.Fprintln(os.Stderr, "dec: this is an hske-otp ciphertext (format tag 5); "+
+				"use --algo hske-otp")
+			os.Exit(1)
+		}
 		if fmtTag == 2 && *algo == "hske-nla3" {
 			// HSKE-NL-A3-AEAD (TODO #430): verify-then-decrypt
 			if len(ctInts) != 5 {
@@ -7691,6 +7752,36 @@ func derFieldCheck(label string, v [][]byte, ew []int, lz []uint8) string {
 			}
 			return ""
 		}
+		if n >= 4 && n <= 4 && (F(0) == 5) {
+			if c := int64(1); n > 0 && L(0) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 0, L(0), c)
+			}
+			if c := int64(1); n > 1 && L(1) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 1, L(1), c)
+			}
+			if c := int64(2); n > 3 && L(3) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 3, L(3), c)
+			}
+			if c := int64((F(3) + 7)/8); n > 2 && L(2) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 2, L(2), c)
+			}
+			if n > 0 && lz[0] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 0)
+			}
+			if n > 1 && lz[1] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 1)
+			}
+			if n > 3 && lz[3] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 3)
+			}
+			if c := int64((F(3) + 7)/8); n > 2 && !(int64(ew[2]) == c || (lz[2] == 2 && int64(ew[2])+1 == c) || (c == 0 && ew[2] == 1 && L(2) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 2, ew[2], c)
+			}
+			if e := hkxRuleEquals(label, 1, F(1), int64(F(3)/4 + 1)); e != "" {
+				return e
+			}
+			return ""
+		}
 		if n >= 4 && n <= 4 {
 			if c := int64(1); n > 0 && L(0) > c {
 				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 0, L(0), c)
@@ -8014,6 +8105,8 @@ var paramLevelNotes = map[string]string{
 var encIntegrity = map[string][2]string{
 	"hske": {"none",
 		"--algo hske has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping ciphertext bit j flips plaintext bits j and j +/- n/4 under every key); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"},
+	"hske-otp": {"none",
+		"--algo hske-otp has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping ciphertext bit j flips a fixed 85-bit pattern of plaintext bits under every key; and the key is ONE-TIME: two ciphertexts under one key give away the XOR of their plaintexts); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"},
 	"hske-nla1": {"aead-flag",
 		"--algo hske-nla1 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (without --aead, flipping ciphertext bit j flips plaintext bit j); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"},
 	"hske-nla2": {"none",
@@ -8125,23 +8218,25 @@ required):
   cred-verify          --cred --issuer --min-rounds --msg --proof --pubkey
                        --rounds
   dec                  --ad --algo --in --key --out
-                       --algo: hske hske-nla1 hske-nla2 hske-nla3 hske-duplex
-                               hske-duplex3 hpke hpke-nl hpke-nl3
+                       --algo: hske hske-otp hske-nla1 hske-nla2 hske-nla3
+                               hske-duplex hske-duplex3 hpke hpke-nl hpke-nl3
                                hpke-stern-kem hpke-rnl-kem
-                       NO INTEGRITY (TODO #414): hske hske-nla1 (unless --aead)
-                               hske-nla2 hske-nla3 (unless --aead) hpke hpke-nl
-                               hpke-nl3 hpke-stern-kem hpke-rnl-kem
+                       NO INTEGRITY (TODO #414): hske hske-otp hske-nla1
+                               (unless --aead) hske-nla2 hske-nla3 (unless
+                               --aead) hpke hpke-nl hpke-nl3 hpke-stern-kem
+                               hpke-rnl-kem
   decfile              --algo --in --key --out
                        --algo: hske-nla1
   dgst                 --algo --in --out
                        --algo: hfscx-256 hfscx-256-ds
   enc                  --ad --aead --algo --in --key --out --pubkey
-                       --algo: hske hske-nla1 hske-nla2 hske-nla3 hske-duplex
-                               hske-duplex3 hpke hpke-nl hpke-nl3
+                       --algo: hske hske-otp hske-nla1 hske-nla2 hske-nla3
+                               hske-duplex hske-duplex3 hpke hpke-nl hpke-nl3
                                hpke-stern-kem hpke-rnl-kem
-                       NO INTEGRITY (TODO #414): hske hske-nla1 (unless --aead)
-                               hske-nla2 hske-nla3 (unless --aead) hpke hpke-nl
-                               hpke-nl3 hpke-stern-kem hpke-rnl-kem
+                       NO INTEGRITY (TODO #414): hske hske-otp hske-nla1
+                               (unless --aead) hske-nla2 hske-nla3 (unless
+                               --aead) hpke hpke-nl hpke-nl3 hpke-stern-kem
+                               hpke-rnl-kem
   encfile              --algo --in --key --out
                        --algo: hske-nla1
   genpkey              --algo --bits --kdf-iterations --level --out

@@ -55,23 +55,25 @@ final class CliFlagTable {
         "  cred-prove           --in --msg --out --rounds\n" +
         "  cred-verify          --cred --issuer --min-rounds --msg --proof --pubkey\n" +
         "  dec                  --ad --algo --in --key --out\n" +
-        "                       --algo: hske hske-nla1 hske-nla2 hske-nla3 hske-duplex\n" +
-        "                               hske-duplex3 hpke hpke-nl hpke-nl3\n" +
+        "                       --algo: hske hske-otp hske-nla1 hske-nla2 hske-nla3\n" +
+        "                               hske-duplex hske-duplex3 hpke hpke-nl hpke-nl3\n" +
         "                               hpke-stern-kem hpke-rnl-kem\n" +
-        "                       NO INTEGRITY (TODO #414): hske hske-nla1 (unless --aead)\n" +
-        "                               hske-nla2 hske-nla3 (unless --aead) hpke hpke-nl\n" +
-        "                               hpke-nl3 hpke-stern-kem hpke-rnl-kem\n" +
+        "                       NO INTEGRITY (TODO #414): hske hske-otp hske-nla1\n" +
+        "                               (unless --aead) hske-nla2 hske-nla3 (unless\n" +
+        "                               --aead) hpke hpke-nl hpke-nl3 hpke-stern-kem\n" +
+        "                               hpke-rnl-kem\n" +
         "  decfile              --algo --in --key --out\n" +
         "                       --algo: hske-nla1\n" +
         "  dgst                 --algo --in --out\n" +
         "                       --algo: hfscx-256 hfscx-256-ds\n" +
         "  enc                  --ad --aead --algo --in --key --out --pubkey\n" +
-        "                       --algo: hske hske-nla1 hske-nla2 hske-nla3 hske-duplex\n" +
-        "                               hske-duplex3 hpke hpke-nl hpke-nl3\n" +
+        "                       --algo: hske hske-otp hske-nla1 hske-nla2 hske-nla3\n" +
+        "                               hske-duplex hske-duplex3 hpke hpke-nl hpke-nl3\n" +
         "                               hpke-stern-kem hpke-rnl-kem\n" +
-        "                       NO INTEGRITY (TODO #414): hske hske-nla1 (unless --aead)\n" +
-        "                               hske-nla2 hske-nla3 (unless --aead) hpke hpke-nl\n" +
-        "                               hpke-nl3 hpke-stern-kem hpke-rnl-kem\n" +
+        "                       NO INTEGRITY (TODO #414): hske hske-otp hske-nla1\n" +
+        "                               (unless --aead) hske-nla2 hske-nla3 (unless\n" +
+        "                               --aead) hpke hpke-nl hpke-nl3 hpke-stern-kem\n" +
+        "                               hpke-rnl-kem\n" +
         "  encfile              --algo --in --key --out\n" +
         "                       --algo: hske-nla1\n" +
         "  genpkey              --algo --bits --kdf-iterations --level --out\n" +

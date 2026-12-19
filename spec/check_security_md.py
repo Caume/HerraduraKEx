@@ -51,6 +51,7 @@ ROW_PROTOCOLS = {
     "HPKE":                                 ["hpke"],
     "HPKS-NL / HPKE-NL":                    ["hpks-nl", "hpke-nl"],
     "HSKE":                                 ["hske"],          # two rows, one per attack model
+    "HSKE-OTP":                             ["hske-otp"],
     "HSKE-NL-A1":                           ["hske-nla1"],
     "HSKE-NL-A2":                           ["hske-nla2"],
     "HSKE-Duplex":                          ["hske-duplex"],

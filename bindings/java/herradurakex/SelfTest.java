@@ -35,8 +35,9 @@ import java.security.SecureRandom;
  * [26] hpks_stern_ring [27] rnl_m_blind_guard [28] zkp_nl_zkboo
  * [29] zkp_nl_zkbpp [30] rnl_sigma [31] hcred_kkw
  * [32] qcmdpc_weak_key_screen [33] hske_nl_aead
- * [34] qcprf_seed_expansion [35] stern_witness_binding [37] rnl_kem.
- * New checks append at [38]
+ * [34] qcprf_seed_expansion [35] stern_witness_binding [37] rnl_kem
+ * [38] hske_otp.
+ * New checks append at [39]
  * onward; a check's
  * number is never reassigned once given, matching TODO.md/TODO_DONE.md's
  * own numbering discipline (TODO #154).
@@ -61,6 +62,21 @@ public final class SelfTest {
         StringBuilder sb = new StringBuilder(b.length * 2);
         for (byte x : b) sb.append(String.format("%02x", x));
         return sb.toString();
+    }
+
+    /** Rank over GF(2) of integers read as bit vectors (TODO #444). */
+    private static int gf2Rank(BigInteger[] rows) {
+        java.util.Map<Integer, BigInteger> piv = new java.util.HashMap<>();
+        int r = 0;
+        for (BigInteger v : rows) {
+            while (v.signum() != 0) {
+                int h = v.bitLength() - 1;
+                BigInteger q = piv.get(h);
+                if (q == null) { piv.put(h, v); r++; break; }
+                v = v.xor(q);
+            }
+        }
+        return r;
     }
 
     public static void main(String[] args) {
@@ -1422,6 +1438,46 @@ public final class SelfTest {
                 System.out.println("FAIL [37] rnl_kem (roundTrip=" + nRt + " zIgnored=" + nZi
                         + " rejDiffers=" + nRd + " rejDeterministic=" + nRdet
                         + " rejZDependent=" + nRz + " wrongKey=" + nWk + " of " + cases + ")");
+                fails++;
+            }
+        }
+
+        // [38] HSKE-OTP (TODO #444): the shared [56] row in this port's
+        // numbering.  Exact: T_i read off as E(P = 0, K = e_j), its rank
+        // against hske's own split as the control, then the round trip and
+        // the key-reuse leak.
+        {
+            final int cases = 3;
+            BitArray zero = BitArray.fromBytes(new byte[32], 256);
+            BigInteger[] rowsOtp = new BigInteger[256], rowsHske = new BigInteger[256];
+            for (int j = 0; j < 256; j++) {
+                byte[] kb = new byte[32];
+                kb[31 - j / 8] = (byte) (1 << (j % 8));
+                BitArray k = BitArray.fromBytes(kb, 256);
+                rowsOtp[j] = Herradura.hskeOtpEncrypt(zero, k).toBigInteger();
+                rowsHske[j] = Herradura.hskeEncrypt(zero, k).toBigInteger();
+            }
+            int rankOtp = gf2Rank(rowsOtp), rankHske = gf2Rank(rowsHske);
+            int nRt = 0, n2tp = 0;
+            for (int c = 0; c < cases; c++) {
+                byte[] bp = new byte[32], bk = new byte[32], bp2 = new byte[32];
+                for (int j = 0; j < 32; j++) {
+                    bp[j] = (byte) (c * 37 + j);
+                    bk[j] = (byte) (c * 37 + j + 64);
+                    bp2[j] = (byte) (c * 37 + j + 128);
+                }
+                BitArray p = BitArray.fromBytes(bp, 256), k = BitArray.fromBytes(bk, 256);
+                BitArray p2 = BitArray.fromBytes(bp2, 256);
+                BitArray e = Herradura.hskeOtpEncrypt(p, k), e2 = Herradura.hskeOtpEncrypt(p2, k);
+                if (Herradura.hskeOtpDecrypt(e, k).toBigInteger().equals(p.toBigInteger())) nRt++;
+                if (Herradura.hskeOtpDecrypt(e.xor(e2), zero).toBigInteger()
+                        .equals(p.xor(p2).toBigInteger())) n2tp++;
+            }
+            if (rankOtp == 256 && rankHske == 130 && nRt == cases && n2tp == cases) {
+                System.out.println("PASS [38] hske_otp");
+            } else {
+                System.out.println("FAIL [38] hske_otp (rankOtp=" + rankOtp + " rankHske=" + rankHske
+                        + " roundTrip=" + nRt + " keyReuse=" + n2tp + " of " + cases + ")");
                 fails++;
             }
         }

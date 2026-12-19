@@ -296,8 +296,15 @@ delta() { python3 -c "import sys;a=open(sys.argv[1],'rb').read();b=open(sys.argv
 # n = 256: bit 77 alone for hske-nla1 (E = P xor keystream), else bits 77 and
 # 77 +/- 64 (the E-part of fscx_revolve is M^(3n/4) = M^(n/4) = I + ROL^64 +
 # ROR^64, since M^(n/2) = I and squaring is linear over GF(2)).
+# hske-otp (TODO #444) decrypts with r = 3n/4 - 1 = 191 steps, so its pattern is
+# M^191 e_77, computed here from M = I + ROL + ROR alone (85 bits, not 3).
 pattern() { python3 -c "import sys
-v = 1 << 77 if sys.argv[1] == 'hske-nla1' else (1 << 77) | (1 << 141) | (1 << 13)
+R = lambda x, k: ((x << k) | (x >> (256 - k))) & ((1 << 256) - 1)
+if sys.argv[1] == 'hske-nla1': v = 1 << 77
+elif sys.argv[1] == 'hske-otp':
+    v = 1 << 77
+    for _ in range(191): v = v ^ R(v, 1) ^ R(v, 255)
+else: v = (1 << 77) | (1 << 141) | (1 << 13)
 print(v.to_bytes(32, 'big').hex())" "$1"; }
 # warned FILE SUB ALGO -- FILE holds exactly the table's warning line for SUB
 warned() { local w; w="$2: warning: $(integ "$3" warning)"; [ -n "$(integ "$3" warning)" ] && grep -qxF -- "$w" "$1"; }
