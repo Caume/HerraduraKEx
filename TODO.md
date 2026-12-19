@@ -70,6 +70,25 @@ Before deciding, answer in a short analysis (a new SecurityProofs section):
 HPKE-Stern-KEM with it, or keep BIKE only.  Do #447 first either way: its FO work
 carries over.
 
+**The analysis exists as of v22.1.1** -- SecurityProofs-10.md §11.100, gated by
+`SecurityProofsCode/hqc_evaluation.py`.  In brief:
+
+- **Which HQC.**  Specification v5.1 (2026-11-09), provisionally: FIPS 207 has no draft
+  yet, and v5.0 and v5.1 each changed every KAT.
+- **Failure bound.**  Analytic only GIVEN a model.  Under Model 1, HQC-1 is 2^-117.4,
+  short of 2^-128.  Model 2 gives the published 2^-127.9, also just short.  v5.0 cleared
+  the bar under Model 1, and v5.1 gave that up.  A sender-chosen error cannot reach the
+  model, because the FO transform re-encrypts.
+- **Hardness.**  2^129.8 against BIKE-128's 2^128.3, on §11.8.9's calibrated model.
+- **Constant time.**  Table-free RS decoding, branch-free RM arg-max, masked samplers
+  and masked selection in C; the other three ports cannot promise it.
+- **Testing and hashes.**  A reference differential needs bit-for-bit HQC, which needs
+  FIPS 202 (absent from every port).  The HFSCX-256-DS route (0x1A-0x1F free) can be
+  checked only at the code layer.
+- **Cost.**  MINOR to add, MAJOR to replace; about 3x HPKE-Stern-KEM's ciphertext.
+
+What is left is the decision.
+
 Status: **OPEN**
 
 ---

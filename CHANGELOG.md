@@ -2,6 +2,43 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [22.1.1] - 2026-12-18
+
+**TODO #454: HQC evaluated as a second code-based KEM (analysis only; #454 stays open
+for the decision).**  SecurityProofs-10.md gains §11.100, gated by the new
+`SecurityProofsCode/hqc_evaluation.py` (findings gates: 136).  #454 hoped HQC's computed
+failure rate would remove HPKE-Stern-KEM's second Demo-only reason, a 2^-128 borrowed
+from simulations of BIKE's decoder.  The answer is: partly.
+
+- **Which HQC.**  No FIPS 207 draft exists yet, so the pin is the HQC team's
+  specification v5.1 (2026-11-09), provisionally.  v5.0 and v5.1 each broke every
+  known-answer vector, and v5.1 raised HQC-1's weights five weeks ago.  The gate checks
+  the pinned tables against each other: n is the smallest primitive prime above the
+  code length at all three levels, and the size formula reproduces 2241 / 4433 B.
+- **The failure bound is analytic only given a model of the error.**  The gate
+  recomputes the exact per-coordinate law and the inner Reed–Muller bound, reproducing
+  the spec's Tables 12 and 14 to 0.01 bits.  Under Model 1 (independent coordinates,
+  which the spec calls conservative), HQC-1 reaches 2^-117.4, short of the FO bar of
+  2^-128.  The published 2^-127.9 holds only under Model 2 (EUROCRYPT 2026, validated by
+  simulation), and is itself 0.1 bit above the bar.  v5.0 cleared 2^-128 under Model 1
+  (2^-132.9).  v5.1 spent the new model's margin on attack cost, so choosing v5.1 means
+  choosing Model 2.  What HQC genuinely improves on is that the simulated object involves
+  no decoder: any correct RS/RM decoder fails on the same inputs, so a reimplementation
+  inherits the rate, which BIKE's iterative decoder can never offer.
+- **Hardness.**  On §11.8.9's calibrated ISD model, HQC-1 costs 2^129.8 against
+  BIKE-128's 2^128.3.  HQC's key recovery earns only DOOM's sqrt(n), not BIKE's full r,
+  because its key solves a decoding problem rather than being a codeword.
+- **Hashes.**  No shipped port has Keccak-f[1600], SHA3 or SHAKE.  Bit-for-bit HQC, which
+  #454's own test plan of a reference differential needs, requires FIPS 202 in four
+  ports.  The HFSCX-256-DS route (tags 0x1A-0x1F are free) gives something HQC-shaped
+  that the reference can check only at the code layer.
+- **Constant time.**  §11.100.4 lists what a C port must do (table-free Reed–Solomon,
+  branch-free Hadamard arg-max, masked samplers, masked selection) by analogy with
+  TODO #448.  Go, Java and Python cannot promise it.
+
+No rating moves and no shipped code changes.  The decision #454 names (add HQC, replace
+HPKE-Stern-KEM, or keep BIKE only) is the maintainer's.
+
 ## [22.1.0] - 2026-12-18
 
 **TODO #455: HPKE-RNL-KEM ships as `--algo hpke-rnl-kem` (MINOR; rated research).**
