@@ -267,7 +267,11 @@ _TEST_DRAWS = {
     "python": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
                19, 20, 21, 22, 23, 24, 25, 26, 28, 30, 31, 32, 33, 34, 35, 36,
                37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51,
-               53, 54],
+               53, 54,
+               # [55] (TODO #458) is DETERMINISTIC -- fixed-seed cases -- and is
+               # here only because the detector matches rnl_kem_keygen( even
+               # with explicit seeds; every trial must succeed (exact).
+               55],
     # [36] is in Bench.java, not SelfTest.java (TODO #333).  It is the only
     # cell in this table that lives outside its language's single harness
     # file, which is why NUMBERED_TEST_FILES now takes a tuple of paths.
@@ -1653,6 +1657,17 @@ _REJECTION_BASES = {
                "same basis: another message and one changed byte are refused "
                "unless HFSCX-256 collides, and the wrong secret by the "
                "signer's syndrome check"},
+    # ── HPKE-RNL-KEM (TODO #458) ──
+    ("python", 55): {"basis": "hash-binding", "bits": 256,
+        "why": "PYTHON ONLY, because only its spelling trips the screen; "
+               "DETERMINISTIC fixed-seed cases, so no coin decides anything; "
+               "the detector lists it only because rnl_kem_keygen( matches.  "
+               "A tampered ciphertext's key differs from the honest one unless "
+               "KDF(z, H(ct')) = KDF(kbar, H(ct)), an HFSCX-256-DS(0x18) "
+               "collision; the z-dependence and wrong-key axes are the same "
+               "width.  Re-encryption reproducing a flipped ciphertext is "
+               "impossible here (both fields pack exactly, so every flip moves "
+               "a coefficient, and re-encryption is a function of m)"},
     # ── RATED: a fresh coin decides whether the bad input is detectable ──
     ("java", 36): {"basis": "sampled-accept-control", "bits": None,
         "why": "Java's [36] is the shared [54] row in that port's own "
@@ -2266,6 +2281,7 @@ _VERDICT_FINGERPRINTS = {
     ("c", 49): "60f6315c3a", ("c", 50): "9aa82856a7",
     ("c", 51): "1de8b648fe", ("c", 52): "71897dda69",
     ("c", 53): "92157824af", ("c", 54): "79394d4766",
+    ("c", 55): "b8618c37f7",
     # go
     ("go", 1): "10a9b5fc23", ("go", 2): "4ce634b424",
     ("go", 3): "f64d30ce54", ("go", 4): "48457c0dad",
@@ -2294,6 +2310,7 @@ _VERDICT_FINGERPRINTS = {
     ("go", 49): "01eca4540f", ("go", 50): "785c8baf28",
     ("go", 51): "01eca4540f", ("go", 52): "none",
     ("go", 53): "6c1ccbfd37", ("go", 54): "7f6e9178dc",
+    ("go", 55): "6bb7b0ecf8",
     # python
     ("python", 1): "db6ea492b7", ("python", 2): "8d558e9edf",
     ("python", 3): "4659f77207", ("python", 4): "e9725e3831",
@@ -2322,6 +2339,7 @@ _VERDICT_FINGERPRINTS = {
     ("python", 49): "a9d13b319a", ("python", 50): "4f6ccba4ce",
     ("python", 51): "9ee4fb2c2e", ("python", 52): "dfe56e60f6",
     ("python", 53): "ef00553191", ("python", 54): "2a6ff16e31",
+    ("python", 55): "2ebd6afbac",
     # java
     ("java", 1): "41d245afc5", ("java", 2): "2755b3f41c",
     ("java", 3): "1d765f8693", ("java", 4): "d21830647b",
@@ -2341,6 +2359,7 @@ _VERDICT_FINGERPRINTS = {
     ("java", 31): "04dd85e615", ("java", 32): "b3eefc3e48",
     ("java", 33): "d333f1c82b", ("java", 34): "f548811911",
     ("java", 35): "ff38ed8c50", ("java", 36): "b9a6532175",
+    ("java", 37): "3ac05387a2",
 }
 
 

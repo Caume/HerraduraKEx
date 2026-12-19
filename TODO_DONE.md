@@ -30684,3 +30684,28 @@ rows, plus the tagged expander), or record that the ring will not carry a KEM an
 this.  Nothing ships until that is made.
 
 Status: **DONE v22.1.0** — built as `--algo hpke-rnl-kem` (research) at (p, T) = (1024, 8) in all four ports and CLIs; SPEC.md §9.5, SECURITY.md row, operation-replay pins, CliTest/test_rnl_kem.sh; tags 0x16–0x19 held to it by qcmdpc_fo_hash.py.
+
+---
+
+### #458: HPKE-RNL-KEM follow-ups — a numbered suite test and pinned KAT/pem artifacts
+
+#455 shipped `--algo hpke-rnl-kem` (v22.1.0) covered by `KAT/` replay pins and
+`CliTest/test_rnl_kem.sh`, but two pieces of the usual coverage were left out and
+recorded only in the closing report:
+
+1. **No numbered suite test.**  The C/Go/Python harnesses and Java's `SelfTest` say
+   nothing about the KEM, so a regression in one port's suite code is caught only by
+   the CLI layer.  Add a shared numbered test asserting, at the deployed parameters:
+   round trips across several keys, that a tampered ciphertext's key is deterministic,
+   differs from the honest key and depends on the rejection seed `z` (implicit
+   rejection reached, not the success path), and that a wrong private key gives a
+   different key.  Make the verdict exact (fixed seeds) rather than sampled.
+2. **No pinned `KAT/pem/` files** for `HERRADURA HPKE-RNL-KEM {PRIVATE KEY, PUBLIC
+   KEY, CIPHERTEXT}`.  `test_rnl_kem.sh` checks the CLIs against EACH OTHER, which
+   misses a drift all four make together (#284's reasoning for the Stern-KEM set).
+   Pin a key, a decodable ciphertext and an implicit-rejection ciphertext with its
+   pinned garbage output, and have `test_kat_pem.sh` hold all four CLIs to them.
+
+No wire or CLI change.  PATCH.
+
+Status: **DONE v22.1.2** — security test `[55]` (Java `[37]`) in all four ports, exact verdict; `KAT/pem/rkem_*` pinned and consumed by all four CLIs in `test_kat_pem.sh`.

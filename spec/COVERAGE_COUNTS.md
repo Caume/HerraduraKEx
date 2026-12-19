@@ -21,7 +21,7 @@ named tool prints.
 | rates evaluated from source | 7 | `spec/check_language_parity.py` (`_SAMPLED_TEST_RATES`, TODO #319) |
 | rate mechanisms measured | 7 | `spec/check_language_parity.py` (`_RATE_MECHANISMS`, TODO #320) |
 | argued rows with measured evidence | 2 | `spec/check_language_parity.py` (`_ARGUED_MEASUREMENTS`, TODO #321) |
-| rejection cells with a stated basis | 34 | `spec/check_language_parity.py` (`_REJECTION_BASES`, TODO #322) |
+| rejection cells with a stated basis | 35 | `spec/check_language_parity.py` (`_REJECTION_BASES`, TODO #322) |
 | gated harnesses the sampled-test axis reads | 3 | `spec/check_language_parity.py` (`_REDUCED_HARNESSES`, beyond the four main ones, TODO #323) |
 | pinned leaf samplers | 4 | `spec/check_language_parity.py` (`KAT/sampler_replay.json`, TODO #296) |
 | pinned whole operations | 15 | `spec/check_language_parity.py` (`KAT/operation_replay.json`, TODO #297) |

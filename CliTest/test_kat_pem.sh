@@ -181,6 +181,41 @@ for lang in py c go java; do
              "rejection must NOT report; that signal was the GJS oracle"
         fail=$((fail + 1))
     fi
+
+    # ── HPKE-RNL-KEM (TODO #458) ──────────────────────────────────────────────
+    # The same three checks for the same reason: test_rnl_kem.sh holds the CLIs
+    # to EACH OTHER, and these hold them to fixed bytes.  The public key is
+    # RE-DERIVED from d (the private key carries no b), so pkey --pubout pins
+    # the whole keygen -- the seed expander, the CBD sampler, the ring product
+    # and the 10-bit rounding -- not merely the encoder.
+    if $CLI pkey --in "$K/rkem_priv.pem" --pubout \
+            --out "$TMP/${lang}_rkem_pub.pem" >/dev/null 2>&1; then
+        check "$lang rnl-kem pkey --pubout" "$K/rkem_pub.pem" "$TMP/${lang}_rkem_pub.pem"
+    else
+        echo "FAIL $lang rnl-kem pkey --pubout: command failed"; fail=$((fail + 1))
+    fi
+
+    if $CLI dec --algo hpke-rnl-kem --key "$K/rkem_priv.pem" \
+            --in "$K/rkem_ct.pem" --out "$TMP/${lang}_rkem_pt.bin" >/dev/null 2>&1; then
+        check "$lang rnl-kem dec (decapsulates)" "$K/message_rkem.bin" "$TMP/${lang}_rkem_pt.bin"
+    else
+        echo "FAIL $lang rnl-kem dec: command failed"; fail=$((fail + 1))
+    fi
+
+    # Implicit rejection: a well-formed encapsulation to ANOTHER key, so
+    # re-encryption fails and the key is KDF(z, H(u||v)).  dec exits 0 and
+    # writes garbage; the garbage is pinned (generate_pem_kat.py asserts it IS
+    # the rejection formula's key, not merely a different one).
+    if $CLI dec --algo hpke-rnl-kem --key "$K/rkem_priv.pem" \
+            --in "$K/rkem_reject_ct.pem" \
+            --out "$TMP/${lang}_rkem_rej.bin" >/dev/null 2>&1; then
+        check "$lang rnl-kem dec (implicit rejection)" \
+              "$K/message_rkem_reject.bin" "$TMP/${lang}_rkem_rej.bin"
+    else
+        echo "FAIL $lang rnl-kem dec (implicit rejection): command failed — a" \
+             "rejection must NOT report"
+        fail=$((fail + 1))
+    fi
 done
 
 echo

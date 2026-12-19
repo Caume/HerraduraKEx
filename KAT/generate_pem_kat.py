@@ -68,6 +68,20 @@ a FIXED VALUE instead.  The ciphertext is a well-formed encapsulation to a
 DIFFERENT key (the same construction #235's own tests use), so it exercises the
 rejection path rather than the DER reader.
 
+And, ring-size-independent (TODO #458) -- HPKE-RNL-KEM, at the deployed
+(n, q, p, T) = (1024, 65537, 1024, 8).  The same shape as the Stern-KEM set,
+for the same reason: test_rnl_kem.sh checks the four CLIs against EACH OTHER,
+which cannot see a drift all four make together:
+
+    rkem_priv.pem            HPKE-RNL-KEM PRIVATE KEY  (d, z)
+    rkem_pub.pem             HPKE-RNL-KEM PUBLIC KEY   (seed_a, b) -- every
+                             CLI's `pkey --pubout` must REPRODUCE it from d
+    rkem_ct.pem              (u, v, E) that decapsulates, plus message_rkem.bin
+    rkem_reject_ct.pem       a well-formed encapsulation to a DIFFERENT key, so
+                             re-encryption fails and decap returns
+                             KDF(z, H(u||v)); message_rkem_reject.bin is the
+                             garbage `dec` must write under that key, pinned
+
 And, ring-size-independent (TODO #268):
 
     enc_priv_zero_{ct,tag}.pem  envelopes with a leading 0x00 in the salt, the
@@ -285,6 +299,56 @@ def build_kem() -> dict:
     }
 
 
+# TODO #458's HPKE-RNL-KEM artifacts.  rnl_kem_keygen and rnl_kem_encap take
+# their seeds as ARGUMENTS, so the set is regenerate-and-diff checkable like the
+# Stern-KEM one.  The seeds are fixed byte strings, not os.urandom.
+RKEM_D = bytes(range(0x00, 0x20))
+RKEM_Z = bytes(range(0x20, 0x40))
+RKEM_OTHER_D = bytes(range(0x40, 0x60))    # the key we do NOT hold
+RKEM_OTHER_Z = bytes(range(0x60, 0x80))
+RKEM_M = bytes(range(0x80, 0xA0))
+RKEM_REJECT_M = bytes(range(0xA0, 0xC0))
+RKEM_MESSAGE = b"HerraduraKEx TODO #458 RNL-KEM KAT!!!!!"
+
+
+def build_rkem() -> dict:
+    """One decapsulating ciphertext and one that must be implicitly rejected."""
+    kb = suite.KEYBITS // 8
+    pt = RKEM_MESSAGE[:kb].ljust(kb, b"\0")
+    pt_ba = suite.BitArray(suite.KEYBITS, int.from_bytes(pt, "big"))
+
+    pk, sk = suite.rnl_kem_keygen(RKEM_D, RKEM_Z)
+    other_pk, _other_sk = suite.rnl_kem_keygen(RKEM_OTHER_D, RKEM_OTHER_Z)
+
+    # (a) the decapsulating case.
+    ct, k = suite.rnl_kem_encap(pk, RKEM_M)
+    assert suite.rnl_kem_decap(sk, ct) == k, "TODO #458: the pinned ciphertext does not decapsulate"
+    E = suite.fscx_revolve(pt_ba, suite.BitArray(suite.KEYBITS, int.from_bytes(k, "big")),
+                           suite.I_VALUE)
+
+    # (b) implicit rejection: addressed to other_pk, decapsulated with OUR key.
+    # Re-encryption cannot reproduce it, so the key MUST be the rejection
+    # formula -- asserted here against it, not merely "different".
+    rej_ct, rej_k_sender = suite.rnl_kem_encap(other_pk, RKEM_REJECT_M)
+    rej_k = suite.rnl_kem_decap(sk, rej_ct)
+    assert rej_k == suite._rnl_kem_kdf(RKEM_Z, rej_ct), \
+        "TODO #458: the rejection ciphertext did not take the implicit-rejection path"
+    assert rej_k != rej_k_sender, "TODO #458: rejection case agreed with the sender"
+    rej_E = suite.fscx_revolve(pt_ba, suite.BitArray(suite.KEYBITS, int.from_bytes(rej_k_sender, "big")),
+                               suite.I_VALUE)
+    rej_out = suite.fscx_revolve(rej_E, suite.BitArray(suite.KEYBITS, int.from_bytes(rej_k, "big")),
+                                 suite.R_VALUE)
+
+    return {
+        "rkem_priv.pem": cli._encode_rkem_privkey(sk),
+        "rkem_pub.pem": cli._encode_rkem_pubkey(pk),
+        "rkem_ct.pem": cli._encode_rkem_ct(ct, E.uint),
+        "rkem_reject_ct.pem": cli._encode_rkem_ct(rej_ct, rej_E.uint),
+        "message_rkem.bin": pt,
+        "message_rkem_reject.bin": rej_out.uint.to_bytes(kb, "big"),
+    }
+
+
 # TODO #430's pinned HSKE-NL-A3-AEAD ciphertext.  The nonce is the input a KAT
 # supplies in place of os.urandom.
 NLA3_AEAD_NONCE = bytes(range(0x30, 0x50))
@@ -321,6 +385,7 @@ def build_all() -> dict:
     kb64 = cli._rnl_session_bits(64) // 8
     out["message_n64.bin"] = MESSAGE[:kb64].ljust(kb64, b"\0")
     out.update(build_kem())
+    out.update(build_rkem())
     return out
 
 

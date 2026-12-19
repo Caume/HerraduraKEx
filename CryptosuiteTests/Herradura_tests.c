@@ -117,6 +117,9 @@
     Security test [44] appended after benchmarks to preserve [32]–[43] numbering:
       [44] HCRED hybrid credential: completeness + tamper/replay rejection  [PQC-EXT].
 
+    Security test [55] appended after [54] (TODO #458):
+      [55] HPKE-RNL-KEM round trip + implicit rejection + wrong key, fixed seeds  [PQC].
+
     Copyright (C) 2024-2026 Omar Alejandro Herrera Reyna
 
     This program is free software: you can redistribute it and/or modify
@@ -3830,6 +3833,60 @@ static void test_stern_witness_binding(void)
            RK, ring_ok, dups, RND + 1, ok ? "PASS" : "FAIL");
 }
 
+/* [55] HPKE-RNL-KEM (TODO #458).  EXACT: three fixed-seed cases whose seeds
+ * are a byte formula all four ports compute identically -- round trip, z
+ * ignored on the success path, implicit rejection (differs, deterministic,
+ * z-dependent) and wrong key.  See the Python harness's [55] for the full
+ * statement of each assertion. */
+static void rnl_kem_case_seeds(int c, uint8_t d[32], uint8_t z[32], uint8_t m[32], uint8_t d_other[32])
+{
+    int j;
+    for (j = 0; j < 32; j++) {
+        d[j]       = (uint8_t)((c * 37 + j) & 0xFF);
+        z[j]       = (uint8_t)((c * 37 + j + 64) & 0xFF);
+        m[j]       = (uint8_t)((c * 37 + j + 128) & 0xFF);
+        d_other[j] = (uint8_t)((c * 37 + j + 192) & 0xFF);
+    }
+}
+
+static void test_rnl_kem(void)
+{
+    enum { CASES = 3 };
+    static uint8_t pk[RNL_KEM_PKBYTES], pk_o[RNL_KEM_PKBYTES];
+    static uint8_t ct[RNL_KEM_CTBYTES], bad[RNL_KEM_CTBYTES];
+    uint8_t sk[RNL_KEM_SKBYTES], sk_o[RNL_KEM_SKBYTES], sk_z2[RNL_KEM_SKBYTES];
+    uint8_t d[32], z[32], m[32], d_other[32];
+    uint8_t K[RNL_KEM_SSBYTES], K1[RNL_KEM_SSBYTES], Kx[RNL_KEM_SSBYTES];
+    const int flips[CASES] = { 0, RNL_KEM_UBYTES + 20, RNL_KEM_CTBYTES - 1 };
+    int n_rt = 0, n_zi = 0, n_rd = 0, n_rdet = 0, n_rz = 0, n_wk = 0, c, j, ok;
+
+    printf("[55] HPKE-RNL-KEM round trip + implicit rejection + wrong key  [PQC]\n");
+    for (c = 0; c < CASES; c++) {
+        rnl_kem_case_seeds(c, d, z, m, d_other);
+        rnl_kem_keygen_det(pk, sk, d, z);
+        rnl_kem_keygen_det(pk_o, sk_o, d_other, z);
+        memcpy(sk_z2, d, 32);
+        for (j = 0; j < 32; j++) sk_z2[32 + j] = (uint8_t)(z[j] ^ 0xFF);
+        rnl_kem_encap_det(ct, K, pk, m);
+        memcpy(bad, ct, sizeof bad);
+        bad[flips[c]] ^= 0x01;
+        rnl_kem_decap(K1, sk, bad);
+        rnl_kem_decap(Kx, sk, ct);     n_rt   += memcmp(Kx, K, sizeof K) == 0;
+        rnl_kem_decap(Kx, sk_z2, ct);  n_zi   += memcmp(Kx, K, sizeof K) == 0;
+                                       n_rd   += memcmp(K1, K, sizeof K) != 0;
+        rnl_kem_decap(Kx, sk, bad);    n_rdet += memcmp(Kx, K1, sizeof K) == 0;
+        rnl_kem_decap(Kx, sk_z2, bad); n_rz   += memcmp(Kx, K1, sizeof K) != 0;
+        rnl_kem_decap(Kx, sk_o, ct);   n_wk   += memcmp(Kx, K, sizeof K) != 0;
+    }
+    ok = n_rt == CASES && n_zi == CASES && n_rd == CASES && n_rdet == CASES &&
+         n_rz == CASES && n_wk == CASES;
+    printf("    cases=%d  round-trip=%d/%d  z-ignored-on-success=%d/%d\n",
+           CASES, n_rt, CASES, n_zi, CASES);
+    printf("    rejection: differs=%d/%d  deterministic=%d/%d  z-dependent=%d/%d  "
+           "wrong-key differs=%d/%d  [%s]\n\n",
+           n_rd, CASES, n_rdet, CASES, n_rz, CASES, n_wk, CASES, ok ? "PASS" : "FAIL");
+}
+
 /* [20] HPKS-Ring (TODO #415): one Stern proof over the ring's block-diagonal
  * statement, k=3, N=256.  The accept-control is the honest verify; the ring is
  * also verified reversed (the signature binds the canonical ring, not the
@@ -6321,6 +6378,7 @@ int main(int argc, char *argv[])
 
     /* Must run BEFORE fclose(urnd_fp): it draws keys. */
     test_stern_witness_binding();
+    test_rnl_kem();
 
     fclose(urnd_fp);
 
