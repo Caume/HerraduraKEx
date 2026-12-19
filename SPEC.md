@@ -208,6 +208,42 @@ claim at any key size and MUST NOT be used to protect data; implement it
 for cross-language conformance, and use `HSKE-NL-A1`/`HSKE-NL-A2` (§9.2)
 where encryption is actually required.
 
+### 5.2. HSKE-OTP — the odd step split (TODO #444)
+
+**CLI:** `enc --algo hske-otp` / `dec --algo hske-otp`, 256-bit key only.
+HSKE with the step split moved by one:
+
+```
+E = FSCX_REVOLVE(P, K, i)      i = n/4 + 1      (65 at n = 256)
+D = FSCX_REVOLVE(E, K, r)      r = 3n/4 − 1     (191)
+```
+
+Correctness needs only `i + r = n`, so the cost is HSKE's 256 steps.  At
+odd `i` the key map `T_i` has full rank, so the 126 functionals of the
+confidentiality note above are gone, and for a uniform key used ONCE the
+ciphertext is statistically independent of the plaintext — Shannon's
+perfect secrecy (`SecurityProofs-1.md` §1.3.2, Corollary 4.3).  That is a
+one-time pad's guarantee and no more: the map is still affine in `K`, so
+one known plaintext recovers `T_i·K` and with it every message under that
+key, and two ciphertexts under one key give
+`E₁ ⊕ E₂ = M^i·(P₁ ⊕ P₂)`, i.e. the XOR of the plaintexts with no key
+material.  There is no nonce and no integrity check.  HSKE-OTP is
+demo-only; it exists to show the parameter result in running code.
+
+**Ciphertext.**  `HERRADURA CIPHERTEXT` with format tag 5:
+
+```
+SEQUENCE { INTEGER 5, INTEGER steps, INTEGER E (n/8 bytes), INTEGER n }
+```
+
+`steps` MUST equal `n/4 + 1`; a reader refuses any other value.  It
+records the step count, which HSKE's format-tag-0 layout does not, and its
+four items make a three-item format-0 reader fail to parse it instead of
+decrypting it at `(n/4, 3n/4)`.  `dec --algo hske-otp` refuses every other
+layout, and `dec` of any other symmetric `--algo` refuses tag 5.  Flipping
+ciphertext bit `j` flips a fixed 85-bit pattern of plaintext bits (the
+rotation by `j` of `M^r·e₀`) under every key.
+
 ## 6. HPKS — Schnorr Signature over GF(2^n)*
 
 **PEM labels:** `HERRADURA HPKS PRIVATE KEY` / `HERRADURA HPKS PUBLIC KEY`.

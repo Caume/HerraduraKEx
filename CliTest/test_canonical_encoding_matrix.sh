@@ -95,6 +95,7 @@ C=${CLI[c]}
 # not reach, and the raw-body and .hkx artifacts.
 q $C enc --algo hske --key "$F/sk.pem" --in "$F/msg.bin" --out "$F/ct_hske.pem"
 q $C enc --algo hske-nla1 --key "$F/sk.pem" --in "$F/msg.bin" --out "$F/ct_nla1.pem"
+q $C enc --algo hske-otp --key "$F/sk.pem" --in "$F/msg.bin" --out "$F/ct_otp.pem"   # TODO #444: format tag 5
 q $C enc --algo hske-nla1 --aead --key "$F/sk.pem" --in "$F/msg.bin" --out "$F/ct_aead.pem"
 q $C enc --algo hske-duplex --key "$F/sk.pem" --in "$F/msg.bin" --out "$F/ct_duplex.pem"
 q $C genpkey --algo hpks-zkp-nl --out "$F/zk.pem"
@@ -112,6 +113,7 @@ for label in "${!T[@]}"; do
 done
 CELLS+=("HERRADURA CIPHERTEXT|ct_hske.pem|dec --algo hske --key {F}/sk.pem --in {X} --out {O}")
 CELLS+=("HERRADURA CIPHERTEXT|ct_nla1.pem|dec --algo hske-nla1 --key {F}/sk.pem --in {X} --out {O}")
+CELLS+=("HERRADURA CIPHERTEXT|ct_otp.pem|dec --algo hske-otp --key {F}/sk.pem --in {X} --out {O}")
 CELLS+=("HERRADURA CIPHERTEXT|ct_aead.pem|dec --algo hske-nla1 --key {F}/sk.pem --in {X} --out {O}")
 CELLS+=("HERRADURA CIPHERTEXT|ct_duplex.pem|dec --algo hske-duplex --key {F}/sk.pem --in {X} --out {O}")
 CELLS+=("HERRADURA CIPHERTEXT|ct_hpke-stern-kem.pem|dec --algo hpke-stern-kem --key {F}/hpke-stern-kem.pem --in {X} --out {O}")

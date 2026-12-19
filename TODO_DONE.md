@@ -30709,3 +30709,33 @@ recorded only in the closing report:
 No wire or CLI change.  PATCH.
 
 Status: **DONE v22.1.2** — security test `[55]` (Java `[37]`) in all four ports, exact verdict; `KAT/pem/rkem_*` pinned and consumed by all four CLIs in `test_kat_pem.sh`.
+
+---
+
+### #444: adopt the odd step count for HSKE/HPKE, or record why not
+
+`SecurityProofs-1.md` §1.3.2 (TODO #211) shows that at `n = 256` the deployed step
+split `(i, r) = (64, 192)` leaks co-rank bits of the key map (Theorem 4.1, TODO #210),
+while `(65, 191)` makes the map invertible: perfect secrecy for a one-time key, at the
+same 256 total steps.  It was documented, not shipped, because the ciphertext PEM
+records no step count: an old ciphertext would decrypt to silent garbage under a new
+build.  `SecurityProofs-7.md` §11.22.2 adds that a different linear box removes the
+co-rank factor, and says this "would need its own item, with wire-format and
+`MIGRATING.md` analysis, before anything shipped".  It was never filed.
+
+Decide:
+
+- adopt `(65, 191)` behind a new format tag, keeping the old tag decryptable;
+- or leave it, and record the decision in `SECURITY.md`'s HSKE/HPKE rows.
+
+If adopted, it is MAJOR: all four ports, the assembly and Arduino targets' own step
+counts, the KATs and a `MIGRATING.md` entry.  Ratings stay where they are unless the
+maintainer decides otherwise.
+
+**Resolved (2026-12-19):** neither branch as written.  Adopting `(65, 191)` in place
+would cost a MAJOR format break for two protocols that stay demo-only either way, so
+the odd split ships as a separate demo-only protocol, `--algo hske-otp`, with its own
+ciphertext format tag (5) that records the step count.  `hske` and `hpke` are
+unchanged.  No HPKE variant: its key falls to Pohlig–Hellman whatever the split.
+
+Status: **DONE v22.2.0** — `--algo hske-otp` (odd split, format tag 5, demo-only) in all four CLIs; test `[56]` (Java `[38]`); pinned `KAT/pem/n1024_hske_otp_ct.pem`.

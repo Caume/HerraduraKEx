@@ -1971,6 +1971,7 @@ func main() {
 	testQcprfSeedExpansion()
 	testSternWitnessBinding()
 	testRnlKem()
+	testHskeOtp()
 
 	// Failure gate (TODO #233).  Exit non-zero if any check reported [FAIL],
 	// so that `native-go` can actually fail.  There is no allow-list: the C
@@ -2702,6 +2703,77 @@ func rnlKemCaseSeeds(c int) (d, z, m, dOther []byte) {
 		return b
 	}
 	return f(0), f(64), f(128), f(192)
+}
+
+// gf2Rank is the rank over GF(2) of byte-string rows (TODO #444).
+func gf2Rank(rows [][]byte) int {
+	r := 0
+	for bit := 255; bit >= 0 && r < len(rows); bit-- {
+		byteI, mask, p := 31-bit/8, byte(1)<<(bit%8), -1
+		for i := r; i < len(rows); i++ {
+			if rows[i][byteI]&mask != 0 {
+				p = i
+				break
+			}
+		}
+		if p < 0 {
+			continue
+		}
+		rows[p], rows[r] = rows[r], rows[p]
+		for i := range rows {
+			if i != r && rows[i][byteI]&mask != 0 {
+				for k := range rows[i] {
+					rows[i][k] ^= rows[r][k]
+				}
+			}
+		}
+		r++
+	}
+	return r
+}
+
+// testHskeOtp: TODO #444.  Exact, not sampled: T_i read off as E(P = 0, K = e_j).
+func testHskeOtp() {
+	const cases = 3
+	fmt.Println("[56] HSKE-OTP odd step split: full-rank key map + one-time caveat  [SECURITY]")
+	zero := NewZero(256)
+	rowsOtp, rowsHske := make([][]byte, 256), make([][]byte, 256)
+	for j := 0; j < 256; j++ {
+		kb := make([]byte, 32)
+		kb[31-j/8] = byte(1) << (j % 8)
+		K, _ := TryFromBytes(kb, 256)
+		rowsOtp[j] = HskeOtpEncrypt(zero, K).Bytes()
+		rowsHske[j] = FscxRevolve(zero, K, 64).Bytes() // the control: hske's own split
+	}
+	rankOtp, rankHske := gf2Rank(rowsOtp), gf2Rank(rowsHske)
+	nRt, n2tp := 0, 0
+	for c := 0; c < cases; c++ {
+		f := func(off int) *BitArray {
+			b := make([]byte, 32)
+			for j := range b {
+				b[j] = byte(c*37 + j + off)
+			}
+			x, _ := TryFromBytes(b, 256)
+			return x
+		}
+		P, K, P2 := f(0), f(64), f(128)
+		E, E2 := HskeOtpEncrypt(P, K), HskeOtpEncrypt(P2, K)
+		if HskeOtpDecrypt(E, K).Equal(P) {
+			nRt++
+		}
+		if HskeOtpDecrypt(E.Xor(E2), zero).Equal(P.Xor(P2)) { // key reuse: P1 ^ P2
+			n2tp++
+		}
+	}
+	ok := rankOtp == 256 && rankHske == 130 && nRt == cases && n2tp == cases
+	verdict := "FAIL"
+	if ok {
+		verdict = "PASS"
+	}
+	fmt.Printf("    key-map rank: hske-otp=%d/256 (256 means no leak)  control hske=%d (130 means a 126-bit leak)\n",
+		rankOtp, rankHske)
+	fmt.Printf("    cases=%d  round-trip=%d/%d  key-reuse leaks P1^P2=%d/%d  [%s]\n\n",
+		cases, nRt, cases, n2tp, cases, verdict)
 }
 
 func testRnlKem() {

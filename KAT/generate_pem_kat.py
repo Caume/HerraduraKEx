@@ -40,6 +40,15 @@ And, n1024 only (TODO #430):
                              to message_n1024.bin and refuse it under a wrong
                              --ad or as --algo hske-nla1
 
+And, n1024 only (TODO #444):
+
+    n1024_hske_otp_ct.pem    HSKE-OTP (`enc --algo hske-otp`) of
+                             message_n1024.bin under n1024_alice_session.pem:
+                             format tag 5, SEQ(5, steps = 65, E, 256).
+                             Deterministic, so every CLI must REPRODUCE it
+                             byte for byte, decrypt it to message_n1024.bin,
+                             and refuse it as --algo hske
+
 And, ring-size-independent (TODO #284) -- HPKE-Stern-KEM, at the deployed
 BIKE-128 parameters.  ONE WIDTH ONLY: C compiles for a single QCMDPC_R, so
 there is no small-r companion as the ring sizes above have:
@@ -365,13 +374,23 @@ def build_nla3_aead(key_int: int, message: bytes) -> str:
                               nonce_int=nonce.uint, tag_int=int.from_bytes(tag, "big"))
 
 
+def build_hske_otp(key_int: int, message: bytes) -> str:
+    """TODO #444: format tag 5 (5, steps, E, n) under the 256-bit session key."""
+    key = suite.BitArray(suite.KEYBITS, key_int)
+    pt = suite.BitArray(suite.KEYBITS, int.from_bytes(message, "big"))
+    ct = suite.hske_otp_encrypt(pt, key)
+    assert suite.hske_otp_decrypt(ct, key).uint == pt.uint
+    return cli._encode_otp_ct(ct.uint, suite.KEYBITS)
+
+
 def build_all() -> dict:
     out = {}
     out.update(build(suite.RNLN, "n1024"))
     out.update(build(64, "n64"))
     kb = cli._rnl_session_bits(suite.RNLN) // 8
-    out["n1024_nla3_aead_ct.pem"] = build_nla3_aead(
-        out.pop("_n1024_session_int"), MESSAGE[:kb].ljust(kb, b"\0"))
+    sess_int = out.pop("_n1024_session_int")
+    out["n1024_nla3_aead_ct.pem"] = build_nla3_aead(sess_int, MESSAGE[:kb].ljust(kb, b"\0"))
+    out["n1024_hske_otp_ct.pem"] = build_hske_otp(sess_int, MESSAGE[:kb].ljust(kb, b"\0"))
     out.pop("_n64_session_int")
     out["enc_priv.pem"] = build_envelope(out["n1024_alice_priv.pem"])
     out["enc_priv_zero_ct.pem"] = build_envelope(

@@ -892,6 +892,18 @@ static int hkx_der_field_check(const char *label, int n, const uint8_t *const *v
             if (hkx_rule_bits(m, ms, label, 0, vals[0], lens[0], F(3), 1)) return 1;
             return 0;
         }
+        if (n >= 4 && n <= 4 && (F(0) == 5LL)) {
+            if (n > 0) HKX_WIDE(0, 1LL);
+            if (n > 1) HKX_WIDE(1, 1LL);
+            if (n > 3) HKX_WIDE(3, 2LL);
+            if (n > 2) HKX_WIDE(2, (F(3) + 7LL)/8LL);
+            if (n > 0) HKX_MINIMAL(0);
+            if (n > 1) HKX_MINIMAL(1);
+            if (n > 3) HKX_MINIMAL(3);
+            if (n > 2) HKX_EXACT(2, (F(3) + 7LL)/8LL);
+            if (hkx_rule_equals(m, ms, label, 1, F(1), F(3)/4LL + 1LL)) return 1;
+            return 0;
+        }
         if (n >= 4 && n <= 4) {
             if (n > 0) HKX_WIDE(0, 1LL);
             if (n > 3) HKX_WIDE(3, 2LL);
@@ -1100,6 +1112,8 @@ typedef struct { const char *algo, *integrity, *warning; } HkxEncIntegrity;
 static const HkxEncIntegrity HKX_ENC_INTEGRITY[] = {
     {"hske", "none",
      "--algo hske has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping ciphertext bit j flips plaintext bits j and j +/- n/4 under every key); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"},
+    {"hske-otp", "none",
+     "--algo hske-otp has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (flipping ciphertext bit j flips a fixed 85-bit pattern of plaintext bits under every key; and the key is ONE-TIME: two ciphertexts under one key give away the XOR of their plaintexts); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"},
     {"hske-nla1", "aead-flag",
      "--algo hske-nla1 has no integrity check: a modified ciphertext or the wrong key decrypts to wrong bytes with exit 0 (without --aead, flipping ciphertext bit j flips plaintext bit j); for integrity use hske-duplex, hske-duplex3, hske-nla1 --aead, hske-nla3 --aead or encfile (TODO #414)"},
     {"hske-nla2", "none",

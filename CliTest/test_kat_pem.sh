@@ -115,6 +115,29 @@ for lang in py c go java; do
         fi
     done
 
+    # ── HSKE-OTP (TODO #444) ──────────────────────────────────────────────────
+    # Deterministic, so enc must REPRODUCE the pinned format-tag-5 artifact, and
+    # dec must invert it.  The round trip is the accept-control for the refusal.
+    if $CLI enc --algo hske-otp --key "$K/n1024_alice_session.pem" \
+            --in "$K/message_n1024.bin" --out "$TMP/${lang}_otp_ct.pem" >/dev/null 2>&1; then
+        check "$lang hske-otp enc (reproduces pinned)" \
+              "$K/n1024_hske_otp_ct.pem" "$TMP/${lang}_otp_ct.pem"
+    else
+        echo "FAIL $lang hske-otp enc: command failed"; fail=$((fail + 1))
+    fi
+    if $CLI dec --algo hske-otp --key "$K/n1024_alice_session.pem" \
+            --in "$K/n1024_hske_otp_ct.pem" --out "$TMP/${lang}_otp_pt.bin" >/dev/null 2>&1; then
+        check "$lang hske-otp dec (pinned)" "$K/message_n1024.bin" "$TMP/${lang}_otp_pt.bin"
+        if $CLI dec --algo hske --key "$K/n1024_alice_session.pem" \
+                --in "$K/n1024_hske_otp_ct.pem" --out "$TMP/${lang}_otp_as_hske.bin" >/dev/null 2>&1; then
+            echo "FAIL $lang the hske-otp artifact was accepted as hske"; fail=$((fail + 1))
+        else
+            echo "PASS $lang hske refuses the hske-otp artifact"; pass=$((pass + 1))
+        fi
+    else
+        echo "FAIL $lang hske-otp dec: command failed"; fail=$((fail + 1))
+    fi
+
     # ── HSKE-NL-A3-AEAD (TODO #430) ───────────────────────────────────────────
     # Decrypt-side only: `enc --aead` draws its nonce, so no CLI can reproduce
     # the artifact, and a round-trip passes whenever all four move together.

@@ -1,4 +1,4 @@
-# Herradura Cryptographic Suite (v22.1.2)
+# Herradura Cryptographic Suite (v22.2.0)
 
 [![CI](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml/badge.svg)](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml)
 
@@ -78,7 +78,7 @@ The suite builds protocols on top of HKEX-GF, FSCX_REVOLVE, and the v1.5.0 NL-FS
 **Classical (v1.4.0)** — the baseline quartet, secure against classical (non-quantum) attackers, all built directly on HKEX-GF and FSCX_REVOLVE above:
 
 1. **HKEX-GF** — key exchange (DH over $\mathbb{GF}(2^n)^{\ast}$, as above)
-2. **HSKE** — symmetric encryption: $E = \text{FSCX-REVOLVE}(P, \mathit{key}, i)$; decrypt with $D = \text{FSCX-REVOLVE}(E, \mathit{key}, r)$
+2. **HSKE** — symmetric encryption: $E = \text{FSCX-REVOLVE}(P, \mathit{key}, i)$; decrypt with $D = \text{FSCX-REVOLVE}(E, \mathit{key}, r)$; **HSKE-OTP** (`hske-otp`, demo-only) is the same cipher at the odd split $(i, r) = (65, 191)$, which removes HSKE's 126-functional ciphertext-only leak and gives a one-time pad's guarantee for a key used once (`SPEC.md` §5.2)
 3. **HPKS** — Schnorr-style public key signature: $R = g^k$; $e = \text{FSCX-REVOLVE}(R, P, i)$; $s = (k - a \cdot e) \bmod (2^n - 1)$; verify $g^s \cdot C^e = R$
 4. **HPKE** — El Gamal public key encryption: $R = g^r$; $\text{enc-key} = C^r$; $E = \text{FSCX-REVOLVE}(P, \text{enc-key}, i)$; Alice decrypts with $\text{dec-key} = R^a$
 
@@ -86,7 +86,7 @@ The suite builds protocols on top of HKEX-GF, FSCX_REVOLVE, and the v1.5.0 NL-FS
 
 5. **HSKE-NL-A1** — counter-mode with NL-FSCX v1: $\mathit{ks} = \text{NL-FSCX-revolve-v1}(K, K \oplus \mathit{ctr}, i)$; $E = P \oplus \mathit{ks}$
 6. **HSKE-NL-A2** — revolve-mode with NL-FSCX v2: $E = \text{NL-FSCX-revolve-v2}(P, K, r)$; $D = \text{NL-FSCX-revolve-v2-inv}(E, K, r)$; **HSKE-NL-A3** (`hske-nla3`) is the same mode over NL-FSCX v3, the χ-hardened round, and is the variant to prefer — with `--aead` for integrity (`SECURITY.md`)
-7. **HKEX-RNL** — Ring-LWR key exchange (conjectured quantum-resistant; ring dimension $n=1024$ since v2.7.19 — older $n=256$ keys are insecure, see `MIGRATING.md`): shared $m_\text{blind}$ in $\mathcal R_q = (\mathbb{Z}/q\mathbb{Z})[x]/(x^n+1)$; parties derive $C = \lfloor m_\text{blind} \cdot s \rceil_p$; agreement $K = \lfloor s \cdot \text{lift}(C_2) \rceil_{p'}$. The same ring also carries **HPKE-RNL-KEM** (`hpke-rnl-kem`, research status): a Saber-style LWR KEM with a Fujisaki–Okamoto transform and implicit rejection, rounding to p = 1024 instead of 4096, with a 1312-byte public key and a 1376-byte ciphertext (`SPEC.md` §12, `SecurityProofs-10.md` §11.99)
+7. **HKEX-RNL** — Ring-LWR key exchange (conjectured quantum-resistant; ring dimension $n=1024$ since v2.7.19 — older $n=256$ keys are insecure, see `MIGRATING.md`): shared $m_\text{blind}$ in $\mathcal R_q = (\mathbb{Z}/q\mathbb{Z})[x]/(x^n+1)$; parties derive $C = \lfloor m_\text{blind} \cdot s \rceil_p$; agreement $K = \lfloor s \cdot \text{lift}(C_2) \rceil_{p'}$. The same ring also carries **HPKE-RNL-KEM** (`hpke-rnl-kem`, research status): a Saber-style LWR KEM with a Fujisaki–Okamoto transform and implicit rejection, rounding to p = 1024 instead of 4096, with a 1312-byte public key and a 1376-byte ciphertext (`SPEC.md` §9.5, `SecurityProofs-10.md` §11.99)
 8. **HPKS-NL** — NL-hardened Schnorr: $e = \text{NL-FSCX-revolve-v1}(R, P, i)$
 9. **HPKE-NL** — NL-hardened El Gamal: $E = \text{NL-FSCX-revolve-v2}(P, \text{enc-key}, i)$; $D = \text{NL-FSCX-revolve-v2-inv}(E, \text{dec-key}, i)$
 

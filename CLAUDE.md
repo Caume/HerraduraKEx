@@ -21,7 +21,7 @@ demos/                     — the 32-bit targets' demos, ONE PROGRAM PER ALGORI
                              includes the Herradura32 library (arduino/libraries/).  A
                              gate that reads a 32-bit suite reads core + programs
 bindings/java/             — complete pure-Java port incl. herradurakex.HerraduraCli (all
-                             --algo tags).  Entry points: SelfTest ([1]–[35], [37]), Demo
+                             --algo tags).  Entry points: SelfTest ([1]–[35], [37], [38]), Demo
                              (walkthrough), KatVerify / VerifyBitArray (vector consumers),
                              Bench ([36], the QC-MDPC KEM benchmark)
 CliTest/                   — CLI integration + cross-language interop scripts.  ci.yml's
@@ -255,8 +255,8 @@ does not stop at the first failure, and lists the failures at the end.  CI holds
 
 Test numbering (C/Go/Python share one): security tests `[1]–[31]`, benchmarks
 `[32]–[43]`, security tests `[44]–[53]` appended after the benchmarks, benchmark `[54]`
-(the QC-MDPC KEM, with a correctness control), security test `[55]` (HPKE-RNL-KEM).  `[19]`
-runs out of sequence.  Java: `SelfTest` `[1]–[35]` and `[37]`, `Bench` `[36]`.  ARM/NASM/Arduino: `[1]–[18]`.
+(the QC-MDPC KEM, with a correctness control), security tests `[55]` (HPKE-RNL-KEM) and `[56]` (HSKE-OTP).  `[19]`
+runs out of sequence.  Java: `SelfTest` `[1]–[35]`, `[37]` and `[38]`, `Bench` `[36]`.  ARM/NASM/Arduino: `[1]–[18]`.
 
 ```bash
 ./CryptosuiteTests/Herradura_tests_c

@@ -26,7 +26,7 @@
 ## Protocol identifiers (used as --algo values across all four CLIs; also the naming
 ## convention for functions in every language binding)
 Key exchange:     hkex-gf, hkex-rnl, hybrid-rnl-stern
-Symmetric enc:    hske, hske-nla1, hske-nla2, hske-nla3, hske-duplex, hske-duplex3
+Symmetric enc:    hske, hske-otp, hske-nla1, hske-nla2, hske-nla3, hske-duplex, hske-duplex3
 Asymmetric enc:   hpke, hpke-nl, hpke-nl3, hpke-stern-kem, hpke-rnl-kem
                   (hpke-stern is a genpkey tag only: its enc/dec were removed in
                   v20.0.0, TODO #413 -- the ciphertext let anyone decrypt it)
@@ -259,7 +259,7 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
     public transcript (both public polynomials and the hint), per SP 800-227.
     hkex-gf --kdf hfscx-256 at any width n: sk = HFSCX-256(g^ab as n/8 bytes), written
     whole as a SESSION KEY declaring n = 256 (an HSKE key); without --kdf, raw g^ab at n.
-  enc/dec --algo {hske,hske-nla1,hske-nla2,hske-nla3,hske-duplex,hske-duplex3,
+  enc/dec --algo {hske,hske-otp,hske-nla1,hske-nla2,hske-nla3,hske-duplex,hske-duplex3,
                   hpke,hpke-nl,hpke-nl3,hpke-stern-kem,hpke-rnl-kem}
            --key|--pubkey FILE --in FILE --out FILE [--aead] [--ad STR]
     --aead/--ad apply to hske-nla1 and hske-nla3 (TODO #430; both duplex variants
@@ -290,6 +290,10 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
     is the spec's enc_integrity table).  hske, hske-nla1, hpke, hpke-stern-kem and
     hpke-rnl-kem are predictably malleable: flipping bit j of E flips plaintext bit j
     (hske-nla1) or bits j and j +/- n/4 (the others), under every key.
+    hske-otp (TODO #444, v22.2.0) is hske at the odd step split (65, 191): its
+    ciphertext is format tag 5, SEQ(5, steps, E, n), which every other symmetric
+    --algo refuses at dec, as hske-otp refuses every other layout.  A flipped E bit
+    flips a fixed 85-bit plaintext pattern.  One-time key: reuse leaks P1 XOR P2.
   sign --algo {hpks,hpks-nl,hpks-stern,rnl-sigma,nl-zkboo,nl-zkbpp,hpks-xmss,hpks-wots,hpks-ring}
     hpks-ring: --ring m0_pub.pem,m1_pub.pem,... (1..1024 hpks-stern public keys, any
     order, each once; sign needs the signer's own public key in it).  PEM

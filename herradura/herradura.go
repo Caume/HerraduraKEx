@@ -942,6 +942,19 @@ func FscxRevolve(a, b *BitArray, steps int) *BitArray {
 	return acc.Xor(mPow2Mul(sAcc, strides[0]))
 }
 
+// HskeOtpEncrypt is HSKE-OTP (TODO #444): HSKE at the odd step split
+// (n/4 + 1, 3n/4 - 1), (65, 191) at n = 256.  The key map then has full rank,
+// so one-time use is Shannon-perfect (SecurityProofs-1.md 1.3.2); it is still
+// affine in the key, so a known plaintext or a reused key breaks it.  DEMO-ONLY.
+func HskeOtpEncrypt(pt, key *BitArray) *BitArray {
+	return FscxRevolve(pt, key, pt.Size()/4+1)
+}
+
+// HskeOtpDecrypt inverts HskeOtpEncrypt.
+func HskeOtpDecrypt(ct, key *BitArray) *BitArray {
+	return FscxRevolve(ct, key, 3*ct.Size()/4-1)
+}
+
 // ---------------------------------------------------------------------------
 // GF(2^n) field arithmetic
 // ---------------------------------------------------------------------------

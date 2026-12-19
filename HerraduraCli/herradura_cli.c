@@ -4357,6 +4357,22 @@ static void cmd_enc(int argc, char **argv)
     make_msg_ba(&P, in_buf, in_len);
     free(in_buf);
 
+    /* ── HSKE-OTP (TODO #444): format tag 5, SEQ(5, steps, E, nbits) ── */
+    if (strcmp(algo, "hske-otp") == 0) {
+        if (!key_path) die("enc: --key required for hske-otp");
+        BitArray K = BA_INIT, E = BA_INIT;
+        load_sym_key(&K, key_path, "enc hske-otp");
+        one_block_ok(algo, in_len, (size_t)KEYBYTES);
+        hske_otp_encrypt(&P, &K, &E);
+        uint8_t it0[8], its[8], itE[DER_INT_LEN(KEYBYTES)], itn[8];
+        size_t l0, ls, lE, ln;
+        der_i_byte(5, it0, &l0); der_i_byte(HSKE_OTP_I(KEYBITS), its, &ls);
+        der_i32(E.b, itE, &lE); der_i_n256(itn, &ln);
+        const uint8_t *it[4] = {it0, its, itE, itn}; size_t il[4] = {l0, ls, lE, ln};
+        seq_and_write(it, il, 4, PEM_CIPHERTEXT, out_path);
+        return;
+    }
+
     /* ── Symmetric algos ── */
     if (strcmp(algo, "hske") == 0 || strcmp(algo, "hske-nla1") == 0 ||
         strcmp(algo, "hske-nla2") == 0 || strcmp(algo, "hske-nla3") == 0) {
@@ -4720,6 +4736,32 @@ static void cmd_dec(int argc, char **argv)
         write_binary_file(out_path, pt_buf, ct_len);
         free(ct_buf); free(pt_buf);
         return;
+    }
+
+    /* ── HSKE-OTP (TODO #444): format tag 5, SEQ(5, steps, E, nbits) ── */
+    {
+        int is_otp_ct = ct.n_items >= 1 && ct.vlens[0] == 1 && ct.vals[0][0] == 5;
+        if (strcmp(algo, "hske-otp") == 0) {
+            BitArray K = BA_INIT, E = BA_INIT, D = BA_INIT;
+            uint64_t ct_nbits = 0; size_t i;
+            if (!key_path) die("dec: --key required for hske-otp");
+            load_sym_key(&K, key_path, "dec hske-otp");
+            if (!is_otp_ct || ct.n_items != 4)
+                die("dec: not an hske-otp ciphertext (format tag 5); "
+                    "use the --algo that produced it");
+            for (i = 0; i < ct.vlens[3] && i < 8; i++)
+                ct_nbits = (ct_nbits << 8) | ct.vals[3][i];
+            sym256_ok(ct_nbits, "dec hske-otp", "ciphertext");
+            ba_from_ra(&E, ct.vals[2], ct.vlens[2]);
+            pem_key_free(&ct);
+            hske_otp_decrypt(&E, &K, &D);
+            write_binary_file(out_path, D.b, KEYBYTES);
+            return;
+        }
+        if (is_otp_ct && ct.n_items == 4 &&
+            (strcmp(algo, "hske") == 0 || strcmp(algo, "hske-nla1") == 0 ||
+             strcmp(algo, "hske-nla2") == 0 || strcmp(algo, "hske-nla3") == 0))
+            die("dec: this is an hske-otp ciphertext (format tag 5); use --algo hske-otp");
     }
 
     /* ── Symmetric algos ── */

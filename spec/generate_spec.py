@@ -663,6 +663,19 @@ SECURITY = {
                              "alone discloses 126 linear functionals of the plaintext for every key "
                              "(SecurityProofs-1.md 1.3.1, W9). Use hske-nla1/hske-nla2 instead.",
                        source=["TODO_DONE.md #210"]),
+    "hske-otp":  dict(status="pedagogical", quantum_resistant=False,
+                       notes="HSKE at the odd step split (n/4 + 1, 3n/4 - 1) = (65, 191) at n = 256 "
+                             "(TODO #444, v22.2.0). The key map T_i has full rank there, so the 126 "
+                             "plaintext functionals hske leaks from the ciphertext alone are gone, and "
+                             "ONE-TIME use is Shannon-perfect: I(P; E) = 0 for a uniform 256-bit key "
+                             "(SecurityProofs-1.md 1.3.2, Corollary 4.3). Same 256 steps as hske. "
+                             "DEMO-ONLY, for the same reasons as hske's known-plaintext row: the map is "
+                             "affine in the key, so one known plaintext recovers T_i*K and every other "
+                             "message under it, and two ciphertexts under one key give away P1 XOR P2 "
+                             "with no key material. No nonce and no integrity check. Its ciphertext is "
+                             "format tag 5, SEQ(5, steps, E, n), which records the step count.",
+                       source=["TODO_DONE.md #444", "SecurityProofs-1.md 1.3.2",
+                               "herradura.h hske_otp_*", "SPEC.md 5.2"]),
     "hske-nla1": dict(status="production", quantum_resistant="conjectured",
                        notes="TODO #347 (v10.0.0) runs the keystream generator and MAC key at 3n/4 = 192 "
                              "rounds: every differential characteristic costs >= 384 bits in the trail-weight "
@@ -1053,7 +1066,7 @@ PROTOCOL_KIND = {
     "hpke": "encryption", "hpke-nl": "encryption",
     "hpke-stern": "kem", "hpke-stern-kem": "kem", "hpke-rnl-kem": "kem",
     "hpks-zkp-nl": "zkp",
-    "hske": "encryption", "hske-nla1": "aead", "hske-nla2": "encryption", "hske-duplex": "aead",
+    "hske": "encryption", "hske-otp": "encryption", "hske-nla1": "aead", "hske-nla2": "encryption", "hske-duplex": "aead",
     "hske-nla3": "encryption", "hske-duplex3": "aead", "hpke-nl3": "encryption",
     "fpe-v3": "encryption", "twk-v3": "encryption",
     "hfscx-256": "hash", "hfscx-256-ds": "hash",
@@ -1081,6 +1094,7 @@ PROTOCOL_NAME = {
     "hpks-ring": "HPKS-Ring (anonymous ring signature)",
     "hpks-t": "HPKS-T (threshold Schnorr signature)",
     "hske": "HSKE (classical symmetric encryption)",
+    "hske-otp": "HSKE-OTP (HSKE at the odd step split, one-time key)",
     "hske-nla1": "HSKE-NL-A1 (NL-FSCX counter-mode AEAD)",
     "hske-nla2": "HSKE-NL-A2 (NL-FSCX revolve-mode encryption)",
     "hske-duplex": "HSKE-Duplex (single-pass AEAD)",
@@ -2219,6 +2233,11 @@ _LIN_E = "flipping bit j of E flips plaintext bits j and j +/- n/4 under every k
 _DIFFUSE = "a flipped bit scrambles about half the block, and nothing detects it"
 ENC_INTEGRITY = {
     "hske":           ("none", "predictable", _LIN, _SYM_ADVICE),
+    # TODO #444: decryption is M^191 on E's difference, an 85-bit pattern.
+    "hske-otp":       ("none", "predictable",
+                       "flipping ciphertext bit j flips a fixed 85-bit pattern of plaintext "
+                       "bits under every key; and the key is ONE-TIME: two ciphertexts under "
+                       "one key give away the XOR of their plaintexts", _SYM_ADVICE),
     "hske-nla1":      ("aead-flag", "predictable",
                        "without --aead, flipping ciphertext bit j flips plaintext bit j",
                        _SYM_ADVICE),
@@ -2573,6 +2592,9 @@ PEM_DER_FIELD_CAPS = [
     # format 1 (1, nonce, E, n).
     ("HERRADURA CIPHERTEXT", (4, 4), "f3 == %d" % _QCMDPC_R,
      {0: "=(f3+7)/8", 1: "=32", 2: "=32", 3: "2"}, [("le_bits", 0, "f3")]),
+    # hske-otp format 5 (5, steps, E, n), TODO #444: steps is n/4 + 1.
+    ("HERRADURA CIPHERTEXT", (4, 4), "f0 == 5",
+     {0: "1", 1: "1", 2: "=(f3+7)/8", 3: "2"}, [("equals", 1, "f3/4+1")]),
     ("HERRADURA CIPHERTEXT", (4, 4), None, {0: "1", 1: "=(f3+7)/8", 2: "=(f3+7)/8", 3: "2"}),
     # Five: hske-nla1 format 2 (2, nonce, E, tag, n).  The HPKE-Stern demo
     # layout (ct, e', K, E, n) shared this count until TODO #413 retired it.

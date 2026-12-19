@@ -2,6 +2,51 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [22.2.0] - 2026-12-19
+
+### Added — TODO #444: `--algo hske-otp`, HSKE at the odd step split (demo-only)
+
+#444 asked whether to move HSKE and HPKE from the step split `(64, 192)` to
+`(65, 191)`, which `SecurityProofs-1.md` §1.3.2 shows removes the 126-bit
+ciphertext-only leak at the same 256 steps.  Doing it in place would have been
+MAJOR: the ciphertext records no step count, so an old one would decrypt to
+garbage under a new build, and the gain lands on two protocols that stay
+demo-only for other reasons.  Instead the odd split ships as a NEW protocol.
+`hske` and `hpke` are unchanged, and no stored artifact changes meaning.
+
+- **`enc` / `dec --algo hske-otp`** in all four CLIs, 256-bit key only:
+  `E = FSCX_REVOLVE(P, K, 65)`, `D = FSCX_REVOLVE(E, K, 191)` (`n/4 + 1`,
+  `3n/4 − 1`).  Library entry points `hske_otp_encrypt` / `hske_otp_decrypt`
+  (C, Python), `HskeOtpEncrypt` / `HskeOtpDecrypt` (Go), `hskeOtpEncrypt` /
+  `hskeOtpDecrypt` (Java).
+- **Ciphertext format tag 5**, `SEQUENCE(5, steps, E, n)` (`SPEC.md` §5.2).  It
+  records the step count, `steps` must equal `n/4 + 1` (a generated value rule
+  in every CLI's reader), and its four items make a three-item format-0 reader
+  fail to parse it rather than decrypt it at `(64, 192)`.  `dec --algo hske-otp`
+  refuses every other layout; `dec` of `hske`, `hske-nla1`, `hske-nla2` and
+  `hske-nla3` refuses tag 5.
+- **What it is worth:** the key map has full rank, so for a uniform key used
+  ONCE the ciphertext is independent of the plaintext — a one-time pad's
+  guarantee, no more.  It is still affine in the key: one known plaintext
+  recovers every other message under the key, and two ciphertexts under one key
+  give away `P1 ⊕ P2`.  Rated **demo-only** (`SECURITY.md`).  `enc` and `dec`
+  warn on every run, from the generated `enc_integrity` table, that it has no
+  integrity check and that the key is one-time; a flipped ciphertext bit flips a
+  fixed 85-bit plaintext pattern under every key, measured in all four CLIs by
+  `test_wrong_secret_matrix.sh`.
+- **Security test `[56]`** in the C, Go and Python harnesses, Java `SelfTest`'s
+  `[38]`.  Exact, not sampled: the key map is read off as `E(P = 0, K = e_j)` and
+  its rank must be 256, with `hske`'s own split as the control that must show
+  130.  Then three fixed cases: round trip, and the key-reuse leak.  Compiled
+  against a header with the split put back to even, it reports rank 130 and FAIL.
+- **Pinned `KAT/pem/n1024_hske_otp_ct.pem`**: every CLI must reproduce it byte
+  for byte, decrypt it, and refuse it as `--algo hske` (`test_kat_pem.sh`,
+  76 PASS).  `test_sym_width.sh` holds `hske-otp` to the 256-bit-only rule.
+- **Docs:** `SPEC.md` §5.2, a `SECURITY.md` row, `docs/INTRODUCTION.md` §4.4,
+  the README protocol list, `llms.txt`, and a "now shipped" note in
+  `SecurityProofs-1.md` §1.3.2.  Fixed in passing: the README pointed
+  HPKE-RNL-KEM at `SPEC.md` §12 (Security Considerations); it is §9.5.
+
 ## [22.1.2] - 2026-12-18
 
 ### Added — TODO #458: HPKE-RNL-KEM gets a numbered suite test and pinned PEM artifacts

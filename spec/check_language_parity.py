@@ -2282,6 +2282,7 @@ _VERDICT_FINGERPRINTS = {
     ("c", 51): "1de8b648fe", ("c", 52): "71897dda69",
     ("c", 53): "92157824af", ("c", 54): "79394d4766",
     ("c", 55): "b8618c37f7",
+    ("c", 56): "7cae6a82f1",     # TODO #444: exact rank + fixed cases, no sample
     # go
     ("go", 1): "10a9b5fc23", ("go", 2): "4ce634b424",
     ("go", 3): "f64d30ce54", ("go", 4): "48457c0dad",
@@ -2311,6 +2312,7 @@ _VERDICT_FINGERPRINTS = {
     ("go", 51): "01eca4540f", ("go", 52): "none",
     ("go", 53): "6c1ccbfd37", ("go", 54): "7f6e9178dc",
     ("go", 55): "6bb7b0ecf8",
+    ("go", 56): "6bb7b0ecf8",
     # python
     ("python", 1): "db6ea492b7", ("python", 2): "8d558e9edf",
     ("python", 3): "4659f77207", ("python", 4): "e9725e3831",
@@ -2340,6 +2342,7 @@ _VERDICT_FINGERPRINTS = {
     ("python", 51): "9ee4fb2c2e", ("python", 52): "dfe56e60f6",
     ("python", 53): "ef00553191", ("python", 54): "2a6ff16e31",
     ("python", 55): "2ebd6afbac",
+    ("python", 56): "2ebd6afbac",
     # java
     ("java", 1): "41d245afc5", ("java", 2): "2755b3f41c",
     ("java", 3): "1d765f8693", ("java", 4): "d21830647b",
@@ -2360,6 +2363,7 @@ _VERDICT_FINGERPRINTS = {
     ("java", 33): "d333f1c82b", ("java", 34): "f548811911",
     ("java", 35): "ff38ed8c50", ("java", 36): "b9a6532175",
     ("java", 37): "3ac05387a2",
+    ("java", 38): "77ab9bbd5d",
 }
 
 

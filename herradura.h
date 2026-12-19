@@ -4382,6 +4382,7 @@ static int stern_ring_verify(const uint8_t *sig, size_t siglen, const uint8_t ms
  *
  *   hkex_gf_pubkey / hkex_gf_agree   — HKEX-GF key exchange
  *   hske_encrypt   / hske_decrypt     — HSKE symmetric encryption
+ *   hske_otp_encrypt / hske_otp_decrypt — HSKE at the odd step split (one-time key)
  *   hpks_sign      / hpks_verify      — HPKS Schnorr signature
  *   hpks_nl_sign                      — HPKS-NL Schnorr (HFSCX-256-DS challenge)
  *   hpke_encrypt   / hpke_decrypt     — HPKE El Gamal encryption
@@ -4426,6 +4427,26 @@ static inline void hske_decrypt(const BitArray *ct, const BitArray *key,
                                  BitArray *pt)
 {
     ba_fscx_revolve(pt, ct, key, R_VALUE);
+}
+
+/* HSKE-OTP (TODO #444): HSKE at the odd step split (n/4 + 1, 3n/4 - 1), which
+ * is (65, 191) at n = 256.  The key map T_i then has full rank, so the 126
+ * plaintext functionals the even split (64, 192) leaks are gone and one-time
+ * use is Shannon-perfect (SecurityProofs-1.md 1.3.2, Corollary 4.3).  Still
+ * affine in the key: a known plaintext or a reused key breaks it outright.
+ * DEMO-ONLY.  The ciphertext records the step count (format tag 5). */
+#define HSKE_OTP_I(n) ((n) / 4 + 1)
+#define HSKE_OTP_R(n) (3 * (n) / 4 - 1)
+static inline void hske_otp_encrypt(const BitArray *pt, const BitArray *key,
+                                    BitArray *ct)
+{
+    ba_fscx_revolve(ct, pt, key, HSKE_OTP_I(pt->nbits));
+}
+
+static inline void hske_otp_decrypt(const BitArray *ct, const BitArray *key,
+                                    BitArray *pt)
+{
+    ba_fscx_revolve(pt, ct, key, HSKE_OTP_R(ct->nbits));
 }
 
 /* HPKS: sign msg with private key priv.

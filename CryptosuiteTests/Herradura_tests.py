@@ -4600,6 +4600,58 @@ def test_rnl_kem():
     print()
 
 
+def _gf2_rank(rows):
+    """Rank over GF(2) of integers read as bit vectors."""
+    piv, r = {}, 0
+    for v in rows:
+        while v:
+            h = v.bit_length() - 1
+            if h not in piv:
+                piv[h] = v
+                r += 1
+                break
+            v ^= piv[h]
+    return r
+
+
+def test_hske_otp():
+    # TODO #444.  Exact, not sampled: the key map T_i is read off column by
+    # column as E(P = 0, K = e_j), and its rank decides the leak (Theorem 4.1).
+    print("[56] HSKE-OTP odd step split: full-rank key map + one-time caveat  [SECURITY]")
+    try:
+        import importlib.util as _ilu
+        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                          "Herradura cryptographic suite.py")
+        _sp = _ilu.spec_from_file_location("_hsuite_otp", _p)
+        suite = _ilu.module_from_spec(_sp)
+        _sp.loader.exec_module(suite)
+    except Exception as e:                      # noqa: BLE001 - reported, not raised
+        print(f"    suite not importable: {type(e).__name__}  [FAIL]\n")
+        return
+    n = 256
+    BA, zero = suite.BitArray, suite.BitArray(256, 0)
+    rank_otp = _gf2_rank([suite.hske_otp_encrypt(zero, BA(n, 1 << j)).uint for j in range(n)])
+    # The control: hske's own split, where the same measurement must SEE the leak.
+    rank_hske = _gf2_rank([suite.fscx_revolve(zero, BA(n, 1 << j), n // 4).uint
+                           for j in range(n)])
+    cases = 3
+    n_rt = n_2tp = 0
+    for c in range(cases):
+        f = lambda off: BA(n, int.from_bytes(bytes((c * 37 + j + off) & 0xFF
+                                                   for j in range(32)), 'big'))
+        P, K, P2 = f(0), f(64), f(128)
+        E, E2 = suite.hske_otp_encrypt(P, K), suite.hske_otp_encrypt(P2, K)
+        n_rt += suite.hske_otp_decrypt(E, K).uint == P.uint
+        # Two ciphertexts under one key: P1 XOR P2 with no key material.
+        n_2tp += suite.hske_otp_decrypt(BA(n, E.uint ^ E2.uint), zero).uint == P.uint ^ P2.uint
+    ok = rank_otp == n and rank_hske == 130 and n_rt == cases and n_2tp == cases
+    print(f"    key-map rank: hske-otp={rank_otp}/256 (256 means no leak)  control hske={rank_hske} "
+          f"(130 means a 126-bit leak)")
+    print(f"    cases={cases}  round-trip={n_rt}/{cases}  key-reuse leaks P1^P2={n_2tp}/{cases}  "
+          f"[{'PASS' if ok else 'FAIL'}]")
+    print()
+
+
 def test_stern_witness_binding():
     print("[53] Stern-F witness binding + ring commitment distinctness  [SECURITY]")
     n = 64
@@ -4828,6 +4880,7 @@ if __name__ == '__main__':
         test_qcprf_seed_expansion,
         test_stern_witness_binding,
         test_rnl_kem,
+        test_hske_otp,
     ]
     # Seconds per function at -t 2.0, measured on an aarch64 SBC (CI runners
     # are about 1.6x faster; only the ratios matter).  A stale figure only
@@ -4858,7 +4911,7 @@ if __name__ == '__main__':
         "test_nl_fscx_v3_consumers": 3, "test_rnl_m_blind_guard": 1,
         "test_hcred_kkw": 11, "test_qcmdpc_weak_key_screen": 1,
         "test_qcprf_seed_expansion": 1, "test_stern_witness_binding": 56,
-        "test_rnl_kem": 12,
+        "test_rnl_kem": 12, "test_hske_otp": 1,
     }
     _run_fns = [x for x in _RUN if callable(x)]
     _stale = sorted(set(_SHARD_COST) - {f.__name__ for f in _run_fns})

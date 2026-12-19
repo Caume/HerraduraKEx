@@ -65,7 +65,7 @@ for l in c go; do
 done
 [ -n "${CLI[java]:-}" ] || echo "NOTE: java CLI absent — javac is not installed"
 
-ALGOS="hske hske-nla2 hske-nla3"
+ALGOS="hske hske-otp hske-nla2 hske-nla3"
 TRIPS=0; REFUSALS=0; HEX=0
 refused() { REFUSALS=$((REFUSALS+1)); }
 
@@ -328,15 +328,16 @@ for l in "${LANGS[@]}"; do
 done
 
 # ── 4. The counts, asserted independently ────────────────────────────────────
-# Round-trips: 3 algos x 4 x 4 = 48.  Hex: 4 + 16 + 16 + 4 = 40.  Refusals:
-# 2 widths x 4 CLIs x 7 ops = 56, + 12 narrow-key dec, + 12 relabelled, + 8 hex,
-# + 4 all-ones + 4 ff..fe = 96.
+# Round-trips: 4 algos x 4 x 4 = 64.  Hex: 4 + 16 + 16 + 4 = 40.  Refusals:
+# 2 widths x 4 CLIs x 8 ops (4 algos, 2 duplex, 2 twk forms) = 64, + 16
+# narrow-key dec, + 16 relabelled, + 8 hex, + 4 all-ones + 4 ff..fe = 112.
+# hske-otp (TODO #444) is the fourth algo.
 echo ""
 echo "256-bit round-trips: $TRIPS   hex-key checks: $HEX   refusals: $REFUSALS"
 if [ "${#LANGS[@]}" -eq 4 ]; then
-    [ "$TRIPS" -eq 48 ]    || fail "expected 48 round-trips with all four CLIs, saw $TRIPS"
+    [ "$TRIPS" -eq 64 ]    || fail "expected 64 round-trips with all four CLIs, saw $TRIPS"
     [ "$HEX" -eq 40 ]      || fail "expected 40 hex-key checks with all four CLIs, saw $HEX"
-    [ "$REFUSALS" -eq 96 ] || fail "expected 96 refusals with all four CLIs, saw $REFUSALS"
+    [ "$REFUSALS" -eq 112 ] || fail "expected 112 refusals with all four CLIs, saw $REFUSALS"
 fi
 
 echo ""
