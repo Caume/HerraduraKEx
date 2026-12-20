@@ -91,6 +91,17 @@ with `kex` and use an authenticated symmetric mode.  `twk` (either tweak form) i
 a permutation with no tag either; it fails by returning wrong bytes.  The spec's
 `enc_integrity` table is the machine-readable form of this section.
 
+**Wrong `--algo` (TODO #459, accepted).**  `hske`, `hske-nla2` and `hske-nla3`
+write the same ciphertext layout (format tag 0), so `dec` under the wrong one of
+the three also writes wrong bytes and exits 0.  This is kept by decision: none of
+the three has integrity, so a wrong key already fails the same way, and separate
+tags would change the format of existing `hske-nla2` / `hske-nla3` ciphertexts for
+little gain.  Every other mismatch is refused since v22.2.3: each `dec` reads only
+the format tags its `--algo` writes, and no reader takes an unknown tag as tag 0
+(`SPEC.md` §5.1; `CliTest/test_sym_ct_tags.sh`).  Before that, a tag-1 or tag-2
+ciphertext, or an HPKE ciphertext, could decrypt to garbage under `hske` in some
+CLIs, AEAD ones without their tag being checked.
+
 ## Side-Channel Posture
 
 Timing and other physical side channels are audited **only in the C implementation**, and

@@ -208,6 +208,32 @@ claim at any key size and MUST NOT be used to protect data; implement it
 for cross-language conformance, and use `HSKE-NL-A1`/`HSKE-NL-A2` (§9.2)
 where encryption is actually required.
 
+**Ciphertext format tags (TODO #459).**  The single-block symmetric modes
+write `HERRADURA CIPHERTEXT` with a leading format tag:
+
+| Tag | Layout | Written by |
+|---|---|---|
+| 0 | `SEQUENCE(0, E, n)` | `hske`, `hske-nla2`, `hske-nla3` |
+| 1 | `SEQUENCE(1, nonce, E, n)` | `hske-nla1` |
+| 2 | `SEQUENCE(2, nonce, E, tag, n)` | `hske-nla1 --aead`, `hske-nla3 --aead` |
+| 3, 4 | duplex, §7 | `hske-duplex`, `hske-duplex3` |
+| 5 | `SEQUENCE(5, steps, E, n)`, §5.2 | `hske-otp` |
+
+`dec` reads only the tags its `--algo` writes (`hske`, `hske-nla2`: 0;
+`hske-nla1`: 1, 2; `hske-nla3`: 0, 2), and each tag only at its own item
+count.  It refuses tags 3–5 with the `--algo` to use, and any other tag as
+unknown.  A reader MUST NOT read an unknown tag as tag 0.
+
+Tag 0 is deliberately shared, so `dec --algo hske` on an `hske-nla2`
+ciphertext still decrypts to wrong bytes with exit 0.  Separate tags would
+turn that one mistake into a refusal, but all three modes have no integrity
+check, so the wrong key already gives the same silent result; a format
+break (existing `hske-nla2` / `hske-nla3` ciphertexts would change layout)
+buys too little.  Where a wrong `--algo` or key must be detected, use an
+authenticated mode (`--aead`, the duplexes, `encfile`).  Tag 2 is shared by
+the two AEAD modes for the same reason, and there a mismatch is already
+refused by the authentication tag.
+
 ### 5.2. HSKE-OTP — the odd step split (TODO #444)
 
 **CLI:** `enc --algo hske-otp` / `dec --algo hske-otp`, 256-bit key only.

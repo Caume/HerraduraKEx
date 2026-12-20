@@ -30847,3 +30847,63 @@ Go lines, exits 1 and writes the input under `testdata/fuzz/`.
 Status: **DONE v22.2.2** — Go fuzz targets run a fixed input count, so a time-out can no longer fail the run.
 
 ---
+
+### #459: give hske, hske-nla2 and hske-nla3 ciphertexts distinct format tags
+
+`hske`, `hske-nla2` and `hske-nla3` (without `--aead`) all write the same symmetric
+ciphertext, `HERRADURA CIPHERTEXT` `SEQUENCE(0, E, n)`, format tag 0.  Nothing in the
+artifact says which of them produced it, and none of the three has an integrity
+check, so `dec --algo hske` given an `hske-nla2` ciphertext (or any other pairing)
+writes garbage and exits 0.  The CLIs do warn that these modes have no integrity
+check (TODO #414), but the wrong-algorithm case is a format defect, not an attack:
+the reader could know, and does not.
+
+Found while building `hske-otp` (TODO #444, v22.2.0), which got its own format tag
+(5) and is refused under every other `--algo`, and refuses every other layout.  The
+same treatment for the other three would turn this silent garbage into a refusal.
+Note also that the Python and C readers still read any tag they do not
+recognise as tag 0 (tag 5 aside), while Java refuses an unknown tag; Go's reader was
+not checked.
+
+Decide:
+
+- give `hske-nla2` and `hske-nla3` their own tags (keeping tag 0 for `hske`, so
+  existing `hske` ciphertexts stay readable), and make every reader refuse a tag
+  that is not its own and any tag it does not know;
+- or keep tag 0 shared and record why in `SECURITY.md` / `SPEC.md`.
+
+**This is MAJOR** if adopted: existing `hske-nla2` and `hske-nla3` ciphertexts
+change format (they would either need a migration path that still accepts tag 0
+under those `--algo` values, or become unreadable), so it needs a `MIGRATING.md`
+entry.  Scope: all four CLIs, `spec/generate_spec.py`'s `PEM_DER_FIELD_CAPS` rows,
+`KAT/pem` artifacts, the DER/canonical/wrong-secret matrices, and `SPEC.md`.
+
+**Decision (v22.2.3): keep tag 0 shared, and fix the readers.**  Separate tags were
+not adopted: all three modes lack integrity, so the wrong key already decrypts to
+wrong bytes with exit 0, and a format break for existing `hske-nla2` / `hske-nla3`
+ciphertexts buys only the wrong-`--algo` case.  Recorded in `SPEC.md` §5.1 and
+`SECURITY.md` ("Wrong `--algo`").
+
+Checking the readers showed more than the entry above said.  Each CLI decided the
+layout in its own way, and 26 cross-mode pairings across the four decrypted to
+garbage with exit 0: an HPKE ciphertext under `hske` / `hske-nla2` / `hske-nla3`
+(Python, C, Go: its `R` read as a format tag that was then ignored); a tag-1
+`hske-nla1` ciphertext under those three (Python, Go, Java: nonce ignored); and in
+Python and Java a tag-2 AEAD ciphertext under `hske` or `hske-nla2`, decrypted
+without checking its tag.  The rest were refused, but each CLI in different words,
+often by a later width check by accident.  (The entry's claim that an unknown tag in
+the 3-item layout read as tag 0 was only partly right: the spec's field-width rules
+read such a ciphertext as HPKE's `(R, E, n)` and refuse it unless `R` is n/8 bytes —
+which is exactly the case a real HPKE ciphertext meets.)
+
+Now one rule in all four CLIs (`_sym_ct_tag_ok` / `sym_ct_tag_ok` / `symCtTagOK`):
+`hske`, `hske-nla2` read tag 0; `hske-nla1` tags 1, 2; `hske-nla3` tags 0, 2; each
+tag at its own item count (3, 4, 5); tags 3–5 refused with the `--algo` to use; any
+other tag refused as unknown; one message text in all four.
+`CliTest/test_sym_ct_tags.sh` runs 12 ciphertext kinds through the 4 readers in the
+4 CLIs, 192 cells, including accept controls and the shared tag-0 pairings pinned as
+accepted.  Against the old readers it fails 120 of 192, 26 of them silent accepts.
+
+Status: **DONE v22.2.3** — tag 0 stays shared (recorded why); every symmetric reader accepts only its own tags.
+
+---

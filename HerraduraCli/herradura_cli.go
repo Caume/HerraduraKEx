@@ -4521,6 +4521,53 @@ func retiredHpkeStern(sub, algo string) {
 
 // warnNoIntegrity says on stderr that this mode cannot detect a modified
 // ciphertext or a wrong key, from the generated encIntegrity table (TODO #414).
+// TODO #459: the format tags each symmetric --algo writes, and each tag's item
+// count.  A reader accepts only its own tags: before #459 an unknown tag read
+// as tag 0, and hske / hske-nla2 / hske-nla3 read tag 1 or 2 ignoring the nonce
+// and auth tag.  Tag 0 stays shared by hske, hske-nla2 and hske-nla3 (SPEC.md
+// 5.1).  Same rule and words as the other three CLIs.  Returns the tag.
+func symCtTagOK(algo string, ctInts [][]byte) int {
+	writers := [3]string{"hske, hske-nla2 or hske-nla3", "hske-nla1",
+		"hske-nla1 or hske-nla3 with --aead"}
+	elsewhere := [3]string{"hske-duplex", "hske-duplex3", "hske-otp"}
+	items := [3]int{3, 4, 5}
+	fail := func(format string, a ...interface{}) {
+		fmt.Fprintf(os.Stderr, "dec: "+format+"\n", a...)
+		os.Exit(1)
+	}
+	if len(ctInts) < 1 {
+		fail("empty ciphertext")
+	}
+	v := new(big.Int).SetBytes(ctInts[0])
+	if v.Cmp(big.NewInt(255)) > 0 {
+		fail("unknown ciphertext format tag (above 255)")
+	}
+	t := int(v.Int64())
+	if t >= 3 && t <= 5 {
+		fail("this is an %s ciphertext (format tag %d); use --algo %s",
+			elsewhere[t-3], t, elsewhere[t-3])
+	}
+	if t > 2 {
+		fail("unknown ciphertext format tag %d", t)
+	}
+	var ok bool
+	switch algo {
+	case "hske-nla1":
+		ok = t == 1 || t == 2
+	case "hske-nla3":
+		ok = t == 0 || t == 2
+	default:
+		ok = t == 0
+	}
+	if !ok {
+		fail("--algo %s does not read format tag %d (written by %s)", algo, t, writers[t])
+	}
+	if len(ctInts) != items[t] {
+		fail("format tag %d has %d items, this ciphertext has %d", t, items[t], len(ctInts))
+	}
+	return t
+}
+
 func warnNoIntegrity(sub, algo string, authenticated bool) {
 	r, ok := encIntegrity[algo]
 	if ok && (r[0] == "none" || (r[0] == "aead-flag" && !authenticated)) {
@@ -4935,13 +4982,9 @@ func cmdDec(args []string) {
 		if err != nil {
 			die("dec", err)
 		}
-		// ctInts[0] = fmt tag; tag 1 → nonce present; tag 2 → AEAD (TODO #95)
-		fmtTag := bytesToInt(ctInts[0])
-		if fmtTag == 5 && len(ctInts) == 4 {
-			fmt.Fprintln(os.Stderr, "dec: this is an hske-otp ciphertext (format tag 5); "+
-				"use --algo hske-otp")
-			os.Exit(1)
-		}
+		// ctInts[0] = fmt tag; tag 1 → nonce present; tag 2 → AEAD (TODO #95).
+		// symCtTagOK refuses a tag this --algo does not write (TODO #459).
+		fmtTag := symCtTagOK(*algo, ctInts)
 		if fmtTag == 2 && *algo == "hske-nla3" {
 			// HSKE-NL-A3-AEAD (TODO #430): verify-then-decrypt
 			if len(ctInts) != 5 {

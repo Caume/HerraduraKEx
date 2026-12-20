@@ -3682,6 +3682,41 @@ static int aead_algo(const char *algo)
     return strcmp(algo, "hske-nla1") == 0 || strcmp(algo, "hske-nla3") == 0;
 }
 
+/* TODO #459: the format tags each symmetric --algo writes, and each tag's item
+ * count.  A reader accepts only its own tags: before #459 an unknown tag read
+ * as tag 0, and hske / hske-nla2 / hske-nla3 read tag 1 or 2 ignoring the nonce
+ * and auth tag.  Tag 0 stays shared by hske, hske-nla2 and hske-nla3 (SPEC.md
+ * 5.1).  Same rule and words as the other three CLIs.  Returns the tag. */
+static int sym_ct_tag_ok(const char *algo, const PemKey *ct)
+{
+    static const char *const writers[3] = {
+        "hske, hske-nla2 or hske-nla3", "hske-nla1",
+        "hske-nla1 or hske-nla3 with --aead" };
+    static const char *const elsewhere[3] = {
+        "hske-duplex", "hske-duplex3", "hske-otp" };
+    static const int items[3] = { 3, 4, 5 };
+    size_t i = 0;
+    int fmt, ok;
+    if (ct->n_items < 1) die("dec: empty ciphertext");
+    while (i < ct->vlens[0] && ct->vals[0][i] == 0) i++;
+    if (ct->vlens[0] - i > 1) die("dec: unknown ciphertext format tag (above 255)");
+    fmt = (i < ct->vlens[0]) ? ct->vals[0][i] : 0;
+    if (fmt >= 3 && fmt <= 5)
+        dievf("dec: this is an %s ciphertext (format tag %d); use --algo %s",
+              elsewhere[fmt - 3], fmt, elsewhere[fmt - 3]);
+    if (fmt > 2) dievf("dec: unknown ciphertext format tag %d", fmt);
+    if (strcmp(algo, "hske-nla1") == 0)      ok = fmt == 1 || fmt == 2;
+    else if (strcmp(algo, "hske-nla3") == 0) ok = fmt == 0 || fmt == 2;
+    else                                     ok = fmt == 0;
+    if (!ok)
+        dievf("dec: --algo %s does not read format tag %d (written by %s)",
+              algo, fmt, writers[fmt]);
+    if (ct->n_items != items[fmt])
+        dievf("dec: format tag %d has %d items, this ciphertext has %d",
+              fmt, items[fmt], ct->n_items);
+    return fmt;
+}
+
 /* TODO #414: say on stderr that this mode cannot detect a modified ciphertext
  * or a wrong key, from the generated HKX_ENC_INTEGRITY table. */
 static void warn_no_integrity(const char *cmd, const char *algo, int authenticated)
@@ -4778,7 +4813,7 @@ static void cmd_dec(int argc, char **argv)
         }
 
         /* fmt_tag is vals[0][0]; E follows; for nla1 nonce is between them. */
-        int fmt = (ct.vlens[0] >= 1) ? ct.vals[0][0] : 0;
+        int fmt = sym_ct_tag_ok(algo, &ct);
         BitArray E = BA_INIT, D = BA_INIT;
 
         if (strcmp(algo, "hske-nla1") == 0) {
