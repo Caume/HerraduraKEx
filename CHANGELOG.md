@@ -2,6 +2,24 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [22.2.2] - 2026-12-19
+
+### Fixed — TODO #460: the Go fuzz targets can no longer fail on a time-out
+
+The `fuzz-smoke` job failed once on PR #431 with `context deadline exceeded` and no
+crasher.  Go's fuzz engine causes it: with `-fuzztime=<duration>` it compares the
+time-out error against a child context that is cancelled a moment later, and losing
+that race reports a clean time-out as a failure.
+
+- `Fuzz/run_fuzz.sh` runs `FuzzPemUnwrap` and `FuzzDerParseSeq` for a fixed number of
+  inputs (`-fuzztime=Nx`), `SECONDS × 60,000` by default (1.8M in CI);
+  `HKX_GO_FUZZ_EXECS` sets it directly.  A count stops without a time-out context.
+  The C, Python and CLI targets keep their time budget.
+- A real crash still fails: a planted panic run through the script's Go lines exits 1
+  and saves the input under `testdata/fuzz/`.
+- The race was not reproduced locally; the explanation comes from reading Go 1.26's
+  `internal/fuzz` source.
+
 ## [22.2.1] - 2026-12-19
 
 ### Decided — TODO #454: keep BIKE only; HQC not adopted for now

@@ -7,6 +7,8 @@
 # (hypothesis), and CLI argument parsing (black-box argv fuzzer, all 3 CLIs).
 #
 # Usage: ./Fuzz/run_fuzz.sh [SECONDS_PER_TARGET]   (default: 30)
+#   The Go targets take an input COUNT derived from it (see below, TODO #460);
+#   HKX_GO_FUZZ_EXECS=N sets that count directly.
 #
 # Requires: clang (with -fsanitize=fuzzer support) for the C targets,
 # go1.18+ for the Go target, python3-hypothesis for the Python target.
@@ -26,9 +28,20 @@ for t in fuzz_b64_decode fuzz_der_parse_seq fuzz_pem_unwrap; do
 done
 
 echo
-echo "=== Go codec: native fuzz (FuzzPemUnwrap, FuzzDerParseSeq) ==="
-( cd "$REPO" && go test ./herradura/ -run=xxx -fuzz=FuzzPemUnwrap   -fuzztime="${SECS}s" )
-( cd "$REPO" && go test ./herradura/ -run=xxx -fuzz=FuzzDerParseSeq -fuzztime="${SECS}s" )
+# TODO #460: the Go targets run a FIXED NUMBER of inputs (-fuzztime=Nx), not a
+# wall-clock budget.  With -fuzztime=<duration>, internal/fuzz wraps the run in
+# context.WithTimeout and, when it fires, calls stop(ctx.Err()); stop() drops that
+# error only if it equals the CHILD context's Err(), and the child is cancelled a
+# moment after the parent.  Losing that race turns a clean timeout into
+# "context deadline exceeded" and a red run with no crasher (PR #431).  A count
+# stops through stop(nil) and never creates the deadline.  A real crash still
+# fails go test and saves the input under herradura/testdata/fuzz/.
+# Default: 60,000 inputs per second of budget (CI's runner does ~110k/s), so the
+# run fits the budget there; HKX_GO_FUZZ_EXECS overrides the count.
+GO_EXECS="${HKX_GO_FUZZ_EXECS:-$((SECS * 60000))}"
+echo "=== Go codec: native fuzz (FuzzPemUnwrap, FuzzDerParseSeq), ${GO_EXECS} inputs each ==="
+( cd "$REPO" && go test ./herradura/ -run=xxx -fuzz=FuzzPemUnwrap   -fuzztime="${GO_EXECS}x" )
+( cd "$REPO" && go test ./herradura/ -run=xxx -fuzz=FuzzDerParseSeq -fuzztime="${GO_EXECS}x" )
 
 echo
 echo "=== Python codec: hypothesis (der_parse_seq, pem_unwrap) ==="

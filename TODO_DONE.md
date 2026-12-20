@@ -30805,3 +30805,45 @@ Recorded in SecurityProofs-10.md §11.100.6 and SECURITY.md's HPKE-Stern-KEM row
 Reopen when a FIPS 207 draft appears: re-run `hqc_evaluation.py` against it.
 
 Status: **DONE v22.2.1** — decision recorded: keep BIKE only for now (SecurityProofs-10.md §11.100.6, SECURITY.md); reopen on a FIPS 207 draft.
+
+### #460: the Fuzz smoke test can fail at its time limit with no crash
+
+On PR #431 (v22.1.1) the `fuzz-smoke` job failed once: `FuzzPemUnwrap` ran its full
+30-second budget (about 2.57 million inputs) and `go test` then exited with
+`context deadline exceeded`.  It saved no crashing input and logged no panic, the
+PR touched no Go code, the same commit's other run passed, and a re-run of only
+that job passed.  So it was not a finding, but it was a red required check.
+
+`Fuzz/run_fuzz.sh` runs each Go target as
+`go test ./herradura/ -run=xxx -fuzz=<target> -fuzztime=30s`.  The likely cause is
+a known behaviour of Go's fuzzer, where a worker still executing an input when the
+wall-clock budget expires is reported as a failure; this is a hypothesis to confirm,
+not something measured here.  Options:
+
+- run the Go targets for a fixed number of inputs (`-fuzztime=Nx`) instead of a
+  wall-clock budget, sized to fit the job's time;
+- or treat `context deadline exceeded` with no saved crasher as a pass in
+  `run_fuzz.sh`, while still failing on a corpus entry under `testdata/fuzz/`;
+- or leave it, and re-run on recurrence (the current practice).
+
+Never `continue-on-error` (CLAUDE.md).  Whichever fix, show it still fails on a
+real crash: seed a target with an input that panics and confirm the job goes red.
+A PATCH bump.  Low priority unless it recurs.
+
+**Resolution (v22.2.2):** the cause is in Go's own fuzz engine (read in Go 1.26's
+`internal/fuzz/fuzz.go`).  With `-fuzztime=<duration>` the coordinator wraps the run in
+`context.WithTimeout`; when it fires, the coordinator calls `stop(ctx.Err())`, and
+`stop` drops that error only if it equals the CHILD context's `Err()` — which is set a
+moment after the parent's.  Losing that race reports a clean time-out as `context
+deadline exceeded`.  With `-fuzztime=Nx` there is no timeout context at all: the
+coordinator stops through `stop(nil)` when the count is reached.  The race was not
+reproduced locally (40 one-second runs all passed), so it is an explanation from the
+source, not a measurement.  `run_fuzz.sh` now runs each Go target for
+`SECONDS × 60,000` inputs (`HKX_GO_FUZZ_EXECS` overrides): 1.8M at CI's 30, about 20 s
+per target on the aarch64 SBC and under that on CI's runner (~110k/s).  Negative
+control: a copy of `FuzzPemUnwrap` with a planted panic, run through the script's own
+Go lines, exits 1 and writes the input under `testdata/fuzz/`.
+
+Status: **DONE v22.2.2** — Go fuzz targets run a fixed input count, so a time-out can no longer fail the run.
+
+---

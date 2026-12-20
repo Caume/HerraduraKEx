@@ -11,6 +11,10 @@ Run everything with a short time budget per target:
 ./Fuzz/run_fuzz.sh 30   # 30 seconds per target; omit for the default (30s)
 ```
 
+The Go targets run a fixed number of inputs, `SECONDS × 60,000` (set it directly with
+`HKX_GO_FUZZ_EXECS=N`), not a time budget: Go's fuzzer can report a clean time-out as
+`context deadline exceeded` and fail with no crasher (TODO #460).
+
 ## Toolchain
 
 | Target | Tool | Why |
