@@ -30739,3 +30739,69 @@ ciphertext format tag (5) that records the step count.  `hske` and `hpke` are
 unchanged.  No HPKE variant: its key falls to Pohlig–Hellman whatever the split.
 
 Status: **DONE v22.2.0** — `--algo hske-otp` (odd split, format tag 5, demo-only) in all four CLIs; test `[56]` (Java `[38]`); pinned `KAT/pem/n1024_hske_otp_ct.pem`.
+
+---
+
+### #454: evaluate HQC as a second code-based KEM
+
+HPKE-Stern-KEM is demo-only for two reasons (SECURITY.md row, SecurityProofs-5.md
+§11.8.11).  #447 fixes the first, the sender-chosen error.  The second stays: its 2^-128
+decoding-failure rate is inherited from BIKE's simulations, while the suite runs its
+own reimplementation of BIKE's decoder.
+
+HQC is the code-based KEM NIST selected in March 2025 as the backup to ML-KEM.  Its
+decoding-failure rate has an analytic upper bound rather than only a simulated one,
+which would remove that second reason.  It is built from quasi-cyclic arithmetic over
+GF(2) and a concatenated Reed–Muller / Reed–Solomon code.  At the 128-bit level the
+public key is about 2.2 KB and the ciphertext about 4.4 KB, roughly 3× BIKE's
+ciphertext.
+
+Before deciding, answer in a short analysis (a new SecurityProofs section):
+
+- **Which HQC.**  Pin the parameter set and the specification version: NIST's draft
+  standard and the round 4 submission differ, and the suite should follow the standard.
+- **The failure bound.**  Does HQC's bound hold for a reimplementation drawing from the
+  suite's own randomness and hashes?  Which assumptions does it make about the error
+  distribution, and does a sender-chosen error break them the way it does BIKE's
+  (#445)?  HQC derives its randomness from `m` through its own FO transform; #450's
+  tags `0x13`–`0x15` show how to bind that to HFSCX-256-DS, but HQC needs its own tags.
+- **The hardness claim.**  Recompute the quasi-cyclic syndrome-decoding cost the way
+  §11.8.9 did for BIKE, so the two KEMs are compared on the same model.
+- **Constant time.**  Reed–Solomon decoding is the usual timing hazard.  Say what the C
+  port must do and what the other three ports cannot promise, as #448 did.
+- **Testing.**  Like #449, a bit-for-bit comparison against HQC's reference
+  implementation, as an analysis-only dependency.
+- **Cost.**  New `--algo` tag in all four ports, PEM labels, KATs and spec rows.  It is
+  a MINOR bump as a second KEM, or MAJOR if it replaces `hpke-stern-kem`.
+
+**This is a maintainer decision** once the analysis exists: add HQC, replace
+HPKE-Stern-KEM with it, or keep BIKE only.  Do #447 first either way: its FO work
+carries over.
+
+**The analysis exists as of v22.1.1** -- SecurityProofs-10.md §11.100, gated by
+`SecurityProofsCode/hqc_evaluation.py`.  In brief:
+
+- **Which HQC.**  Specification v5.1 (2026-11-09), provisionally: FIPS 207 has no draft
+  yet, and v5.0 and v5.1 each changed every KAT.
+- **Failure bound.**  Analytic only GIVEN a model.  Under Model 1, HQC-1 is 2^-117.4,
+  short of 2^-128.  Model 2 gives the published 2^-127.9, also just short.  v5.0 cleared
+  the bar under Model 1, and v5.1 gave that up.  A sender-chosen error cannot reach the
+  model, because the FO transform re-encrypts.
+- **Hardness.**  2^129.8 against BIKE-128's 2^128.3, on §11.8.9's calibrated model.
+- **Constant time.**  Table-free RS decoding, branch-free RM arg-max, masked samplers
+  and masked selection in C; the other three ports cannot promise it.
+- **Testing and hashes.**  A reference differential needs bit-for-bit HQC, which needs
+  FIPS 202 (absent from every port).  The HFSCX-256-DS route (0x1A-0x1F free) can be
+  checked only at the code layer.
+- **Cost.**  MINOR to add, MAJOR to replace; about 3x HPKE-Stern-KEM's ciphertext.
+
+What is left is the decision.
+
+**Decided (2026-12-19): keep BIKE only, for now.**  The specification is unsettled (no
+FIPS 207 draft; v5.0 and v5.1 each changed every KAT), HQC-1 misses 2^-128 under
+Model 1 and only reaches 2^-127.9 under Model 2, so it would not remove HPKE-Stern-KEM's
+demo-only reason yet, and it costs about 3x the ciphertext plus FIPS 202 in four ports.
+Recorded in SecurityProofs-10.md §11.100.6 and SECURITY.md's HPKE-Stern-KEM row.
+Reopen when a FIPS 207 draft appears: re-run `hqc_evaluation.py` against it.
+
+Status: **DONE v22.2.1** — decision recorded: keep BIKE only for now (SecurityProofs-10.md §11.100.6, SECURITY.md); reopen on a FIPS 207 draft.
