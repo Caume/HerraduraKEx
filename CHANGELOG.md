@@ -2,6 +2,28 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [22.2.3] - 2026-12-20
+
+### Fixed — TODO #459: symmetric `dec` reads only its own format tags; tag 0 stays shared
+
+`hske`, `hske-nla2` and `hske-nla3` keep writing the same layout (format tag 0), by
+decision: none has integrity, so a wrong key already decrypts to wrong bytes with
+exit 0, and separate tags would break the format of existing `hske-nla2` /
+`hske-nla3` ciphertexts.  Recorded in `SPEC.md` §5.1 and `SECURITY.md`.
+
+- **Reader fix.**  Each CLI decided the layout its own way, and 26 cross-mode
+  pairings across the four decrypted to garbage with exit 0: an HPKE ciphertext
+  under `hske` / `hske-nla2` / `hske-nla3` (Python, C, Go), a tag-1 `hske-nla1`
+  ciphertext under those three (Python, Go, Java), and in Python and Java a tag-2
+  AEAD ciphertext under `hske` or `hske-nla2`, read without checking its tag.
+- Now one rule in all four CLIs: `hske`, `hske-nla2` read tag 0; `hske-nla1` tags
+  1, 2; `hske-nla3` tags 0, 2; each tag at its own item count; tags 3–5 refused
+  with the `--algo` to use; any other tag refused as unknown.  Same message text
+  in every CLI.  Every ciphertext an `--algo` writes still reads.
+- `CliTest/test_sym_ct_tags.sh` (new, CI `cross-lang-compat`): 12 ciphertext kinds
+  × 4 readers × 4 CLIs = 192 cells, with accept controls and the shared tag-0
+  pairings pinned as accepted.  It fails 120 cells against the old readers.
+
 ## [22.2.2] - 2026-12-19
 
 ### Fixed — TODO #460: the Go fuzz targets can no longer fail on a time-out

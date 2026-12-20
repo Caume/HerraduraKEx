@@ -2717,15 +2717,42 @@ def _decode_otp_ct(path):
     return E_int, nbits
 
 
-def _decode_sym_ct(path):
+# TODO #459: the format tags each symmetric --algo writes, and each tag's item
+# count.  A reader accepts only its own tags: before #459 an unknown tag read as
+# tag 0, and hske / hske-nla2 / hske-nla3 read tag 1 or 2 ignoring the nonce and
+# auth tag.  Tag 0 stays shared by hske, hske-nla2 and hske-nla3 (SPEC.md 5.1).
+_SYM_CT_TAGS = {'hske': (0,), 'hske-nla2': (0,), 'hske-nla1': (1, 2),
+                'hske-nla3': (0, 2)}
+_SYM_CT_ITEMS = {0: 3, 1: 4, 2: 5}
+_SYM_CT_WRITERS = {0: "hske, hske-nla2 or hske-nla3", 1: "hske-nla1",
+                   2: "hske-nla1 or hske-nla3 with --aead"}
+_SYM_CT_ELSEWHERE = {3: "hske-duplex", 4: "hske-duplex3", 5: "hske-otp"}
+
+
+def _sym_ct_tag_ok(algo, fmt, n_items):
+    """Exit unless format tag fmt with n_items items is a ciphertext algo reads."""
+    if fmt in _SYM_CT_ELSEWHERE:
+        other = _SYM_CT_ELSEWHERE[fmt]
+        sys.exit(f"dec: this is an {other} ciphertext (format tag {fmt}); "
+                 f"use --algo {other}")
+    if fmt not in _SYM_CT_ITEMS:
+        sys.exit(f"dec: unknown ciphertext format tag {fmt}" if fmt <= 255
+                 else "dec: unknown ciphertext format tag (above 255)")
+    if fmt not in _SYM_CT_TAGS[algo]:
+        sys.exit(f"dec: --algo {algo} does not read format tag {fmt} "
+                 f"(written by {_SYM_CT_WRITERS[fmt]})")
+    if n_items != _SYM_CT_ITEMS[fmt]:
+        sys.exit(f"dec: format tag {fmt} has {_SYM_CT_ITEMS[fmt]} items, "
+                 f"this ciphertext has {n_items}")
+
+
+def _decode_sym_ct(path, algo):
     """Return (E_int, nbits, nonce_int_or_None, tag_int_or_None)."""
     label, ints = _read_pem_ints(path)
     if label != _LABEL_CT:
         raise ValueError(f"Expected CIPHERTEXT PEM, got {label!r}")
     fmt = ints[0]
-    if fmt == _FMT_HSKE_OTP:
-        sys.exit("dec: this is an hske-otp ciphertext (format tag 5); "
-                 "use --algo hske-otp")
+    _sym_ct_tag_ok(algo, fmt, len(ints))
     if fmt == 2:
         _, nonce_int, E_int, tag_int, nbits = ints
         return E_int, nbits, nonce_int, tag_int
@@ -3973,7 +4000,7 @@ def cmd_dec(args):
             _sym256_ok(nbits, f"dec {algo}")
         K = BitArray(nbits, key_int)
 
-        E_int, ct_nbits, nonce_int, tag_int = _decode_sym_ct(getattr(args, 'in'))
+        E_int, ct_nbits, nonce_int, tag_int = _decode_sym_ct(getattr(args, 'in'), algo)
         if algo in _SYM_256_ALGOS:
             _sym256_ok(ct_nbits, f"dec {algo}", what='ciphertext')
         E = BitArray(nbits, E_int)

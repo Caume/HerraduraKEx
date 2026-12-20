@@ -1247,25 +1247,54 @@ public final class HerraduraCli {
         }
     }
 
-    private static BigInteger[] decodeSymCt(String pem) {
+    /** TODO #459: the format tags each symmetric --algo writes, and each tag's
+     * item count.  A reader accepts only its own tags: before #459 hske /
+     * hske-nla2 / hske-nla3 read tag 1 or 2 ignoring the nonce and auth tag.
+     * Tag 0 stays shared by hske, hske-nla2 and hske-nla3 (SPEC.md 5.1).  Same
+     * rule and words as the other three CLIs.  Returns the tag. */
+    private static int symCtTagOK(String algo, List<BigInteger> ints) {
+        String[] writers = { "hske, hske-nla2 or hske-nla3", "hske-nla1",
+                             "hske-nla1 or hske-nla3 with --aead" };
+        String[] elsewhere = { "hske-duplex", "hske-duplex3", "hske-otp" };
+        int[] items = { 3, 4, 5 };
+        if (ints.isEmpty()) throw new CliError("dec: empty ciphertext");
+        if (ints.get(0).compareTo(BigInteger.valueOf(255)) > 0) {
+            throw new CliError("dec: unknown ciphertext format tag (above 255)");
+        }
+        int t = ints.get(0).intValue();
+        if (t >= 3 && t <= 5) {
+            throw new CliError("dec: this is an " + elsewhere[t - 3] + " ciphertext (format tag "
+                + t + "); use --algo " + elsewhere[t - 3]);
+        }
+        if (t > 2) throw new CliError("dec: unknown ciphertext format tag " + t);
+        boolean ok = algo.equals("hske-nla1") ? (t == 1 || t == 2)
+                   : algo.equals("hske-nla3") ? (t == 0 || t == 2)
+                   : t == 0;
+        if (!ok) {
+            throw new CliError("dec: --algo " + algo + " does not read format tag " + t
+                + " (written by " + writers[t] + ")");
+        }
+        if (ints.size() != items[t]) {
+            throw new CliError("dec: format tag " + t + " has " + items[t]
+                + " items, this ciphertext has " + ints.size());
+        }
+        return t;
+    }
+
+    private static BigInteger[] decodeSymCt(String pem, String algo) {
         Codec.PemBlock b = Codec.pemUnwrap(pem);
         if (!b.label.equals(Codec.PEM_CIPHERTEXT)) {
             throw new CliError("expected " + Codec.PEM_CIPHERTEXT + ", got " + b.label);
         }
         List<BigInteger> ints = Codec.derParseSeq(b);
-        int formatTag = ints.get(0).intValueExact();
+        int formatTag = symCtTagOK(algo, ints);
         if (formatTag == 0) {
             return new BigInteger[] { ints.get(1), ints.get(2), null, null };
         } else if (formatTag == 1) {
             return new BigInteger[] { ints.get(2), ints.get(3), ints.get(1), null };
-        } else if (formatTag == 2) {
-            // E, nbits, nonce, authTag
-            return new BigInteger[] { ints.get(2), ints.get(4), ints.get(1), ints.get(3) };
-        } else if (formatTag == 5) {
-            throw new CliError("dec: this is an hske-otp ciphertext (format tag 5); use --algo hske-otp");
-        } else {
-            throw new CliError("hske ciphertext has unknown format tag " + formatTag);
         }
+        // format tag 2: E, nbits, nonce, authTag
+        return new BigInteger[] { ints.get(2), ints.get(4), ints.get(1), ints.get(3) };
     }
 
     /** HSKE-OTP ciphertext (TODO #444), format tag 5: SEQUENCE(5, steps, E,
@@ -1555,14 +1584,14 @@ public final class HerraduraCli {
             BitArray key = loadKey(req(opt, "key", "dec"));
             int nbits = key.size();
             sym256OK(nbits, "dec hske", "key");
-            BigInteger[] ct = decodeSymCt(readString(req(opt, "in", "dec")));
+            BigInteger[] ct = decodeSymCt(readString(req(opt, "in", "dec")), algo);
             sym256OK(declaredWidth(ct[1]), "dec hske", "ciphertext");
             BitArray d = Herradura.hskeDecrypt(BitArray.fromBytes(toFixedBytes(ct[0], nbits / 8), nbits), key);
             writeBytes(out, d.toBytes());
         } else if (algo.equals("hske-nla1")) {
             BitArray key = loadKey(req(opt, "key", "dec"));
             int nbits = key.size();
-            BigInteger[] ct = decodeSymCt(readString(req(opt, "in", "dec")));
+            BigInteger[] ct = decodeSymCt(readString(req(opt, "in", "dec")), algo);
             if (ct[2] == null) throw new CliError("hske-nla1 ciphertext missing nonce");
             if (ct[3] != null) {
                 // TODO #273.  An authenticated ciphertext is decrypted through
@@ -1602,7 +1631,7 @@ public final class HerraduraCli {
             if (!HerraduraNl.nlV2KeyIsValid(key)) {
                 throw new CliError("dec hske-nla2: NL-FSCX v2 weak key (delta(K) has a cyclic arc of at most n/4 bits; TODO #354)");
             }
-            BigInteger[] ct = decodeSymCt(readString(req(opt, "in", "dec")));
+            BigInteger[] ct = decodeSymCt(readString(req(opt, "in", "dec")), algo);
             sym256OK(declaredWidth(ct[1]), "dec hske-nla2", "ciphertext");
             BitArray d = HerraduraNl.hskeNlA2Decrypt(BitArray.fromBytes(toFixedBytes(ct[0], nbits / 8), nbits), key);
             writeBytes(out, d.toBytes());
@@ -1611,7 +1640,7 @@ public final class HerraduraCli {
             BitArray key = loadKey(req(opt, "key", "dec"));
             int nbits = key.size();
             sym256OK(nbits, "dec hske-nla3", "key");
-            BigInteger[] ct = decodeSymCt(readString(req(opt, "in", "dec")));
+            BigInteger[] ct = decodeSymCt(readString(req(opt, "in", "dec")), algo);
             sym256OK(declaredWidth(ct[1]), "dec hske-nla3", "ciphertext");
             if (ct[3] != null) {
                 // HSKE-NL-A3-AEAD (TODO #430): verify-then-decrypt.

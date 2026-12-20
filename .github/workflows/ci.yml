@@ -530,6 +530,7 @@ jobs:
             case "$f" in test_param_bounds.sh) continue ;; esac       # claimed by cross-lang-compat (TODO #278)
             case "$f" in test_narrow_width_matrix.sh) continue ;; esac # claimed by cross-lang-compat (TODO #313)
             case "$f" in test_sym_width.sh) continue ;; esac          # claimed by cross-lang-compat (TODO #356)
+            case "$f" in test_sym_ct_tags.sh) continue ;; esac        # claimed by cross-lang-compat (TODO #459)
             case "$f" in lib_*.sh) continue ;; esac                   # sourced helpers, not runnable tests (TODO #221)
             claimed=0
             for pattern in $declared; do
@@ -1021,6 +1022,11 @@ jobs:
       # form, now read by all four, takes its width from its digit count.
       - name: 256-fixed symmetric widths and hex keys
         run: bash CliTest/test_sym_width.sh
+      # TODO #459: each symmetric dec reads only the format tags its --algo
+      # writes (hske, hske-nla2: 0; hske-nla1: 1, 2; hske-nla3: 0, 2), with each
+      # tag's item count; tag 0 stays shared by hske / hske-nla2 / hske-nla3.
+      - name: symmetric ciphertext format tags
+        run: bash CliTest/test_sym_ct_tags.sh
 
   arm-i386:
     name: ARM Thumb-2 / NASM i386 (build + tests)
