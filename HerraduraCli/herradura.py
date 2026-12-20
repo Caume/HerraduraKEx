@@ -2348,6 +2348,69 @@ def _xmss_write_idx(key_path: str, next_idx: int):
     _write_idx_state(_xmss_state_path(key_path), next_idx)
 
 
+# TODO #461: a threshold nonce is used ONCE.  Two partials s = k - x*mu*e under
+# one k and two challenges give x = (s1 - s2) / (mu * (e2 - e1)), the signer's
+# private key.  threshold-respond overwrites the nonce file with this marker
+# before it computes s_j, so a second respond on the same file refuses.  The
+# bytes are the same in all four CLIs.
+_HPKST_NONCE_CONSUMED = b'HERRADURA HPKST NONCE CONSUMED\n'
+
+
+def _hpkst_nonce_read(path) -> str:
+    """The ONE reader of a threshold nonce file (TODO #461).  It fails CLOSED:
+    the file must be a regular file (not stdin, a link, a pipe or a device),
+    since it is overwritten when used, and must not hold the consumed marker.
+    The bytes it returns are the ones it judged; nothing reopens the name."""
+    if not path or path == '-':
+        sys.exit("threshold-respond: --nonce must be a regular file (it is consumed "
+                 "when used); it cannot be stdin, a pipe or a device")
+    why, b = None, b''
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
+                     | getattr(os, 'O_NONBLOCK', 0))
+    except OSError as e:
+        why = ('missing' if e.errno == errno.ENOENT else
+               'not a regular file' if e.errno in (errno.ELOOP, errno.EMLINK) else
+               'unreadable')
+    else:
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                why = 'not a regular file'
+            else:
+                chunks = []
+                while True:
+                    chunk = os.read(fd, 65536)
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                b = b''.join(chunks)
+        except OSError:
+            why = 'unreadable'
+        finally:
+            os.close(fd)
+    if why:
+        sys.exit(f"threshold-respond: nonce file {path} is {why}")
+    if b == _HPKST_NONCE_CONSUMED:
+        sys.exit(f"threshold-respond: nonce file {path} was already consumed by "
+                 "threshold-respond; run threshold-commit again (two responses under "
+                 "one nonce reveal the private key)")
+    return b.decode('latin-1')
+
+
+def _hpkst_nonce_burn(path):
+    """Overwrite a threshold nonce file with the consumed marker, durably, or
+    exit (TODO #461).  Runs BEFORE the partial signature exists; a failure
+    after the burn only wastes the nonce, which is the safe side."""
+    try:
+        with _open_out(path, 'wb') as f:
+            f.write(_HPKST_NONCE_CONSUMED)
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError as e:
+        sys.exit(f"threshold-respond: cannot consume nonce file {path} ({e}); "
+                 "no partial signature written")
+
+
 # ---------------------------------------------------------------------------
 # HPKS-WOTS-F one-time signature codec (TODO #120)
 #
@@ -4383,8 +4446,8 @@ def cmd_threshold_respond(args):
     if n2 != nbits:
         sys.exit("respond: aggregate n mismatch with key")
 
-    # Load nonce PEM
-    nonce_text     = _read_pem_text(args.nonce)
+    # Load nonce PEM through its one strict reader (TODO #461)
+    nonce_text     = _hpkst_nonce_read(args.nonce)
     k_j_val, n3   = decode_hpkst_nonce(nonce_text)
     if n3 != nbits:
         sys.exit("respond: nonce n mismatch with key")
@@ -4398,6 +4461,10 @@ def cmd_threshold_respond(args):
     except StopIteration:
         sys.exit("respond: our public key not found in commit list")
     mu_j = coeffs[idx]
+
+    # TODO #461: every input has been read and checked; consume the nonce
+    # before s_j exists, so this file can never answer a second challenge.
+    _hpkst_nonce_burn(args.nonce)
 
     ord_n = (1 << nbits) - 1
     e_ba  = BitArray(nbits, e_val)
@@ -5398,7 +5465,7 @@ def build_parser():
     tc.add_argument('--commit-out', required=True, dest='commit_out',
                     help='Output commitment PEM (share with coordinator)')
     tc.add_argument('--nonce-out',  required=True, dest='nonce_out',
-                    help='Output nonce PEM (keep secret; delete after phase 3)')
+                    help='Output nonce PEM (keep secret; threshold-respond consumes it, TODO #461)')
 
     # threshold-aggregate
     ta = sub.add_parser('threshold-aggregate',
@@ -5423,7 +5490,7 @@ def build_parser():
     tr.add_argument('--commit', action='append', nargs='+', default=[],
                     help='Synonym for --commits, repeatable (TODO #270)')
     tr.add_argument('--aggregate', required=True, help='Aggregate PEM from coordinator')
-    tr.add_argument('--nonce',     required=True, help='Nonce PEM from threshold-commit')
+    tr.add_argument('--nonce',     required=True, help='Nonce PEM from threshold-commit; a regular file, overwritten with a consumed marker when used (TODO #461)')
     tr.add_argument('--out',       required=True, help='Output partial signature PEM')
 
     # threshold-combine

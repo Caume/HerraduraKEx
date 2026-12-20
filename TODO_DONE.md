@@ -30907,3 +30907,56 @@ accepted.  Against the old readers it fails 120 of 192, 26 of them silent accept
 Status: **DONE v22.2.3** — tag 0 stays shared (recorded why); every symmetric reader accepts only its own tags.
 
 ---
+
+### #461: `threshold-respond` reuses a nonce file — two responses recover the signer's private key
+
+**Severity: High (key recovery from honest use).**  `threshold-commit` writes the
+signer's Schnorr nonce `k_j` to `--nonce-out`, and `threshold-respond` reads it and
+outputs `s_j = k_j - x·mu_j·e mod (2^n - 1)`.  Nothing consumes the nonce: the file is
+still there after the response, every CLI accepts it again, and the help text only says
+"delete after phase 3".  Two responses on one nonce file under two different challenges
+give `s_1 - s_2 = x·mu_j·(e_2 - e_1)`, which reveals `x`.
+
+Reproduced on the Python CLI (v22.2.3).  Two signers, one commit round, two honest
+`threshold-aggregate` runs over `m1` and `m2`, and two `threshold-respond` runs for
+signer A with the same `na.pem`: both were accepted, and solving the equation above
+gave signer A's private key exactly (gcd(mu·Δe, 2^256-1) = 1, so there was one candidate,
+equal to the key in `a.pem`).  C (`cmd_threshold_respond`), Go (`cmdThresholdRespond`)
+and Java read the nonce the same way.  The share is an ordinary `hpks` / `hpks-nl`
+private key, so the leak hands over the signer's long-term HPKS signing key too, not
+only a threshold share.  This is a break of the protocol logic.  It is separate from the
+group-size weakness HPKS-T's SECURITY.md row already cites (~2^36.5 Pohlig–Hellman),
+needs no computation, and would stay a break on a strong group.
+
+**Fix: burn the nonce before the partial exists, as the WOTS/XMSS `.idx` does (#417,
+#419, #420).**
+- `--nonce` must be a regular file: refuse `-`, a symlink, and a non-regular file.
+- `threshold-respond` reads the nonce, then makes it unusable before it computes
+  `s_j`: overwrite the file with a canonical CONSUMED marker (or unlink it), fsync it
+  and its directory, and treat a failure as fatal.  A failure after the burn only
+  wastes the nonce, which is the safe side.
+- A consumed or unreadable nonce file refuses (fails CLOSED).  It never reads as a
+  fresh nonce.
+- One strict reader per CLI, as for `.idx`.
+
+This keeps the honest flow intact (commit → aggregate → respond once → combine) and
+changes no wire format: PATCH.  The CLI help needs updating ("consumed by
+threshold-respond").
+
+**Tests.**  CliTest, all four CLIs: a second `threshold-respond` on the same nonce
+REFUSES, after an accept-control showing the first succeeds.  A negative control must
+FIRE: re-create the old behaviour (copy the nonce before responding) and show the
+key-recovery equation then gives back the real key.  This makes the test show what it
+prevents, as #298 requires.  A findings gate in `SecurityProofsCode/` (nonce reuse ⇒
+key recovery) keeps the finding reproducible.
+
+**Resolution (v22.2.4).**  As proposed, in all four CLIs: one strict nonce reader
+(regular file, no `-`, no link, the marker refused) and a burn through the one output
+writer, fsync'd and fatal, after every other input and flag is checked and before s_j.
+`CliTest/test_threshold_nonce_burn.sh` (81 assertions, `native-interop`) and the
+findings gate `SecurityProofsCode/hpkst_nonce_reuse.py`.  Java checked `--out` only
+after computing the partial and now checks it first.  Not covered, and recorded in
+SECURITY.md: a copy taken before respond, and two concurrent responds on one file
+(the `.idx` sidecar has the same limits).
+
+Status: **DONE v22.2.4** — threshold-respond overwrites its nonce with a consumed marker before the partial exists, and refuses a consumed, linked or non-regular nonce, in all four CLIs.

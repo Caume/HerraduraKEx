@@ -168,10 +168,14 @@ for agg in "${LANGS[@]}"; do
         fail "hpks-t threshold-aggregate --digest ($agg): aggregation failed"
         continue
     fi
+    # threshold-respond consumes its nonce (TODO #461).  Every aggregator sees the
+    # same commitments and message, so the challenge is the same each time and
+    # answering it from a copy of one nonce reveals nothing.
+    cp "$TMP/na.pem" "$TMP/na_$agg.pem"; cp "$TMP/nb.pem" "$TMP/nb_$agg.pem"
     ${CLI[py]} threshold-respond --key "$TMP/ta.pem" --commits "$TMP/ca.pem" "$TMP/cb.pem" \
-        --aggregate "$TMP/agg.pem" --nonce "$TMP/na.pem" --out "$TMP/pa.pem" >/dev/null 2>&1
+        --aggregate "$TMP/agg.pem" --nonce "$TMP/na_$agg.pem" --out "$TMP/pa.pem" >/dev/null 2>&1
     ${CLI[py]} threshold-respond --key "$TMP/tb.pem" --commits "$TMP/ca.pem" "$TMP/cb.pem" \
-        --aggregate "$TMP/agg.pem" --nonce "$TMP/nb.pem" --out "$TMP/pb.pem" >/dev/null 2>&1
+        --aggregate "$TMP/agg.pem" --nonce "$TMP/nb_$agg.pem" --out "$TMP/pb.pem" >/dev/null 2>&1
     ${CLI[py]} threshold-combine --aggregate "$TMP/agg.pem" \
         --partials "$TMP/pa.pem" "$TMP/pb.pem" --out "$TMP/tsig.pem" >/dev/null 2>&1
 

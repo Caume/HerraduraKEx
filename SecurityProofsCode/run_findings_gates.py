@@ -559,6 +559,14 @@ SAMPLED_GATES = {
         "Five protocol outcomes -- single-party verify, the rogue-key attack "
         "succeeding, 2-of-2 and 3-of-3 verifying, and coefficient binding "
         "blocking the attack -- each exact on the instance drawn"),
+    "hpkst_nonce_reuse.py": ("exact", None,
+        "TODO #461.  §1 solves one linear equation per trial and checks every "
+        "candidate against C_j = g^a, so a decided trial recovers the key or the "
+        "algebra is wrong; a trial is undecided only when gcd(A, 2^256 - 1) > "
+        "2^16, which is 3.1e-5 for uniform A (summed exactly over the eleven "
+        "Fermat-number prime factors), and §1 fails only if all 8 --quick trials "
+        "are undecided, 9.0e-37.  §2 returns the key under a fresh nonce only "
+        "by a ~2^-256 coincidence.  §3 and §4 are deterministic"),
     "hpks_schnorr_z3.py": ("exact", None,
         "z3 decides each drawn instance outright; a random width-n instance is "
         "proved or refuted, never estimated"),

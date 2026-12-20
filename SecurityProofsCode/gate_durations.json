@@ -36,6 +36,7 @@
   "hpks_ristretto_migration.py": 1,
   "hpks_schnorr_z3.py": 27,
   "hpks_threshold_demo.py": 0,
+  "hpkst_nonce_reuse.py": 30,
   "hske_nl_a2_rating_review.py": 4,
   "hske_perfect_secrecy.py": 3,
   "hull_exact.py": 61,

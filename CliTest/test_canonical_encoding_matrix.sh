@@ -330,7 +330,10 @@ run() {     # run <lang> <fixture> <artifact> <argv template> -> RC, OUT
     rm -rf "$RUN"; mkdir -p "$RUN"
     cp "$art" "$RUN/x.pem"
     [ -f "$F/$fx.idx" ] && cp "$F/$fx.idx" "$RUN/x.pem.idx"
+    # threshold-respond consumes its nonce (TODO #461): a fresh one per run.
+    cp "$F/n1.pem" "$RUN/nonce.pem" 2>/dev/null || true
     local argv=${tpl//\{X\}/$RUN/x.pem}
+    argv=${argv//\{NONCE\}/$RUN/nonce.pem}
     argv=${argv//\{F\}/$F}
     argv=${argv//\{O\}/$RUN/out.pem}
     # shellcheck disable=SC2086

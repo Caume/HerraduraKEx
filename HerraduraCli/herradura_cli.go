@@ -609,6 +609,12 @@ func readPEMInts(path string) (string, [][]byte, error) {
 	if err != nil {
 		return "", nil, err
 	}
+	return parsePEMInts(path, data)
+}
+
+// parsePEMInts is readPEMInts on bytes already read (TODO #461: the nonce
+// reader parses the bytes it judged instead of reopening the name).
+func parsePEMInts(path string, data []byte) (string, [][]byte, error) {
 	label, der, err := PemUnwrap(string(data))
 	if err != nil {
 		return "", nil, err
@@ -1497,7 +1503,11 @@ const otsOpenWait = 3 * time.Second
 // name before the open, so no window in which a FIFO swapped in can make the
 // open block.  The opened file must be regular, and the same non-link entry
 // Lstat names (os.SameFile), as writeOutFile checks (TODO #417).
-func otsStateOpenRead(p string) ([]byte, string) {
+func otsStateOpenRead(p string) ([]byte, string) { return openReadRegular(p, 64) }
+
+// openReadRegular is otsStateOpenRead's body with a read limit, shared with the
+// threshold nonce reader (TODO #461).
+func openReadRegular(p string, limit int64) ([]byte, string) {
 	type opened struct {
 		f   *os.File
 		err error
@@ -1525,7 +1535,7 @@ func otsStateOpenRead(p string) ([]byte, string) {
 		named.Mode()&os.ModeSymlink != 0 || !os.SameFile(st, named) {
 		return nil, "not a regular file"
 	}
-	b, err := io.ReadAll(io.LimitReader(f, 64))
+	b, err := io.ReadAll(io.LimitReader(f, limit))
 	if err != nil {
 		return nil, "unreadable"
 	}
@@ -8569,6 +8579,48 @@ func filterMultiFlags(args []string, names ...string) []string {
 	return out
 }
 
+// TODO #461: a threshold nonce is used ONCE.  Two partials s = k - x*mu*e
+// under one k and two challenges give x = (s1 - s2) / (mu * (e2 - e1)), the
+// signer's private key.  threshold-respond overwrites the nonce file with this
+// marker before it computes s_j, so a second respond on the same file refuses.
+// The bytes are the same in all four CLIs.
+const hpkstNonceConsumed = "HERRADURA HPKST NONCE CONSUMED\n"
+
+// hpkstNonceRead is the ONE reader of a threshold nonce file (TODO #461).  It
+// fails CLOSED: the file must be a regular file (not stdin, a link, a pipe or a
+// device), since it is overwritten when used, and must not hold the consumed
+// marker.  The bytes it parses are the ones it judged.
+func hpkstNonceRead(path string) (string, [][]byte, error) {
+	if path == "" || path == "-" {
+		fmt.Fprintln(os.Stderr, "threshold-respond: --nonce must be a regular file (it is "+
+			"consumed when used); it cannot be stdin, a pipe or a device")
+		os.Exit(1)
+	}
+	b, why := openReadRegular(path, 1<<20)
+	if why != "" {
+		fmt.Fprintf(os.Stderr, "threshold-respond: nonce file %s is %s\n", path, why)
+		os.Exit(1)
+	}
+	if string(b) == hpkstNonceConsumed {
+		fmt.Fprintf(os.Stderr, "threshold-respond: nonce file %s was already consumed by "+
+			"threshold-respond; run threshold-commit again (two responses under one nonce "+
+			"reveal the private key)\n", path)
+		os.Exit(1)
+	}
+	return parsePEMInts(path, b)
+}
+
+// hpkstNonceBurn overwrites a threshold nonce file with the consumed marker,
+// durably, or exits (TODO #461).  It runs BEFORE the partial signature exists;
+// a failure after the burn only wastes the nonce, which is the safe side.
+func hpkstNonceBurn(path string) {
+	if err := writeOutFile(path, []byte(hpkstNonceConsumed), true); err != nil {
+		fmt.Fprintf(os.Stderr, "threshold-respond: cannot consume nonce file %s; no partial "+
+			"signature written\n", path)
+		os.Exit(1)
+	}
+}
+
 func cmdThresholdRespond(args []string) {
 	commitPaths := multiValueFlags(args, "threshold-respond", "--commits", "--commit")
 	rest        := filterMultiFlags(args, "--commits", "--commit")
@@ -8576,7 +8628,7 @@ func cmdThresholdRespond(args []string) {
 	fs        := flag.NewFlagSet("threshold-respond", flag.ExitOnError)
 	key       := fs.String("key", "", "hpks or hpks-nl private key PEM")
 	aggregate := fs.String("aggregate", "", "Aggregate PEM from coordinator")
-	nonce     := fs.String("nonce", "", "Nonce PEM from threshold-commit")
+	nonce     := fs.String("nonce", "", "Nonce PEM from threshold-commit; consumed when used (TODO #461)")
 	out       := fs.String("out", "-", "Output partial signature PEM")
 	parseArgs(fs, rest)
 	checkKeyLabels("threshold-respond", fs) // TODO #366
@@ -8600,8 +8652,8 @@ func cmdThresholdRespond(args []string) {
 	}
 	eBig := new(big.Int).SetBytes(aggInts[2])
 
-	// Load nonce PEM
-	nonceLabel, nonceInts, err := readPEMInts(*nonce)
+	// Load nonce PEM through its one strict reader (TODO #461)
+	nonceLabel, nonceInts, err := hpkstNonceRead(*nonce)
 	if err != nil { die("threshold-respond", err) }
 	if nonceLabel != lblHpkstNonce || len(nonceInts) < 1 {
 		fmt.Fprintln(os.Stderr, "threshold-respond: invalid nonce PEM")
@@ -8635,6 +8687,10 @@ func cmdThresholdRespond(args []string) {
 		os.Exit(1)
 	}
 	mu := coeffs[ourIdx]
+
+	// TODO #461: every input has been read and checked; consume the nonce
+	// before s_j exists, so this file can never answer a second challenge.
+	hpkstNonceBurn(*nonce)
 
 	// s_j = (k_j - priv * mu_j * e) mod ord
 	ord := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), uint(n)), big.NewInt(1))
