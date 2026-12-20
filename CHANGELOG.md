@@ -2,6 +2,24 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [22.2.1] - 2026-12-19
+
+### Decided — TODO #454: keep BIKE only; HQC not adopted for now
+
+#454 asked whether to add HQC as a second code-based KEM, replace HPKE-Stern-KEM
+with it, or keep BIKE only, once the v22.1.1 analysis (`SecurityProofs-10.md`
+§11.100) existed.  The decision is to keep BIKE only.  No code, wire or CLI change.
+
+- **Why:** the specification is unsettled (no FIPS 207 draft; v5.0 and v5.1 each
+  changed every KAT); HQC-1 misses 2^-128 under its specification's conservative
+  model (2^-117.4) and reaches only 2^-127.9 under the newer simulated one, so it
+  would not yet remove HPKE-Stern-KEM's demo-only reason; and it costs about 3x the
+  ciphertext plus FIPS 202 in all four ports.
+- **Recorded** in §11.100.6 and in `SECURITY.md`'s HPKE-Stern-KEM row.  The
+  question reopens when a FIPS 207 draft appears: re-run `hqc_evaluation.py`
+  against its parameters.
+- `TODO.md` now has no open items.
+
 ## [22.2.0] - 2026-12-19
 
 ### Added — TODO #444: `--algo hske-otp`, HSKE at the odd step split (demo-only)
