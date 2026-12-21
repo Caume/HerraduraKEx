@@ -155,6 +155,7 @@ hpake_login_demo     = _s.hpake_login_demo
 
 # ── 98 HPKS-T threshold Schnorr ──────────────────────────────────────────────
 hpkst_aggregate_pubkeys = _s.hpkst_aggregate_pubkeys
+hpkst_nonce_coeff       = _s.hpkst_nonce_coeff      # TODO #466
 hpkst_sign              = _s.hpkst_sign
 hpkst_verify            = _s.hpkst_verify
 

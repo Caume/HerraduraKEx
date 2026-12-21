@@ -5342,6 +5342,15 @@ PRIMITIVES = {
         "go": r"^func hpkstBuildL\(",
         "java": r"HpksT.java::private static byte\[\] buildL\(",
     },
+    "hpkst-nonce-coeff": {
+        # MuSig2 nonce coefficient b = HFSCX-256-DS(0x34, C_agg||R1||R2||msg)
+        # (TODO #466): threshold-aggregate and threshold-respond both derive
+        # R = R1 * R2^b from it, so a divergence breaks every cross-CLI session.
+        "c": r"static void hpkst_nonce_coeff\(",
+        "go": r"^func HpkstNonceCoeff\(",
+        "python": r"^def hpkst_nonce_coeff\(",
+        "java": r"HerraduraNl.java::public static BitArray hpkstNonceCoeff\(",
+    },
     "hpkst-sign": {
         "c": r"static void hpkst_sign\(",
         "go": r"^func HpkstSign\(",
@@ -6819,6 +6828,10 @@ PARAMETERS = {
                               "_HPKS_NL_DS_CHALLENGE", "HerraduraNl.HPKS_NL_DS_CHALLENGE"],
                              "wire", "domain separator for the HPKS-NL / HPKS-T "
                              "Schnorr challenge (TODO #348)"),
+    "hpkst-ds-nonce-coeff": (["HPKST_DS_NONCE_COEFF", "hpkstDsNonceCoeff",
+                              "_HPKST_DS_NONCE_COEFF", "HerraduraNl.HPKST_DS_NONCE_COEFF"],
+                             "wire", "domain separator for HPKS-T's MuSig2 nonce "
+                             "coefficient b (TODO #466)"),
     # ── HPKS-Ring (TODO #415) ──
     "hpks-ring-ds": (["RING_DS", "ringDS", "_RING_DS", "SternRing.DS"], "wire",
                      "HFSCX-256-DS domain byte of the ring's hash; a tag byte follows it"),
@@ -7731,7 +7744,7 @@ REPLAY_COVERAGE = {
     "hpkst_sign": {
         "status": "unpinned",
         "reason":
-            "Threshold signing draws one nonce PER SIGNER and the operation is "
+            "Threshold signing draws two nonces PER SIGNER (MuSig2, TODO #466) and the operation is "
             "interactive -- a replay would pin a chosen signer ordering, not a "
             "consumption order, and the aggregate it produces is checked by "
             "CliTest's threshold matrix",
@@ -8240,16 +8253,17 @@ CLI_DRAW_COVERAGE = {
     "threshold_commit_nonce": {
         "status": "cli_only",
         "reason":
-            "HPKS-T's per-signer commitment nonce k_j, and the same arithmetic "
-            "as the row above applies to it -- a threshold Schnorr partial is "
-            "s_j = k_j - a_j.e, so a repeat recovers that signer's share.  All "
+            "HPKS-T's per-signer commitment nonces k_j1, k_j2 (MuSig2, TODO #466), "
+            "and the same arithmetic as the row above applies to them -- a "
+            "threshold partial is s_j = k_j1 + b.k_j2 - a_j.mu_j.e, so three "
+            "answers under one pair recover that signer's share.  All "
             "four ports draw it in the CLI; the suite's hpkst_sign is the "
             "AGGREGATE path and is not what `threshold-commit` calls.  Java's "
             "is the second of the two sites the case-blind pattern missed",
-        "c": ("herradura_cli.c::cmd_threshold_commit", 1),
-        "go": ("herradura_cli.go::cmdThresholdCommit", 1),
-        "python": ("herradura.py::cmd_threshold_commit", 1),
-        "java": ("HerraduraCli.java::cmdThresholdCommit", 1),
+        "c": ("herradura_cli.c::cmd_threshold_commit", 2),
+        "go": ("herradura_cli.go::cmdThresholdCommit", 2),
+        "python": ("herradura.py::cmd_threshold_commit", 2),
+        "java": ("HerraduraCli.java::cmdThresholdCommit", 2),
     },
 
     # --- encfile -----------------------------------------------------------

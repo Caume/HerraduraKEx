@@ -326,18 +326,24 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
     --digest must match threshold-aggregate's.  Before consuming its nonce it
     recomputes and refuses a mismatch, in this order: "the aggregate's C_agg is
     not the key the --commits members aggregate to"; "our commitment in --commits
-    does not carry this nonce's R_j = g^k_j"; "the aggregate's R is not the
-    product of the --commits R_j"; "the aggregate's challenge e is not H(R,
-    message) for --in; ...".  Same text in all four CLIs.  Concurrent sessions
-    with an untrusted co-signer are not safe (ROS; TODO #466).
+    does not carry this nonce's R_j1 = g^k_j1 and R_j2 = g^k_j2"; "the
+    aggregate's R is not R1 * R2^b for the --commits nonces and the message
+    (--in, --digest)"; "the aggregate's challenge e is not H(R, message) for
+    --in; ...".  Same text in all four CLIs.
+    TWO NONCES PER SIGNER (MuSig2; TODO #466, v24.0.0): a commitment is
+    SEQUENCE{R_j1, R_j2, C_j, n}, a nonce file SEQUENCE{k_j1, k_j2, n};
+    R = R1 * R2^b, b = HFSCX-256-DS(0x34, C_agg||R1||R2||msg), and
+    s_j = k_j1 + b*k_j2 - a_j*mu_j*e.  This closes the concurrent-session ROS
+    forgery (SecurityProofsCode/hpkst_ros_attack.py).  v23 commitment and nonce
+    files are refused (item count); signatures and verify are unchanged.
   threshold-combine --aggregate FILE --partials FILE... --out FILE
     threshold-* take 256-bit hpks/hpks-nl keys only; a narrower one is refused at commit
     (TODO #388).
     threshold-respond CONSUMES its --nonce (TODO #461, v22.2.4): after every input
     is checked and before the partial exists, the file is overwritten with
     "HERRADURA HPKST NONCE CONSUMED\n" (fsync'd; failure is fatal), and a second
-    respond on it is refused -- two partials under one nonce reveal the private
-    key.  --nonce must be a regular file: -, a symlink or a device is refused.
+    respond on it is refused -- three partials under one nonce pair reveal the
+    private key (two did before v24.0.0).  --nonce must be a regular file: -, a symlink or a device is refused.
     A copy taken before respond is not protected (as a copied <key>.idx is not).
     Since TODO #270 (v6.4.0) all four CLIs accept BOTH spellings of these list
     flags with BOTH syntaxes: --commits a b, --commit a --commit b, --commits a

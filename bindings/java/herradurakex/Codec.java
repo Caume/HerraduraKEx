@@ -2359,24 +2359,27 @@ public final class Codec {
     // DER SEQUENCE of INTEGERs, with n itself DER-encoded as a fixed
     // 4-byte field (not the minimal-width default) so every field but n
     // is nbits/8 bytes wide.
-    //   HPKST COMMITMENT  — SEQUENCE(R_j, C_j, n)
-    //   HPKST NONCE       — SEQUENCE(k_j, n)
+    //   HPKST COMMITMENT  — SEQUENCE(R_j1, R_j2, C_j, n)   (two nonces, TODO #466)
+    //   HPKST NONCE       — SEQUENCE(k_j1, k_j2, n)
     //   HPKST AGGREGATE   — SEQUENCE(R, C_agg, e, n)
     //   HPKST PARTIAL     — SEQUENCE(s_j, n)
     //   HPKST SIGNATURE   — SEQUENCE(C_agg, R, s, n)
     // -----------------------------------------------------------------
 
-    public static String encodeHpkstCommit(BigInteger rJ, BigInteger cJ, int n) {
+    public static String encodeHpkstCommit(BigInteger rJ1, BigInteger rJ2, BigInteger cJ, int n) {
         int nb = n / 8;
-        byte[] der = derSeq(derInt(rJ, nb), derInt(cJ, nb), derInt(BigInteger.valueOf(n), -1));
+        byte[] der = derSeq(derInt(rJ1, nb), derInt(rJ2, nb), derInt(cJ, nb), derInt(BigInteger.valueOf(n), -1));
         return pemWrap(PEM_HPKST_COMMIT, der);
     }
 
     public static final class HpkstCommit {
-        public final BigInteger rJ;
+        public final BigInteger rJ1;
+        public final BigInteger rJ2;
         public final BigInteger cJ;
         public final int nbits;
-        HpkstCommit(BigInteger rJ, BigInteger cJ, int nbits) { this.rJ = rJ; this.cJ = cJ; this.nbits = nbits; }
+        HpkstCommit(BigInteger rJ1, BigInteger rJ2, BigInteger cJ, int nbits) {
+            this.rJ1 = rJ1; this.rJ2 = rJ2; this.cJ = cJ; this.nbits = nbits;
+        }
     }
 
     public static HpkstCommit decodeHpkstCommit(String pem) {
@@ -2385,19 +2388,21 @@ public final class Codec {
             throw new IllegalArgumentException("Expected " + PEM_HPKST_COMMIT + ", got " + b.label);
         }
         List<BigInteger> ints = derParseSeq(b);
-        return new HpkstCommit(ints.get(0), ints.get(1), runWidth(ints.get(2), Herradura.N, "n", b.label));
+        return new HpkstCommit(ints.get(0), ints.get(1), ints.get(2),
+                runWidth(ints.get(3), Herradura.N, "n", b.label));
     }
 
-    public static String encodeHpkstNonce(BigInteger kJ, int n) {
+    public static String encodeHpkstNonce(BigInteger kJ1, BigInteger kJ2, int n) {
         int nb = n / 8;
-        byte[] der = derSeq(derInt(kJ, nb), derInt(BigInteger.valueOf(n), -1));
+        byte[] der = derSeq(derInt(kJ1, nb), derInt(kJ2, nb), derInt(BigInteger.valueOf(n), -1));
         return pemWrap(PEM_HPKST_NONCE, der);
     }
 
     public static final class HpkstNonce {
-        public final BigInteger kJ;
+        public final BigInteger kJ1;
+        public final BigInteger kJ2;
         public final int nbits;
-        HpkstNonce(BigInteger kJ, int nbits) { this.kJ = kJ; this.nbits = nbits; }
+        HpkstNonce(BigInteger kJ1, BigInteger kJ2, int nbits) { this.kJ1 = kJ1; this.kJ2 = kJ2; this.nbits = nbits; }
     }
 
     public static HpkstNonce decodeHpkstNonce(String pem) {
@@ -2406,7 +2411,7 @@ public final class Codec {
             throw new IllegalArgumentException("Expected " + PEM_HPKST_NONCE + ", got " + b.label);
         }
         List<BigInteger> ints = derParseSeq(b);
-        return new HpkstNonce(ints.get(0), runWidth(ints.get(1), Herradura.N, "n", b.label));
+        return new HpkstNonce(ints.get(0), ints.get(1), runWidth(ints.get(2), Herradura.N, "n", b.label));
     }
 
     public static String encodeHpkstAggregate(BigInteger r, BigInteger cAgg, BigInteger e, int n) {

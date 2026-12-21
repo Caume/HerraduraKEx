@@ -3037,3 +3037,40 @@ A refused respond writes no partial and leaves the nonce unused.
 - **Still open:** concurrent sessions with an untrusted co-signer are not safe (ROS;
   TODO #466, SECURITY.md's HPKS-T row).
 
+## 66. HPKS-T commits to two nonces per signer (MuSig2); commitment and nonce files change (v24.0.0)
+
+**What changed (TODO #466).**  `threshold-commit` draws two nonces `k_j1, k_j2` and
+writes both commitments, and the session nonce becomes `R = R1 · R2^b` with
+`b = HFSCX-256-DS(0x34, C_agg ‖ R1 ‖ R2 ‖ msg)`, where `R1 = Π R_j1` and `R2 = Π R_j2`.
+A signer answers with `s_j = k_j1 + b·k_j2 − a_j·μ_j·e mod (2^n − 1)`.
+
+| file | before (v23 and earlier) | after (v24.0.0) |
+|---|---|---|
+| `HERRADURA HPKST COMMITMENT` | `SEQUENCE { R_j, C_j, n }` (3 items) | `SEQUENCE { R_j1, R_j2, C_j, n }` (4 items) |
+| `HERRADURA HPKST NONCE` | `SEQUENCE { k_j, n }` (2 items) | `SEQUENCE { k_j1, k_j2, n }` (3 items) |
+| `HERRADURA HPKST AGGREGATE` | `SEQUENCE { R, C_agg, e, n }`, `R = Π R_j` | same layout; `R = R1 · R2^b` |
+| `HERRADURA HPKST PARTIAL`, `HERRADURA HPKST SIGNATURE` | unchanged | unchanged |
+
+Two of `threshold-respond`'s refusal messages change; the other two are as in section 65:
+
+| check | refusal (identical in all four CLIs) |
+|---|---|
+| this signer's commitment carries both of its nonces | `threshold-respond: our commitment in --commits does not carry this nonce's R_j1 = g^k_j1 and R_j2 = g^k_j2` |
+| `R = R1 · R2^b` over `--commits` and the message | `threshold-respond: the aggregate's R is not R1 * R2^b for the --commits nonces and the message (--in, --digest)` |
+
+Because `b` hashes the message, a substituted message or a mismatched `--digest` is now
+refused by the `R` check, not the `e` check.
+
+- **Why.**  With one nonce in the clear, a co-signer running 256 sessions at once
+  with an honest signer could forge one more group signature than the signer made
+  (the ROS attack; SECURITY.md's HPKS-T row, `SecurityProofsCode/hpkst_ros_attack.py`).
+- **Signatures are unchanged.**  `verify --algo hpks-t` is the same, and every
+  signature made before v24.0.0 still verifies.
+- **Sessions in progress do not cross the upgrade.**  A v23 commitment or nonce file
+  is refused by a v24 CLI (`malformed PEM 'HERRADURA HPKST COMMITMENT': 3 DER items,
+  expected 4`), and a v24 file by a v23 CLI.  Run `threshold-commit` again after
+  upgrading; every signer in a session must run the same version.
+- **The command lines do not change.**
+- **Nonce reuse.**  Three answers under one nonce pair reveal the signer's key (two did
+  before).  `threshold-respond` still consumes the nonce file (TODO #461), so this
+  needs a copied file.

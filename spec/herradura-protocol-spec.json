@@ -3652,13 +3652,13 @@
     },
     {
       "label": "HERRADURA HPKST COMMITMENT",
-      "min": 3,
-      "max": 3
+      "min": 4,
+      "max": 4
     },
     {
       "label": "HERRADURA HPKST NONCE",
-      "min": 2,
-      "max": 2
+      "min": 3,
+      "max": 3
     },
     {
       "label": "HERRADURA HPKST PARTIAL",
@@ -4687,6 +4687,35 @@
     },
     {
       "label": "HERRADURA HPKST COMMITMENT",
+      "min_items": 4,
+      "max_items": 4,
+      "when": "",
+      "caps": [
+        {
+          "field": 3,
+          "cap": "2",
+          "exact": false
+        },
+        {
+          "field": 0,
+          "cap": "f3/8",
+          "exact": true
+        },
+        {
+          "field": 1,
+          "cap": "f3/8",
+          "exact": true
+        },
+        {
+          "field": 2,
+          "cap": "f3/8",
+          "exact": true
+        }
+      ],
+      "rules": []
+    },
+    {
+      "label": "HERRADURA HPKST NONCE",
       "min_items": 3,
       "max_items": 3,
       "when": "",
@@ -4704,25 +4733,6 @@
         {
           "field": 1,
           "cap": "f2/8",
-          "exact": true
-        }
-      ],
-      "rules": []
-    },
-    {
-      "label": "HERRADURA HPKST NONCE",
-      "min_items": 2,
-      "max_items": 2,
-      "when": "",
-      "caps": [
-        {
-          "field": 1,
-          "cap": "2",
-          "exact": false
-        },
-        {
-          "field": 0,
-          "cap": "f1/8",
           "exact": true
         }
       ],

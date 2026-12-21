@@ -9,17 +9,25 @@
 # takes --in (and --digest) and, before its nonce is consumed, recomputes and
 # compares, in this order:
 #   1. C_agg from the --commits members   "the aggregate's C_agg is not the key ..."
-#   2. its own commitment's R_j = g^k_j   "our commitment in --commits does not carry ..."
-#   3. R = prod R_j over --commits        "the aggregate's R is not the product ..."
+#   2. its own commitment's R_j1 = g^k_j1 and R_j2 = g^k_j2
+#                                         "our commitment in --commits does not carry ..."
+#   3. R = R1 * R2^b over --commits       "the aggregate's R is not R1 * R2^b ..."
 #   4. e = H(R, message) for --in         "the aggregate's challenge e is not H(R, message) ..."
+#
+# Since TODO #466 (v24.0.0) each signer commits to TWO nonces (MuSig2) and the
+# session nonce is R = R1 * R2^b, b = HFSCX-256-DS(0x34, C_agg || R1 || R2 || msg).
+# b hashes the message, so a substituted message or --digest is caught at check
+# 3 (R) before check 4 (e); check 4 still fires on a forged e alone.
 #
 #   A. writer x responder (4x4): an aggregate written by each CLI is accepted by
 #      every respond (the accept-control), and every responder's partial for one
 #      challenge from one nonce is byte-identical.
 #   B. per responder, each refusal on a CONSTRUCTED input -- never sampled: a
 #      forged e, a substituted message, a mismatched --digest, a commitment list
-#      whose R_j for this signer is another nonce's, an aggregate R that is not
-#      the product, and a C_agg for another member list.  Each refusal must carry
+#      whose R_j1 and R_j2 for this signer are another nonce's, one whose R_j1
+#      ALONE is, one whose R_j2 ALONE is, an aggregate R that is not R1 * R2^b,
+#      an aggregate R computed the one-nonce way (R1 * R2, no b), and a C_agg
+#      for another member list.  Each refusal must carry
 #      its own message, write no partial and leave the nonce UNUSED; and the same
 #      nonce must then answer the honest aggregate (so a refusal cannot be the
 #      CLI refusing everything).
@@ -57,8 +65,8 @@ fail() { echo "[FAIL] $1"; FAIL=$((FAIL + 1)); }
 q() { "$@" >/dev/null 2>&1; }
 
 M_CAGG="the aggregate's C_agg is not the key the --commits members aggregate to"
-M_RJ="our commitment in --commits does not carry this nonce's R_j = g^k_j"
-M_R="the aggregate's R is not the product of the --commits R_j"
+M_RJ="our commitment in --commits does not carry this nonce's R_j1 = g^k_j1 and R_j2 = g^k_j2"
+M_R="the aggregate's R is not R1 * R2^b for the --commits nonces and the message (--in, --digest)"
 M_E="the aggregate's challenge e is not H(R, message) for --in"
 
 C=${CLI[c]}
@@ -71,6 +79,8 @@ for k in ka kb; do q $C pkey --in "$TMP/$k.pem" --pubout --out "$TMP/${k}_pub.pe
 # the PEM well formed, so only the check under test can refuse it.
 #   e    e + 1 (R and C_agg untouched)
 #   R    R * g, with e recomputed as H(R*g, message) so that only check 3 fires
+#   nob  R = R1 * R2 over the commitments given after the message (the
+#        one-nonce product, no b), with e recomputed for it
 forge() {
     python3 -I - "$ROOT/HerraduraCli" "$@" <<'PY'
 import sys
@@ -85,9 +95,36 @@ elif mode == "R":
     R = H.gf_mul(R, H.GF_GEN, poly, n)
     msg = H._hpkst_msg_block(sys.argv[5], "hfscx-256", n)
     e = H.hpks_nl_challenge(H.BitArray(n, R), msg).uint
+elif mode == "nob":
+    poly = H.GF_POLY[n]
+    R1s, R2s, _p, _n = H._hpkst_load_commits("forge", sys.argv[6:])
+    R = 1
+    for r in R1s + R2s:
+        R = H.gf_mul(R, r, poly, n)
+    msg = H._hpkst_msg_block(sys.argv[5], "hfscx-256", n)
+    e = H.hpks_nl_challenge(H.BitArray(n, R), msg).uint
 else:
     raise SystemExit("unknown mode " + mode)
 open(dst, "w").write(H.encode_hpkst_aggregate(R, C_agg, e, n))
+PY
+}
+
+# halfswap <ours> <other> <1|2> <dst>: our commitment with R_j1 (1) or R_j2 (2)
+# taken from <other>, another nonce of the same key -- so the respond check must
+# compare BOTH halves to refuse it.
+halfswap() {
+    python3 -I - "$ROOT/HerraduraCli" "$@" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import herradura as H
+ours, other, which, dst = sys.argv[2:6]
+a1, a2, C, n = H.decode_hpkst_commit(H._read_pem_text(ours))
+b1, b2, _C, _n = H.decode_hpkst_commit(H._read_pem_text(other))
+if which == "1":
+    a1 = b1
+else:
+    a2 = b2
+open(dst, "w").write(H.encode_hpkst_commit(a1, a2, C, n))
 PY
 }
 
@@ -153,25 +190,38 @@ for r in "${LANGS[@]}"; do
     q $C threshold-aggregate --commits "$D/ca.pem" "$D/cb.pem" "$D/cx.pem" --in "$TMP/m1" --out "$D/ag_3.pem"
     forge "$D/ag.pem" e "$D/ag_e.pem"
     forge "$D/ag.pem" R "$D/ag_R.pem" "$TMP/m1"
+    forge "$D/ag.pem" nob "$D/ag_nob.pem" "$TMP/m1" "$D/ca.pem" "$D/cb.pem"
+    for h in 1 2; do
+        halfswap "$D/ca.pem" "$D/ca2.pem" $h "$D/ca_h$h.pem"
+        q $C threshold-aggregate --commits "$D/ca_h$h.pem" "$D/cb.pem" --in "$TMP/m1" --out "$D/ag_h$h.pem"
+    done
     cp "$D/na.pem" "$D/na.keep"
     # The forgeries differ from the honest aggregate (or a refusal would be
     # testing nothing).
-    for f in ag_e ag_R ag_ca2 ag_3; do
+    for f in ag_e ag_R ag_nob ag_ca2 ag_3 ag_h1 ag_h2; do
         cmp -s "$D/ag.pem" "$D/$f.pem" && fail "[$r] construction: $f.pem equals the honest aggregate"
     done
 
     respond "$r" "$D/p_e.pem" "$D/na.pem" "$D/ag_e.pem" "$TMP/m1"
     refused "[$r] a forged e (the coordinator's own challenge)" "$M_E" "$D/p_e.pem" "$D/na.pem" "$D/na.keep"
     respond "$r" "$D/p_m2.pem" "$D/na.pem" "$D/ag.pem" "$TMP/m2"
-    refused "[$r] a substituted message (aggregate for m1, signer shown m2)" "$M_E" "$D/p_m2.pem" "$D/na.pem" "$D/na.keep"
+    refused "[$r] a substituted message (aggregate for m1, signer shown m2)" "$M_R" "$D/p_m2.pem" "$D/na.pem" "$D/na.keep"
     respond "$r" "$D/p_dg.pem" "$D/na.pem" "$D/ag_none.pem" "$TMP/m1"
-    refused "[$r] --digest differs (aggregate under none, respond under hfscx-256)" "$M_E" "$D/p_dg.pem" "$D/na.pem" "$D/na.keep"
+    refused "[$r] --digest differs (aggregate under none, respond under hfscx-256)" "$M_R" "$D/p_dg.pem" "$D/na.pem" "$D/na.keep"
     respond "$r" "$D/p_R.pem" "$D/na.pem" "$D/ag_R.pem" "$TMP/m1"
-    refused "[$r] an aggregate R that is not the product of the R_j" "$M_R" "$D/p_R.pem" "$D/na.pem" "$D/na.keep"
+    refused "[$r] an aggregate R that is not R1 * R2^b" "$M_R" "$D/p_R.pem" "$D/na.pem" "$D/na.keep"
+    respond "$r" "$D/p_nob.pem" "$D/na.pem" "$D/ag_nob.pem" "$TMP/m1"
+    refused "[$r] an aggregate R computed the one-nonce way (R1 * R2, no b)" "$M_R" "$D/p_nob.pem" "$D/na.pem" "$D/na.keep"
+    for h in 1 2; do
+        OUT=$(${CLI[$r]} threshold-respond --key "$TMP/ka.pem" --commits "$D/ca_h$h.pem" "$D/cb.pem" \
+              --aggregate "$D/ag_h$h.pem" --nonce "$D/na.pem" --in "$TMP/m1" --out "$D/p_h$h.pem" 2>&1 </dev/null) \
+            && RC=0 || RC=$?
+        refused "[$r] our commitment's R_j$h alone is another nonce's" "$M_RJ" "$D/p_h$h.pem" "$D/na.pem" "$D/na.keep"
+    done
     OUT=$(${CLI[$r]} threshold-respond --key "$TMP/ka.pem" --commits "$D/ca2.pem" "$D/cb.pem" \
           --aggregate "$D/ag_ca2.pem" --nonce "$D/na.pem" --in "$TMP/m1" --out "$D/p_rj.pem" 2>&1 </dev/null) \
         && RC=0 || RC=$?
-    refused "[$r] our R_j missing (the list carries ka under another nonce)" "$M_RJ" "$D/p_rj.pem" "$D/na.pem" "$D/na.keep"
+    refused "[$r] our R_j1, R_j2 missing (the list carries ka under another nonce)" "$M_RJ" "$D/p_rj.pem" "$D/na.pem" "$D/na.keep"
     respond "$r" "$D/p_3.pem" "$D/na.pem" "$D/ag_3.pem" "$TMP/m1"
     refused "[$r] a C_agg for another member list (ka, kb, kx)" "$M_CAGG" "$D/p_3.pem" "$D/na.pem" "$D/na.keep"
 

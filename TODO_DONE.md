@@ -31104,3 +31104,38 @@ SECURITY.md's HKEX-GF row records why, with the advice to pass `--kdf hfscx-256`
 both sides.  SPEC.md, `llms.txt` and `docs/TUTORIAL.md` say the same.  No code change.
 
 Status: **DONE v23.0.0** — documented: `hkex-gf` keeps `--kdf none` as its default, on purpose; use `--kdf hfscx-256` on both sides.
+
+### #466: HPKS-T is open to the concurrent-session ROS attack
+
+`threshold-commit` sends `R_j` in the clear and `threshold-respond` answers in the next
+round, so HPKS-T is two-round Schnorr with plain commitments.  Since #462 a signer
+recomputes `e = H(R, message)` itself, so a non-member coordinator can no longer choose
+`e`.  A malicious CO-SIGNER still can: it sees the honest signer's `R_j` in many
+concurrent sessions before choosing its own, and a ROS solution (Benhamouda, Lepoint,
+Loss, Orrù, Raykova 2021: polynomial time once the number of sessions exceeds the
+security parameter) turns those sessions' partials into one more group signature than
+the honest signer made (Drijvers et al. 2019).  SECURITY.md's HPKS-T row says
+concurrent sessions with untrusted co-signers are not safe.
+
+**Decide, then build (MAJOR either way: the commitment or the round structure changes):**
+- MuSig2-style: each signer commits to TWO nonces `(R_j1, R_j2)`, and the effective
+  nonce is `R_j1 · R_j2^b` with `b = H(C_agg, R_1, R_2, msg)`.  Still two rounds;
+  new commitment and nonce PEM layouts.
+- Three-round MuSig: commit to `H(R_j)` first, reveal `R_j` only after every hash is in.
+  Keeps the arithmetic; adds a round and a PEM.
+
+**Tests.**  A constructed ROS-style instance (small ℓ, a toy width if the CLI allows)
+that forges against the current flow and fails against the fix; the 4x4 interop matrix
+for the new artifacts.
+
+**Resolution (v24.0.0):** MuSig2, chosen by the user.  Each signer commits to
+`(R_j1, R_j2)`; `R = R1 · R2^b`, `b = HFSCX-256-DS(0x34, C_agg ‖ R1 ‖ R2 ‖ msg)`;
+`s_j = k_j1 + b·k_j2 − a_j·μ_j·e`, in all four ports and CLIs.  The attack was
+reproduced against the v23.0.0 C CLI first (256 sessions, a forged 257th signature
+accepted by `verify`), and is held by `SecurityProofsCode/hpkst_ros_attack.py`.  The
+gate shows the forgery against the one-nonce arithmetic, its refusal by the shipped
+two-nonce CLI, and a control in which the same code forges again once `b` cannot move
+the honest nonce.  Commitment and nonce PEMs gain a field each (MIGRATING.md
+section 66).
+
+Status: **DONE v24.0.0** — HPKS-T is MuSig2 with two nonces per signer; the concurrent-session ROS forgery is refused.

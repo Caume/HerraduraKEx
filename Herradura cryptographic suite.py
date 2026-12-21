@@ -1484,6 +1484,7 @@ def hfscx_256_ds(ds: int, data: bytes, *, iv: 'BitArray | None' = None) -> bytes
 # hash (v12.0.0).  0x01-0x03, 0x05, 0x06, 0x10-0x12, 0x20 and 0x21 are taken.
 _HPKS_NL_DS_CHALLENGE = 0x30   # HPKS-NL / HPKS-T Schnorr challenge
 _STERN_DS_HASH        = 0x31   # Stern-F chain hash (one ds byte follows)
+_HPKST_DS_NONCE_COEFF = 0x34   # HPKS-T MuSig2 nonce coefficient b (TODO #466)
 
 
 def hpks_nl_challenge(R: 'BitArray', msg: 'BitArray') -> 'BitArray':
@@ -1499,6 +1500,23 @@ def hpks_nl_challenge(R: 'BitArray', msg: 'BitArray') -> 'BitArray':
     if msg.size != n:
         raise ValueError(f"hpks_nl_challenge: E_MIXED_WIDTH ({n} vs {msg.size})")
     digest = hfscx_256_ds(_HPKS_NL_DS_CHALLENGE, R.bytes + msg.bytes)
+    return BitArray(n, int.from_bytes(digest, 'big') >> (256 - n))
+
+
+def hpkst_nonce_coeff(C_agg: 'BitArray', R1: 'BitArray', R2: 'BitArray',
+                      msg: 'BitArray') -> 'BitArray':
+    """HPKS-T's MuSig2 nonce coefficient (TODO #466, v24.0.0):
+    b = HFSCX-256-DS(0x34, C_agg || R1 || R2 || msg), truncated to the width
+    (its high bits).  The session's nonce is R = R1 * R2^b and signer j answers
+    with k_j1 + b*k_j2.  Because b hashes every signer's two commitments, a
+    co-signer who commits last cannot fix what an honest signer's effective
+    nonce R_j1 * R_j2^b will be, which is what the concurrent-session ROS
+    attack on one-nonce two-round Schnorr needs (Nick, Ruffing, Seurin 2021)."""
+    n = C_agg.size
+    for v in (R1, R2, msg):
+        if v.size != n:
+            raise ValueError(f"hpkst_nonce_coeff: E_MIXED_WIDTH ({n} vs {v.size})")
+    digest = hfscx_256_ds(_HPKST_DS_NONCE_COEFF, C_agg.bytes + R1.bytes + R2.bytes + msg.bytes)
     return BitArray(n, int.from_bytes(digest, 'big') >> (256 - n))
 
 
@@ -4952,11 +4970,13 @@ def haccum_verify(root: bytes, leaf_hash: bytes, proof: list, idx: int) -> bool:
 # ---------------------------------------------------------------------------
 # 98 — HPKS-T: Threshold / Aggregate Schnorr over GF(2^n)* (TODO #98)
 #
-# n-of-n MuSig2-style key aggregation with HFSCX-256-DS challenge.
+# n-of-n MuSig2 (two nonces per signer, TODO #466) with HFSCX-256-DS challenge.
 # Rogue-key binding: μ_j = H(L || C_j) mod ord  where L = sorted pubkeys.
 # Aggregate key:     C_agg = Π C_j^{μ_j}
-# Sign:              R = Π R_j;  e = hpks_nl_challenge(R, msg);
-#                    s_j = (k_j − a_j·μ_j·e) mod ord;  s = Σ s_j
+# Sign:              R1 = Π g^{k_j1};  R2 = Π g^{k_j2};
+#                    b = hpkst_nonce_coeff(C_agg, R1, R2, msg);  R = R1 · R2^b;
+#                    e = hpks_nl_challenge(R, msg);
+#                    s_j = (k_j1 + b·k_j2 − a_j·μ_j·e) mod ord;  s = Σ s_j
 # Verify:            g^s · C_agg^e == R  (identical to single-party verify)
 # ---------------------------------------------------------------------------
 
@@ -4997,16 +5017,18 @@ def hpkst_sign(secrets: 'list[int]', pubkeys: 'list[BitArray]', msg: 'BitArray')
     """
     _poly   = GF_POLY[KEYBITS]
     C_agg, coeffs = hpkst_aggregate_pubkeys(pubkeys)
-    nonces  = [BitArray.random(KEYBITS) for _ in secrets]
-    R_parts = [BitArray(KEYBITS, gf_pow(GF_GEN, k.uint, _poly, KEYBITS)) for k in nonces]
-    R_val   = 1
-    for R_j in R_parts:
-        R_val = gf_mul(R_val, R_j.uint, _poly, KEYBITS)
-    R = BitArray(KEYBITS, R_val)
+    # TODO #466: two nonces per signer (MuSig2), drawn k_j1 then k_j2.
+    nonces  = [(BitArray.random(KEYBITS), BitArray.random(KEYBITS)) for _ in secrets]
+    R1_val, R2_val = 1, 1
+    for k1, k2 in nonces:
+        R1_val = gf_mul(R1_val, gf_pow(GF_GEN, k1.uint, _poly, KEYBITS), _poly, KEYBITS)
+        R2_val = gf_mul(R2_val, gf_pow(GF_GEN, k2.uint, _poly, KEYBITS), _poly, KEYBITS)
+    b = hpkst_nonce_coeff(C_agg, BitArray(KEYBITS, R1_val), BitArray(KEYBITS, R2_val), msg)
+    R = BitArray(KEYBITS, gf_mul(R1_val, gf_pow(R2_val, b.uint, _poly, KEYBITS), _poly, KEYBITS))
     e = hpks_nl_challenge(R, msg)
     s_val = 0
-    for a_j, k_j, mu_j in zip(secrets, nonces, coeffs):
-        s_j = (k_j.uint - a_j * mu_j * e.uint) % ORD
+    for a_j, (k1, k2), mu_j in zip(secrets, nonces, coeffs):
+        s_j = (k1.uint + b.uint * k2.uint - a_j * mu_j * e.uint) % ORD
         s_val = (s_val + s_j) % ORD
     return C_agg, R, BitArray(KEYBITS, s_val)
 

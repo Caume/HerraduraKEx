@@ -2072,8 +2072,8 @@ PEM_DER_ITEMS = {
     "HERRADURA OPRF CLIENT STATE": (3, 3),
     "HERRADURA OPRF EVALUATION": (2, 2),
     "HERRADURA PAKE RECORD": (3, 3),
-    "HERRADURA HPKST COMMITMENT": (3, 3),
-    "HERRADURA HPKST NONCE": (2, 2),
+    "HERRADURA HPKST COMMITMENT": (4, 4),   # R_j1, R_j2, C_j, n (TODO #466)
+    "HERRADURA HPKST NONCE": (3, 3),        # k_j1, k_j2, n (TODO #466)
     "HERRADURA HPKST AGGREGATE": (4, 4),
     "HERRADURA HPKST PARTIAL": (2, 2),
     "HERRADURA HPKST SIGNATURE": (4, 4),
@@ -2570,8 +2570,8 @@ PEM_DER_FIELD_CAPS = [
     ("HERRADURA OPRF CLIENT STATE", (3, 3), None, _GF_N),
     ("HERRADURA OPRF EVALUATION", (2, 2), None, _GF_PUB),
     ("HERRADURA PAKE RECORD", (3, 3), None, {0: "=32", 1: "=4", 2: "=4"}),
-    ("HERRADURA HPKST COMMITMENT", (3, 3), None, _GF_N),
-    ("HERRADURA HPKST NONCE", (2, 2), None, _GF_PUB),
+    ("HERRADURA HPKST COMMITMENT", (4, 4), None, {0: "=f3/8", 1: "=f3/8", 2: "=f3/8", 3: "2"}),
+    ("HERRADURA HPKST NONCE", (3, 3), None, _GF_N),
     ("HERRADURA HPKST AGGREGATE", (4, 4), None, {0: "=f3/8", 1: "=f3/8", 2: "=f3/8", 3: "2"}),
     ("HERRADURA HPKST PARTIAL", (2, 2), None, _GF_PUB),
     ("HERRADURA HPKST SIGNATURE", (4, 4), None, {0: "=f3/8", 1: "=f3/8", 2: "=f3/8", 3: "2"}),

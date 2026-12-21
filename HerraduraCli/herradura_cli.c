@@ -5253,7 +5253,8 @@ static void hpkst_nonce_burn(const char *path)
               "signature written", path);
 }
 
-/* Phase 1: commit — generate nonce k_j, write commitment + nonce PEMs. */
+/* Phase 1: commit — generate nonces k_j1, k_j2 (MuSig2, TODO #466), write
+ * commitment + nonce PEMs. */
 static void cmd_threshold_commit(int argc, char **argv)
 {
     const char *key_path    = get_arg(argc, argv, "--key");
@@ -5268,25 +5269,29 @@ static void cmd_threshold_commit(int argc, char **argv)
 
     FILE *urnd = fopen("/dev/urandom", "rb");
     if (!urnd) die("cannot open /dev/urandom");
-    BitArray k_j = BA_INIT, R_j = BA_INIT;
-    ba_rand(&k_j, urnd);
+    BitArray k_1 = BA_INIT, k_2 = BA_INIT, R_1 = BA_INIT, R_2 = BA_INIT;
+    ba_rand(&k_1, urnd);
+    ba_rand(&k_2, urnd);
     fclose(urnd);
-    gf_pow_ba(&R_j, &GF_GEN_BA, &k_j);
+    gf_pow_ba(&R_1, &GF_GEN_BA, &k_1);
+    gf_pow_ba(&R_2, &GF_GEN_BA, &k_2);
 
-    /* commitment: DER seq(R_j, C_j, n=256) */
-    uint8_t iR[DER_INT_LEN(KEYBYTES)], iC[DER_INT_LEN(KEYBYTES)], in[8];
-    size_t  lR, lC, ln;
-    der_i32(R_j.b, iR, &lR);
-    der_i32(pub.b,  iC, &lC);
+    /* commitment: DER seq(R_j1, R_j2, C_j, n=256) */
+    uint8_t iR1[DER_INT_LEN(KEYBYTES)], iR2[DER_INT_LEN(KEYBYTES)], iC[DER_INT_LEN(KEYBYTES)], in[8];
+    size_t  lR1, lR2, lC, ln;
+    der_i32(R_1.b, iR1, &lR1);
+    der_i32(R_2.b, iR2, &lR2);
+    der_i32(pub.b, iC, &lC);
     der_i_n256(in, &ln);
-    { const uint8_t *it[3] = {iR, iC, in}; size_t il[3] = {lR, lC, ln};
-      seq_and_write(it, il, 3, PEM_HPKST_COMMIT, commit_out); }
+    { const uint8_t *it[4] = {iR1, iR2, iC, in}; size_t il[4] = {lR1, lR2, lC, ln};
+      seq_and_write(it, il, 4, PEM_HPKST_COMMIT, commit_out); }
 
-    /* nonce: DER seq(k_j, n=256) */
-    uint8_t ik[DER_INT_LEN(KEYBYTES)]; size_t lk;
-    der_i32(k_j.b, ik, &lk);
-    { const uint8_t *it[2] = {ik, in}; size_t il[2] = {lk, ln};
-      seq_and_write(it, il, 2, PEM_HPKST_NONCE, nonce_out); }
+    /* nonce: DER seq(k_j1, k_j2, n=256) */
+    uint8_t ik1[DER_INT_LEN(KEYBYTES)], ik2[DER_INT_LEN(KEYBYTES)]; size_t lk1, lk2;
+    der_i32(k_1.b, ik1, &lk1);
+    der_i32(k_2.b, ik2, &lk2);
+    { const uint8_t *it[3] = {ik1, ik2, in}; size_t il[3] = {lk1, lk2, ln};
+      seq_and_write(it, il, 3, PEM_HPKST_NONCE, nonce_out); }
 }
 
 /* Phase 2: aggregate — read all commitment PEMs + message, write aggregate PEM. */
@@ -5309,6 +5314,39 @@ static void hpkst_msg_block(const char *in_path, const char *digest, BitArray *m
     *msg = (BitArray)BA_INIT; memcpy(msg->b, msg_bytes, KEYBYTES);
 }
 
+/* The HPKS-T session nonce (MuSig2, TODO #466): R1 = prod R_j1, R2 = prod R_j2,
+ * b = hpkst_nonce_coeff(C_agg, R1, R2, msg), R = R1 * R2^b.  ONE helper for
+ * aggregate and respond, so a signer recomputes R exactly as the coordinator did. */
+static void hpkst_session_nonce(const BitArray *R1s, const BitArray *R2s, int n_signers,
+                                const BitArray *C_agg, const BitArray *msg,
+                                BitArray *b, BitArray *R)
+{
+    BitArray R1 = BA_INIT, R2 = BA_INIT, R2b = BA_INIT;
+    R1.b[KEYBYTES-1] = 1; R2.b[KEYBYTES-1] = 1;
+    for (int j = 0; j < n_signers; j++) {
+        gf_mul_ba(&R1, &R1, &R1s[j]);
+        gf_mul_ba(&R2, &R2, &R2s[j]);
+    }
+    hpkst_nonce_coeff(b, C_agg, &R1, &R2, msg);
+    gf_pow_ba(&R2b, &R2, b);
+    gf_mul_ba(R, &R1, &R2b);
+}
+
+/* Load the --commits list: each signer's two nonce commitments and public key. */
+static void hpkst_load_commits(const char *subcmd, const char **paths, int n_signers,
+                               BitArray *R1s, BitArray *R2s, BitArray *pubkeys)
+{
+    for (int j = 0; j < n_signers; j++) {
+        PemKey ck; pem_key_load(&ck, paths[j]);
+        if (strcmp(ck.label, PEM_HPKST_COMMIT) != 0 || ck.n_items < 3)
+            dievf("%s: invalid commitment PEM: %s", subcmd, paths[j]);
+        ba_from_ra(&R1s[j], ck.vals[0], ck.vlens[0]);
+        ba_from_ra(&R2s[j], ck.vals[1], ck.vlens[1]);
+        ba_from_ra(&pubkeys[j], ck.vals[2], ck.vlens[2]);
+        pem_key_free(&ck);
+    }
+}
+
 static void cmd_threshold_aggregate(int argc, char **argv)
 {
     const char *in_path     = get_arg(argc, argv, "--in");
@@ -5329,28 +5367,12 @@ static void cmd_threshold_aggregate(int argc, char **argv)
     BitArray msg; hpkst_msg_block(in_path, digest, &msg);
 
     /* Load all commitment PEMs */
-    BitArray *R_parts = (BitArray *)malloc((size_t)n_signers * sizeof(BitArray));
-    BitArray *pubkeys  = (BitArray *)malloc((size_t)n_signers * sizeof(BitArray));
-    if (!R_parts || !pubkeys) die("threshold-aggregate: oom");
-    for (int j = 0; j < n_signers; j++) {
-        PemKey ck; pem_key_load(&ck, commit_paths[j]);
-        if (strcmp(ck.label, PEM_HPKST_COMMIT) != 0 || ck.n_items < 2)
-            dief("threshold-aggregate: invalid commitment PEM: %s", commit_paths[j]);
-        ba_from_ra(&R_parts[j], ck.vals[0], ck.vlens[0]);
-        ba_from_ra(&pubkeys[j], ck.vals[1], ck.vlens[1]);
-        pem_key_free(&ck);
-    }
+    BitArray *R1s     = (BitArray *)malloc((size_t)n_signers * sizeof(BitArray));
+    BitArray *R2s     = (BitArray *)malloc((size_t)n_signers * sizeof(BitArray));
+    BitArray *pubkeys = (BitArray *)malloc((size_t)n_signers * sizeof(BitArray));
+    if (!R1s || !R2s || !pubkeys) die("threshold-aggregate: oom");
+    hpkst_load_commits("threshold-aggregate", commit_paths, n_signers, R1s, R2s, pubkeys);
     free(commit_paths);   /* TODO #272: paths are not referenced past here */
-
-    /* R = Π R_j */
-    BitArray R = BA_INIT;
-    memset(R.b, 0, KEYBYTES); R.b[KEYBYTES-1] = 1;
-    for (int j = 0; j < n_signers; j++) {
-        BitArray tmp = BA_INIT; gf_mul_ba(&tmp, &R, &R_parts[j]); R = tmp;
-    }
-
-    /* e = HFSCX-256-DS(0x30, R || msg) (TODO #348; v1(R, msg, n/4) until v11.x) */
-    BitArray e = BA_INIT; hpks_nl_challenge(&e, &R, &msg);
 
     /* C_agg via _hpkst helpers */
     size_t llen;
@@ -5359,7 +5381,15 @@ static void cmd_threshold_aggregate(int argc, char **argv)
     if (!mu) die("threshold-aggregate: oom");
     BitArray C_agg = BA_INIT;
     _hpkst_aggregate(pubkeys, (size_t)n_signers, L_bytes, llen, mu, &C_agg);
-    free(L_bytes); free(mu); free(R_parts); free(pubkeys);
+    free(L_bytes); free(mu); free(pubkeys);
+
+    /* R = R1 * R2^b (MuSig2, TODO #466) */
+    BitArray b = BA_INIT, R = BA_INIT;
+    hpkst_session_nonce(R1s, R2s, n_signers, &C_agg, &msg, &b, &R);
+    free(R1s); free(R2s);
+
+    /* e = HFSCX-256-DS(0x30, R || msg) (TODO #348; v1(R, msg, n/4) until v11.x) */
+    BitArray e = BA_INIT; hpks_nl_challenge(&e, &R, &msg);
 
     /* Write aggregate PEM: seq(R, C_agg, e, n=256) */
     uint8_t iR[DER_INT_LEN(KEYBYTES)], iC[DER_INT_LEN(KEYBYTES)];
@@ -5408,26 +5438,21 @@ static void cmd_threshold_respond(int argc, char **argv)
     ba_from_ra(&e_agg, ak.vals[2], ak.vlens[2]);
     pem_key_free(&ak);
 
-    /* Load nonce PEM: k_j, n -- through its one strict reader (TODO #461) */
+    /* Load nonce PEM: k_j1, k_j2, n -- through its one strict reader (TODO #461) */
     PemKey nk; hpkst_nonce_load(&nk, nonce_path);
-    if (strcmp(nk.label, PEM_HPKST_NONCE) != 0 || nk.n_items < 1)
+    if (strcmp(nk.label, PEM_HPKST_NONCE) != 0 || nk.n_items < 2)
         die("threshold-respond: invalid nonce PEM");
-    BitArray k_j = BA_INIT;
-    ba_from_ra(&k_j, nk.vals[0], nk.vlens[0]);
+    BitArray k_1 = BA_INIT, k_2 = BA_INIT;
+    ba_from_ra(&k_1, nk.vals[0], nk.vlens[0]);
+    ba_from_ra(&k_2, nk.vals[1], nk.vlens[1]);
     pem_key_free(&nk);
 
-    /* Load all commitments: R_j and the member public keys */
+    /* Load all commitments: R_j1, R_j2 and the member public keys */
     BitArray *pubkeys = (BitArray *)malloc((size_t)n_signers * sizeof(BitArray));
-    BitArray *R_parts = (BitArray *)malloc((size_t)n_signers * sizeof(BitArray));
-    if (!pubkeys || !R_parts) die("threshold-respond: oom");
-    for (int j = 0; j < n_signers; j++) {
-        PemKey ck; pem_key_load(&ck, commit_paths[j]);
-        if (strcmp(ck.label, PEM_HPKST_COMMIT) != 0 || ck.n_items < 2)
-            dief("threshold-respond: invalid commitment PEM: %s", commit_paths[j]);
-        ba_from_ra(&R_parts[j], ck.vals[0], ck.vlens[0]);
-        ba_from_ra(&pubkeys[j], ck.vals[1], ck.vlens[1]);
-        pem_key_free(&ck);
-    }
+    BitArray *R1s     = (BitArray *)malloc((size_t)n_signers * sizeof(BitArray));
+    BitArray *R2s     = (BitArray *)malloc((size_t)n_signers * sizeof(BitArray));
+    if (!pubkeys || !R1s || !R2s) die("threshold-respond: oom");
+    hpkst_load_commits("threshold-respond", commit_paths, n_signers, R1s, R2s, pubkeys);
     free(commit_paths);   /* TODO #272: paths are not referenced past here */
 
     /* Compute mu_j for our signer */
@@ -5445,8 +5470,8 @@ static void cmd_threshold_respond(int argc, char **argv)
     /* TODO #462: the signer recomputes what it is asked to sign and refuses a
      * mismatch, in this order (each check assumes the ones before it):
      *   1. C_agg from the --commits members (the group this signature binds);
-     *   2. our commitment's R_j is g^k_j for THIS nonce;
-     *   3. R = prod R_j over --commits;
+     *   2. our commitment's R_j1, R_j2 are g^k_j1, g^k_j2 for THIS nonce;
+     *   3. R = R1 * R2^b over --commits, b binding C_agg and msg (TODO #466);
      *   4. e = H(R, msg) for --in under --digest.
      * Before #462 the coordinator's e was signed as given, so a co-signer could
      * not tell which message, R or group it authorised. */
@@ -5460,37 +5485,42 @@ static void cmd_threshold_respond(int argc, char **argv)
             die("threshold-respond: the aggregate's C_agg is not the key the --commits members aggregate to");
     }
     {
-        BitArray R_mine = BA_INIT;
-        gf_pow_ba(&R_mine, &GF_GEN_BA, &k_j);
-        if (memcmp(R_mine.b, R_parts[our_idx].b, KEYBYTES) != 0)
-            die("threshold-respond: our commitment in --commits does not carry this nonce's R_j = g^k_j");
+        BitArray R_m1 = BA_INIT, R_m2 = BA_INIT;
+        gf_pow_ba(&R_m1, &GF_GEN_BA, &k_1);
+        gf_pow_ba(&R_m2, &GF_GEN_BA, &k_2);
+        if (memcmp(R_m1.b, R1s[our_idx].b, KEYBYTES) != 0 ||
+            memcmp(R_m2.b, R2s[our_idx].b, KEYBYTES) != 0)
+            die("threshold-respond: our commitment in --commits does not carry this nonce's "
+                "R_j1 = g^k_j1 and R_j2 = g^k_j2");
     }
+    BitArray b = BA_INIT;
     {
         BitArray R = BA_INIT;
-        memset(R.b, 0, KEYBYTES); R.b[KEYBYTES-1] = 1;
-        for (int j = 0; j < n_signers; j++) {
-            BitArray tmp = BA_INIT; gf_mul_ba(&tmp, &R, &R_parts[j]); R = tmp;
-        }
-        if (memcmp(R.b, R_agg.b, KEYBYTES) != 0)
-            die("threshold-respond: the aggregate's R is not the product of the --commits R_j");
         BitArray msg; hpkst_msg_block(in_path, digest, &msg);
+        hpkst_session_nonce(R1s, R2s, n_signers, &C_agg, &msg, &b, &R);
+        if (memcmp(R.b, R_agg.b, KEYBYTES) != 0)
+            die("threshold-respond: the aggregate's R is not R1 * R2^b for the --commits "
+                "nonces and the message (--in, --digest)");
         BitArray e = BA_INIT; hpks_nl_challenge(&e, &R, &msg);
         if (memcmp(e.b, e_agg.b, KEYBYTES) != 0)
             die("threshold-respond: the aggregate's challenge e is not H(R, message) for --in; "
                 "it signs a different message (or --digest differs)");
     }
-    free(L_bytes); free(pubkeys); free(R_parts);
+    free(L_bytes); free(pubkeys); free(R1s); free(R2s);
 
     /* TODO #461: every input has been read and checked; consume the nonce
      * before s_j exists, so this file can never answer a second challenge. */
     hpkst_nonce_burn(nonce_path);
 
-    /* s_j = (k_j - priv * mu_j * e) mod ord */
+    /* s_j = (k_j1 + b * k_j2 - priv * mu_j * e) mod ord (MuSig2, TODO #466) */
     BitArray mu_ba = BA_INIT, am = BA_INIT, ame = BA_INIT, s_j = BA_INIT;
+    BitArray bk = BA_INIT, kk = BA_INIT;
     memcpy(mu_ba.b, mu_j, KEYBYTES);
     _ba_mod_mul_ord(&am,  &priv, &mu_ba);
     _ba_mod_mul_ord(&ame, &am,   &e_agg);
-    _ba_mod_sub_ord(&s_j, &k_j, &ame);
+    _ba_mod_mul_ord(&bk,  &b,    &k_2);
+    _ba_mod_add_ord(&kk,  &k_1,  &bk);
+    _ba_mod_sub_ord(&s_j, &kk,   &ame);
 
     /* Write partial PEM: seq(s_j, n=256) */
     uint8_t is[DER_INT_LEN(KEYBYTES)], in[8]; size_t ls, ln;

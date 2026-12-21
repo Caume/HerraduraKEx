@@ -1958,7 +1958,12 @@ For NL-FSCX witness statements, ZKP-NL is the only applicable construction.
 
 ## Threshold Signing (HPKS-T)
 
-HPKS-T is an n-of-n MuSig2-style threshold Schnorr signature over GF(2^256)*.
+HPKS-T is an n-of-n MuSig2 threshold Schnorr signature over GF(2^256)*: each signer
+commits to two nonces, and the session nonce is `R = R1 · R2^b` with `b` a hash of
+the aggregate key, both nonce products and the message (TODO #466).  The second
+nonce is what makes running several signing sessions at once safe: with one nonce, a
+co-signer could combine many concurrent sessions into a signature on a message the
+other signers never saw.
 All n signers must participate in each round; the resulting signature is identical
 in size to a single-party HPKS-NL signature and verifiable with the same code.
 
@@ -1985,8 +1990,9 @@ python3 HerraduraCli/herradura.py threshold-commit \
 ```
 
 Alice shares `alice_commit.pem` with the coordinator. `alice_nonce.pem` is secret
-and must be kept private until phase 3.  It answers ONE challenge: two partial
-signatures under the same nonce reveal Alice's private key, so `threshold-respond`
+and must be kept private until phase 3.  It answers ONE challenge: a few partial
+signatures under the same nonce (three, with two nonces per file) reveal Alice's
+private key, so `threshold-respond`
 overwrites the nonce file with a consumed marker before it writes her partial, and
 refuses a nonce it has already consumed (TODO #461).  To sign again, run
 `threshold-commit` again.  Never copy a nonce file: a copy is not protected.
@@ -2026,7 +2032,7 @@ python3 HerraduraCli/herradura.py threshold-respond \
 
 Each signer passes the message itself with `--in` (and the same `--digest` as the
 coordinator, if not the default).  `threshold-respond` recomputes the aggregate key from
-the commitments, checks its own commitment carries its nonce, recomputes `R` and the
+the commitments, checks its own commitment carries both of its nonces, recomputes `R` and the
 challenge `e = H(R, message)`, and refuses to sign if any of them differs from
 `aggregate.pem` (TODO #462): a coordinator cannot get a partial signature on a message
 the signer was not shown.
