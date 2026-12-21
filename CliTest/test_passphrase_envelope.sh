@@ -56,7 +56,10 @@ for w in $LANGS; do
     # comparable (keys are random), so each writer encrypts, then EVERY reader
     # must recover the identical bytes -- including the writer itself, which is
     # the control that makes the cross-language cells meaningful.
-    ${CLI[$w]} genpkey --algo hkex-gf --passphrase "$PHRASE" \
+    # An explicit count: the defaults differ (section 10), and a Python reader
+    # of a 20000-iteration envelope takes ~30 s.  This matrix is about the
+    # envelope, not the default.
+    ${CLI[$w]} genpkey --algo hkex-gf --passphrase "$PHRASE" --kdf-iterations 1000 \
         --out "$TMP/enc_$w.pem" >/dev/null 2>&1 || { fail "[$w] genpkey --passphrase"; continue; }
     if head -1 "$TMP/enc_$w.pem" | grep -q 'BEGIN HERRADURA ENCRYPTED PRIVATE KEY'; then
         pass "[$w] genpkey --passphrase writes the envelope label"
@@ -302,6 +305,68 @@ for t in $ALGOS9; do
         done
     done
 done
+
+# ── 10: the default PBKDF2 count, per CLI (TODO #464) ───────────────────────
+# C, Go and Java default to 20000 iterations (about 1 s on the reference SBC);
+# Python keeps the 1000 demo count and must SAY so on stderr.  The count is
+# read from the envelope's DER (field 2), not inferred from timing.  Given an
+# explicit count, no CLI warns, and every CLI writes exactly what it was given
+# -- the accept-control that shows the reader below can see a count at all.
+env_iters() {   # envelope PEM -> its PBKDF2 iteration count
+    python3 -I - "$1" "$ROOT/HerraduraCli" <<'PYEOF'
+import base64, sys
+sys.path.insert(0, sys.argv[2])
+import codec
+text = open(sys.argv[1]).read()
+body = "".join(l for l in text.splitlines() if l and not l.startswith("-----"))
+print(codec.der_parse_seq(base64.b64decode(body))[1])   # (salt, iterations, ...)
+PYEOF
+}
+declare -A WANT_DEFAULT=([c]=20000 [go]=20000 [java]=20000 [py]=1000)
+WARN='genpkey: warning: --kdf-iterations not given'
+for w in $LANGS; do
+    if ${CLI[$w]} genpkey --algo hkex-gf --passphrase "$PHRASE" --kdf-iterations 7 \
+          --out "$TMP/it7_$w.pem" 2>"$TMP/it7_$w.err" >/dev/null \
+       && [ "$(env_iters "$TMP/it7_$w.pem")" = 7 ] && ! grep -q "$WARN" "$TMP/it7_$w.err"; then
+        pass "[$w] --kdf-iterations 7 writes 7, with no warning (accept-control)"
+    else
+        fail "[$w] --kdf-iterations 7 did not write exactly 7 silently"
+    fi
+    ${CLI[$w]} genpkey --algo hkex-gf --passphrase "$PHRASE" \
+        --out "$TMP/def_$w.pem" 2>"$TMP/def_$w.err" >/dev/null || { fail "[$w] default genpkey"; continue; }
+    got=$(env_iters "$TMP/def_$w.pem")
+    if [ "$got" = "${WANT_DEFAULT[$w]}" ]; then
+        pass "[$w] the default count is ${WANT_DEFAULT[$w]}"
+    else
+        fail "[$w] the default count is $got, want ${WANT_DEFAULT[$w]}"
+    fi
+    if [ "$w" = py ]; then
+        if grep -q "$WARN" "$TMP/def_$w.err" && grep -q -- '--kdf-iterations 20000' "$TMP/def_$w.err"; then
+            pass "[py] the demo default warns, naming the compiled CLIs' count"
+        else
+            fail "[py] the demo default was used without a warning"
+        fi
+    elif grep -q "$WARN" "$TMP/def_$w.err"; then
+        fail "[$w] warned about a default it does not use"
+    else
+        pass "[$w] no demo-count warning"
+    fi
+done
+# Different defaults interoperate because the count travels: every reader,
+# Python included (~30 s on the reference SBC), opens a 20000-count envelope.
+if [ -f "$TMP/def_go.pem" ]; then
+    ${CLI[go]} pkey --decrypt --passphrase "$PHRASE" --in "$TMP/def_go.pem" \
+        --out "$TMP/def_go_go.pem" >/dev/null 2>&1 || fail "[go] cannot read its own default envelope"
+    for r in $LANGS; do
+        if ${CLI[$r]} pkey --decrypt --passphrase "$PHRASE" --in "$TMP/def_go.pem" \
+              --out "$TMP/def_go_$r.pem" >/dev/null 2>&1 \
+           && cmp -s "$TMP/def_go_go.pem" "$TMP/def_go_$r.pem"; then
+            pass "[go] 20000-count envelope -> [$r] recovers identical bytes"
+        else
+            fail "[go] 20000-count envelope -> [$r] did not recover the key"
+        fi
+    done
+fi
 
 echo
 echo "test_passphrase_envelope: $PASS passed, $FAIL failed"

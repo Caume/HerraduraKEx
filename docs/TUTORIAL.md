@@ -2762,11 +2762,12 @@ $CLI pkey --decrypt --in bob_enc.pem --passphrase-file - --out bob.pem < pass.tx
   `HERRADURA ENCRYPTED PRIVATE KEY` label, using PBKDF2 (HMAC-HFSCX-256 as the PRF)
   for key derivation and this suite's own `HSKE-NL-AEAD` construction for encryption —
   no external dependencies.
-- **Demo iteration count.** `--kdf-iterations` defaults to `1000` (~3.5 s) rather than
-  NIST SP 800-132's recommended `≥200000`, since pure-Python `HMAC-HFSCX-256` runs at
-  only ~300 calls/sec (200,000 iterations would take 10+ minutes). Pass a higher
-  `--kdf-iterations` for stronger (slower) protection; this default is a CLI-usability
-  tradeoff, not a production security recommendation.
+- **Iteration count.** The C, Go and Java CLIs default `--kdf-iterations` to `20000`
+  (about 1 s on an aarch64 SBC).  The pure-Python CLI defaults to `1000`, because its
+  `HMAC-HFSCX-256` runs at only ~600 calls/sec, and prints a warning when it does.
+  Both are below NIST SP 800-132's recommended `≥200000`: for a key that matters, give
+  `--kdf-iterations` explicitly.  The count is stored in the file, so every CLI reads
+  every other's envelope whatever count it used (`SECURITY.md`, TODO #464).
 - A wrong `--passphrase` is rejected cleanly by the AEAD authentication tag — never a
   crash or silently-wrong key.
 - All four CLIs take `genpkey --passphrase` and `pkey --decrypt`, and decrypt each

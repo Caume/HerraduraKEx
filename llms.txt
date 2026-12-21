@@ -231,7 +231,9 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
     n <= 64, --level demo = 8.  hpks-wots, hpks-xmss: neither flag.  Below the default a
     stderr warning gives the estimated security.  Every listed width runs in all four
     CLIs (TODO #383, #384, #385).  Anything else fails by name; --bits with --level fails.
-    --passphrase writes a HERRADURA ENCRYPTED PRIVATE KEY envelope.  An empty
+    --passphrase writes a HERRADURA ENCRYPTED PRIVATE KEY envelope, at 20000 PBKDF2
+    iterations by default in C, Go and Java, and 1000 with a stderr warning in Python
+    (TODO #464); the count is stored in the envelope and honoured by every reader.  An empty
     passphrase, and --kdf-iterations without --passphrase, are refused by name in
     every CLI (TODO #376; Python and Go used to write the key in the clear).
     --passphrase-file F reads it from F instead (`-` = stdin), keeping it off the

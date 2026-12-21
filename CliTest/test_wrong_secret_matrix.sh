@@ -395,7 +395,7 @@ if need "$TMP/f.hkx" "encfile"; then
     PLAIN="$TMP/p3k" cell "decfile with one bit flipped" BAD decfile --algo hske-nla1 --key "$TMP/k1.pem" --in "$TMP/fx.hkx" --out "$TMP/o"
     PLAIN="$TMP/p3k" cell "decfile truncated by 40 bytes" BAD decfile --algo hske-nla1 --key "$TMP/k1.pem" --in "$TMP/ft.hkx" --out "$TMP/o"
 fi
-$G genpkey --algo hkex-gf --passphrase right --out "$TMP/env.pem" >/dev/null 2>&1
+$G genpkey --algo hkex-gf --passphrase right --kdf-iterations 1000 --out "$TMP/env.pem" >/dev/null 2>&1   # explicit: Python reads it (#464)
 $G pkey --decrypt --in "$TMP/env.pem" --passphrase right --out "$TMP/env_plain.pem" >/dev/null 2>&1
 if need "$TMP/env_plain.pem" "pkey --decrypt"; then
     PLAIN="$TMP/env_plain.pem" cell "pkey --decrypt control" OK pkey --decrypt --in "$TMP/env.pem" --passphrase right --out "$TMP/o"

@@ -2,6 +2,39 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [22.2.6] - 2026-12-20
+
+### Security — TODO #464: the compiled CLIs encrypt keys at 20000 PBKDF2 iterations
+
+`genpkey --passphrase` wrote its `HERRADURA ENCRYPTED PRIVATE KEY` envelope at 1000
+PBKDF2-HMAC-HFSCX-256 iterations in every CLI unless `--kdf-iterations` was given.  The
+value was chosen for the pure-Python CLI's speed, and only a source comment said so: on
+the reference aarch64 SBC an attacker running the C code tests about 23 passphrases per
+second per core against such a file.
+
+- **C, Go and Java default to 20000** (about 0.8–0.9 s per `genpkey` there).  The
+  constants are renamed `PBKDF2_ITER_DEFAULT` / `pbkdf2IterDefault`.
+- **Python keeps 1000** (20000 takes ~27 s in it) and now prints
+  `genpkey: warning: --kdf-iterations not given; ...` naming 20000 when it uses the
+  demo count.  An explicit `--kdf-iterations` never warns.
+- **No format change.**  The count is stored in the envelope and every reader honours
+  any count up to 10^8, so the defaults interoperate; the pure-Python CLI reads a
+  20000-count file in about 30 s.  `KAT/pem/enc_priv*.pem` pin their count
+  (`ENC_ITERATIONS = 1000` in `generate_pem_kat.py`) and are unchanged.
+- **SECURITY.md** gains a "Passphrase-encrypted private keys" section: the defaults,
+  what they cost a guesser, that both are below SP 800-132's 200,000, and to pass
+  `--kdf-iterations` for a key that matters.  `docs/TUTORIAL.md`, `llms.txt`,
+  `SecurityProofs-7.md` and the Python `--help` text are updated to match.
+- **Tests.**  `CliTest/test_passphrase_envelope.sh` section 10: per CLI, an explicit
+  `--kdf-iterations 7` writes exactly 7 with no warning (the accept-control), the
+  default count read from the envelope's DER is 20000 (C/Go/Java) or 1000 (Python),
+  Python warns and the others do not, and a Go 20000-count envelope is read back
+  byte-identically by all four CLIs.  Controls fire: with C's default put back to
+  1000, or Python's warning removed, the matching check fails.  Fixtures that are
+  about the envelope rather than its default (the 4x4 matrix in the same script,
+  `lib_der_fixtures.sh`, `test_wrong_secret_matrix.sh`) now pass `--kdf-iterations
+  1000`, so the Python reader does not pay ~30 s per cell.
+
 ## [22.2.5] - 2026-12-20
 
 ### Security — TODO #463: the MCP server's CLI no longer reads the JSON-RPC stream

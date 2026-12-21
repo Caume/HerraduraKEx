@@ -827,12 +827,15 @@ static uint8_t *zkp_raw_pem_read(const char *path, const char *expect_label,
 static void zkp_pem_peek_label(const char *path, char *label_out);
 
 #define PBKDF2_SALT_BYTES 16
-/* Demo default, matching Python's.  SP 800-132 wants >= 200,000; a pure-Python
- * HFSCX-256 runs ~300/sec, so the shared default is low for CLI responsiveness
- * and --kdf-iterations opts into the floor.  The count travels in the PEM, so a
- * reader honours whatever the writer chose regardless of its own default --
- * the same contract Stern-F's round count has had since TODO #236. */
-#define PBKDF2_ITER_DEMO  1000
+/* Default PBKDF2-HFSCX-256 count for genpkey --passphrase (TODO #464): about
+ * 1 s here on the reference aarch64 SBC, as in Go and Java.  It was 1000, the
+ * pure-Python demo value, which let an offline guesser running this code try
+ * ~23 passphrases per second per core.  SP 800-132 wants >= 200,000;
+ * --kdf-iterations opts into that.  The count travels in the PEM, so a reader
+ * honours whatever the writer chose regardless of its own default -- the
+ * contract Stern-F's round count has had since TODO #236 -- and Python, whose
+ * own default stays 1000 with a warning, reads these keys (in ~30 s there). */
+#define PBKDF2_ITER_DEFAULT 20000
 /* The most any writer may choose, and the most any reader honours. */
 #define PBKDF2_ITER_MAX   100000000ULL
 
@@ -2007,7 +2010,7 @@ static void cmd_genpkey(int argc, char **argv)
          * no passphrase at all and wrote the key in the clear. */
         if (!*pass_arg) die("genpkey: --passphrase must not be empty");
         g_enc_iterations = (uint32_t)num_arg(argc, argv, "--kdf-iterations", "genpkey",
-                                             1, PBKDF2_ITER_MAX, PBKDF2_ITER_DEMO);
+                                             1, PBKDF2_ITER_MAX, PBKDF2_ITER_DEFAULT);
         g_enc_passphrase = pass_arg;
     } else if (get_arg(argc, argv, "--kdf-iterations")) {
         die("genpkey: --kdf-iterations requires --passphrase");
