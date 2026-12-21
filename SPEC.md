@@ -139,7 +139,9 @@ Both parties compute the same value: if Alice holds `(a, C_A = g^a)` and
 Bob holds `(b, C_B = g^b)`, then `C_B^a = g^{ba} = g^{ab} = C_A^b`. The
 raw `shared_secret` MAY be passed through a KDF before use (the CLI's
 `kex --kdf hfscx-256` option; `--kdf none` uses the raw field element, NOT
-RECOMMENDED for anything but interop testing).  `--kdf sp800227` binds the
+RECOMMENDED for anything but interop testing).  `none` is the default for
+`--algo hkex-gf` and stays so on purpose (TODO #465): a different default would
+make an old and a new peer derive different keys without an error.  `--kdf sp800227` binds the
 whole public transcript and is defined for `--algo hkex-rnl` only.
 
 `kex --algo hkex-gf --kdf hfscx-256` works the same way at every width n

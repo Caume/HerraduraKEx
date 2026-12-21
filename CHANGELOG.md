@@ -40,6 +40,18 @@ any message, and the coordinator chose `e` freely.
 - **Docs:** SPEC.md §9.3, SECURITY.md's HPKS-T row, `llms.txt`, `docs/TUTORIAL.md`,
   `HerraduraCli/CLAUDE.md` and the generated `--help` synopses.
 
+### Docs — TODO #465: `kex --algo hkex-gf` keeps `--kdf none` as its default, documented
+
+`kex --algo hkex-gf` without `--kdf` writes the raw shared element `g^ab` as the session
+key.  That value is not uniform and is not bound to the exchange.  The default stays
+`none` on purpose: switching it to `hfscx-256` would make an old and a new peer derive
+DIFFERENT keys with no error, because both session keys declare n = 256 at the default
+width (TODO #389).  Making `--kdf` required was the other option and was not taken.
+
+- **SECURITY.md's HKEX-GF row** now records the default, why it is kept, and that any
+  key in use needs `--kdf hfscx-256` on both sides.  SPEC.md (HKEX-GF), `llms.txt`
+  and `docs/TUTORIAL.md` say the same.  No code, flag or artifact changes.
+
 ## [22.2.6] - 2026-12-20
 
 ### Security — TODO #464: the compiled CLIs encrypt keys at 20000 PBKDF2 iterations

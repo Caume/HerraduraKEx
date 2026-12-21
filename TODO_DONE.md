@@ -31080,3 +31080,27 @@ x respond matrix.  The ROS half is filed as TODO #466; SECURITY.md says concurre
 sessions with untrusted co-signers are not safe.
 
 Status: **DONE v23.0.0** — threshold-respond takes the message and refuses an aggregate whose C_agg, R, e or own R_j it cannot recompute, in all four CLIs.
+
+### #465: `kex --algo hkex-gf` defaults to `--kdf none` — the session key is the raw `g^ab`
+
+`kex --algo hkex-gf` without `--kdf` writes the raw shared field element `g^ab` as the
+SESSION KEY, and `enc`/`encfile` use that directly as a symmetric key.  A DH group
+element is not a uniform key (it is never 0, it lives in a structured set), and nothing
+binds it to the transcript.  HKEX-RNL is not affected: it always applies #89's
+contributory KDF.  HKEX-GF is demo-only for its group size, so this is Low.  It is still
+the kind of default that outlives a protocol's rating.
+
+**Fix: decide, then record the decision.** Changing the default to `hfscx-256` is
+**MAJOR**.  It changes what an existing `--algo` produces, and at n = 256 an old peer
+and a new peer would derive DIFFERENT keys without any error, because the session-key
+label carries n = 256 in both cases (#389).  Two options:
+- make `--kdf` REQUIRED for `hkex-gf` (refuse its absence with a message naming
+  `hfscx-256`).  A mismatch then fails loudly, never silently; needs a `MIGRATING.md`
+  entry;
+- or keep `none` and add the reason to SECURITY.md's HKEX-GF row.
+
+**Resolution (v23.0.0):** option 2, chosen by the user: `none` stays the default and
+SECURITY.md's HKEX-GF row records why, with the advice to pass `--kdf hfscx-256` on
+both sides.  SPEC.md, `llms.txt` and `docs/TUTORIAL.md` say the same.  No code change.
+
+Status: **DONE v23.0.0** — documented: `hkex-gf` keeps `--kdf none` as its default, on purpose; use `--kdf hfscx-256` on both sides.
