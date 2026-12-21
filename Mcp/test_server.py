@@ -12,6 +12,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVER = os.path.join(REPO, "Mcp", "herradura_mcp_server.py")
@@ -46,6 +48,31 @@ class McpClient:
         if "error" in resp:
             raise RuntimeError(f"{name}: {resp['error']}")
         return resp["result"]
+
+    def send_raw(self, msg):
+        """Send without reading a response (TODO #463: the test must leave a
+        gap between two requests, because a request that arrives in the same
+        pipe read is buffered by the server's line iterator and cannot be
+        swallowed by a child)."""
+        self._send(msg)
+
+    def read_lines(self, count, timeout):
+        """Read up to `count` response lines, giving up after `timeout` seconds.
+        A thread reads, so a server that never answers fails the check instead
+        of hanging the test."""
+        got = []
+
+        def reader():
+            for _ in range(count):
+                line = self.proc.stdout.readline()
+                if not line:
+                    return
+                got.append(json.loads(line))
+
+        t = threading.Thread(target=reader, daemon=True)
+        t.start()
+        t.join(timeout)
+        return list(got)
 
     def close(self):
         self.proc.stdin.close()
@@ -319,6 +346,88 @@ def main():
         ok &= check('dec with out="-" returns the plaintext in the response '
                     "(documented, not a leak)",
                     not r["isError"] and PAYLOAD.strip() in stdout_text)
+
+        # ── `-` input paths: the JSON-RPC stream is not the CLI's stdin ──────
+        # TODO #463.  The server's stdin IS the JSON-RPC stream, and run_cli
+        # used to let the child inherit it, so `in: "-"` made the CLI read the
+        # agent's NEXT requests as its input: the delayed ping below went
+        # unanswered and the dgst returned the digest of the ping line.  The
+        # gap matters -- requests sent together are already in the server's
+        # buffer and the bug does not show.
+        # Accept-control first: a real input path, then the same sequence.
+        def call_then_delayed_ping(arguments):
+            base = client._id
+            client._id += 2
+            client.send_raw({"jsonrpc": "2.0", "id": base + 1, "method": "tools/call",
+                             "params": {"name": "herradura_dgst", "arguments": arguments}})
+            time.sleep(1.0)
+            client.send_raw({"jsonrpc": "2.0", "id": base + 2, "method": "ping"})
+            got = {m.get("id"): m for m in client.read_lines(2, 40)}
+            return got.get(base + 1), got.get(base + 2)
+
+        call, ping = call_then_delayed_ping({"in": pt_path})
+        ok &= check("dgst then a delayed ping: both answered (accept-control)",
+                    call is not None and not call.get("result", {}).get("isError", True)
+                    and ping is not None and "result" in ping)
+
+        call, ping = call_then_delayed_ping({"in": "-"})
+        ok &= check('a ping sent after an in="-" call still gets its response (TODO #463)',
+                    ping is not None and "result" in ping)
+        res = (call or {}).get("result", {})
+        text = "".join(c.get("text", "") for c in res.get("content", []))
+        ok &= check('in="-" is refused, naming the argument',
+                    call is not None and ("error" in call or res.get("isError", False))
+                    and "'in'" in text and "stdin" in text)
+        if call is None or ping is None:
+            # The transport is lost: a reader thread is still waiting on the
+            # stream, and the server may still be feeding a child our requests.
+            # Every later check would hang or read the wrong response.
+            client.proc.kill()
+            print("\nSOME CHECKS FAILED (JSON-RPC stream lost; remaining checks not run)")
+            return 1
+
+        def refused(name, arguments, needle):
+            r = client.request("tools/call", {"name": name, "arguments": arguments})
+            res = r.get("result", {})
+            text = "".join(c.get("text", "") for c in res.get("content", []))
+            return ("error" in r or res.get("isError", False)) and needle in text
+
+        ok &= check('key="-" is refused (dec)',
+                    refused("herradura_dec", {"algo": "hpke", "key": "-", "in": ct_path,
+                                              "out": rt_path}, "'key'"))
+        ok &= check('a "-" element of a comma-separated ring is refused',
+                    refused("herradura_verify", {"algo": "hpks-ring", "in": msg_path,
+                                                 "sig": sig_path,
+                                                 "ring": hpks_pub + ",-"}, "'ring'"))
+        ok &= check("an input path that parses as an option is refused",
+                    refused("herradura_pkey", {"in": "--text", "out": hpke_pub}, "'in'"))
+        ok &= check('an out path that parses as an option is refused (out="-" stays allowed)',
+                    refused("herradura_dgst", {"in": pt_path, "out": "--text"}, "'out'"))
+
+        # run_cli itself: stdin=DEVNULL, independent of the argument check
+        # above.  A child that reads stdin must see EOF, never the server's
+        # input -- run here in a fresh interpreter whose stdin holds a line.
+        probe = ("import importlib.util,sys\n"
+                 "spec=importlib.util.spec_from_file_location('srv',sys.argv[1])\n"
+                 "m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)\n"
+                 "ok,out,err,rc=m.run_cli(['dgst','--in','-','--out','-'])\n"
+                 "print(out.strip())\n")
+        via_server = subprocess.run([sys.executable, "-c", probe, SERVER],
+                                    input="SWALLOWED\n", capture_output=True, text=True,
+                                    timeout=60).stdout.strip()
+        cli = os.path.join(REPO, "HerraduraCli", "herradura.py")
+        empty = os.path.join(tmp, "empty.bin")
+        swallowed = os.path.join(tmp, "swallowed.bin")
+        open(empty, "wb").close()
+        with open(swallowed, "w") as f:
+            f.write("SWALLOWED\n")
+        dg = lambda path: subprocess.run([sys.executable, cli, "dgst", "--in", path,
+                                          "--out", "-"], capture_output=True, text=True,
+                                         timeout=60).stdout.strip()
+        dg_empty, dg_swallowed = dg(empty), dg(swallowed)
+        ok &= check("run_cli gives the child an empty stdin, not the server's",
+                    via_server != "" and via_server == dg_empty
+                    and via_server != dg_swallowed)
 
         # ── Trust model, claim 2: writes ONLY to the given out path ──────────
         before = set(os.listdir(tmp))

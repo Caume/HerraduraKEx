@@ -2,6 +2,38 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [22.2.5] - 2026-12-20
+
+### Security — TODO #463: the MCP server's CLI no longer reads the JSON-RPC stream
+
+`Mcp/herradura_mcp_server.py` ran the CLI with the server's own stdin, which is the
+JSON-RPC stream, and passed input paths through unchecked.  `-` means stdin to the CLI,
+so a call with `in: "-"` made the child read the agent's NEXT requests as its input,
+until EOF or the 30 s timeout.  Reproduced on v22.2.4: a `herradura_dgst` call with
+`in: "-"`, then a ping one second later; the ping was never answered and the digest was
+of the ping line.  With `enc` the swallowed requests would be encrypted into the output
+file; with `dec` and `out: "-"` they would come back in the response.
+
+- `run_cli` passes `stdin=subprocess.DEVNULL`, so no child can read the stream,
+  whatever path or flag reaches it.
+- `validate_arguments` refuses an input path (`in`, `key`, `pubkey`, `our`, `their`,
+  `sig`, and each element of a comma-separated `ring` or `pubkey`) that is `-` or
+  starts with `-`, naming the argument; a value starting with `-` would otherwise reach
+  the CLI's parser as an option.  `out` may be `-` (the documented way to get a digest
+  or plaintext back, #287) but not another value starting with `-`.  A file whose name
+  starts with `-` is reachable as `./-name`.
+- **Tests** (`Mcp/test_server.py`, 8 new checks): an accept-control (dgst, then a
+  delayed ping, both answered), the `in: "-"` call refused with the ping still answered,
+  refusals of `key: "-"`, a `-` ring element and option-shaped `in` / `out`, and
+  `run_cli` checked on its own: a child reading stdin gets the digest of empty input,
+  not of the line on the caller's stdin.  Controls fire: with both halves reverted the
+  ping goes unanswered and the run stops cleanly rather than hanging; with only
+  `DEVNULL` reverted the `run_cli` check fails; with only the validation reverted the
+  five refusal checks fail.
+- **Docs:** the trust model's claim 1 in `Mcp/README.md` and the server's docstring.
+
+No CLI, PEM or wire-format change.
+
 ## [22.2.4] - 2026-12-20
 
 ### Security — TODO #461: `threshold-respond` consumes its nonce

@@ -403,7 +403,7 @@ jobs:
           python3 SecurityProofsCode/qcmdpc_parameter_selection.py --quick
 
       # TODO #287. Mcp/ exposes the CLI as eight agent-callable tools over stdio,
-      # and Mcp/test_server.py is a correctly built harness -- 34 checks, exits 1
+      # and Mcp/test_server.py is a correctly built harness -- 34 checks then (42 since #463), exits 1
       # on any failure, 3 s -- that NO job ran. Its reach matters more than its
       # size: Mcp/README.md's trust model tells anyone wiring this into an agent
       # that "private-key file contents are never echoed back in a tool's text

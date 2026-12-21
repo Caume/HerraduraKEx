@@ -46,36 +46,6 @@ every `respond`.  SPEC.md's HPKS-T section and `llms.txt`'s CLI section need upd
 
 Status: **OPEN**
 
-### #463: MCP server — child CLI inherits the JSON-RPC stdin; `"-"` paths swallow later requests
-
-`Mcp/herradura_mcp_server.py`'s `run_cli` calls `subprocess.run(...,
-capture_output=True)` without setting `stdin`, so the CLI inherits the server's stdin:
-the JSON-RPC stream itself.  The input-path arguments (`in`, `key`, `pubkey`, `our`,
-`their`, `sig`) are passed through unchecked.  `"-"` means stdin to every CLI, so a tool
-call with `in: "-"` makes the child read the agent's NEXT requests as its input, until
-EOF or the 30 s timeout.
-
-Reproduced (v22.2.3): `herradura_dgst {"in": "-"}` followed one second later by two
-`ping`s.  The pings never got a response, and the dgst result was the digest of the two
-ping lines.  With `enc` the swallowed requests, which may carry other tools' arguments
-and paths, end up encrypted into the `--out` file.  With `dec` (`out: "-"`) they come back
-in the tool response.  Each case breaks trust-model note 1 (the server acts only on what
-a call supplies) and the transport itself.  Feeding everything at once does NOT
-reproduce it, because Python's line iterator has already buffered the pipe; the test
-must send with a delay.
-
-**Fix (PATCH, no wire change):**
-- `run_cli` passes `stdin=subprocess.DEVNULL`.
-- `validate_arguments` refuses `"-"` (and any value starting with `-`) for every
-  input-path argument, with a message naming it.  Output `"-"` stays allowed: it is
-  the documented, tested way to return a digest (#287).
-
-**Tests.**  `Mcp/test_server.py`: send `in: "-"`, then a delayed `ping`.  The ping must
-get its response, and the tool call must be refused.  Show the control fires: with the
-fix reverted, the ping goes unanswered.
-
-Status: **OPEN**
-
 ### #464: passphrase-envelope PBKDF2 default is 1,000 iterations, and SECURITY.md does not say so
 
 `genpkey --passphrase` writes `HERRADURA ENCRYPTED PRIVATE KEY` with
