@@ -44,6 +44,7 @@ printed `Signature OK` for the forged message.
   - `test_der_items_matrix.sh` reads the commitment's `n` at index 3.
   - `spec/` gains the `hpkst-nonce-coeff` primitive row and the
     `hpkst-ds-nonce-coeff` parameter row; the commit draw census now counts 2.
+  - `qcmdpc_fo_hash.py`'s table of HFSCX-256-DS tags in use gains `0x34`.
 - **Docs:** SECURITY.md's HPKS-T row, SPEC.md §9.3, MIGRATING.md section 66,
   `llms.txt`, `docs/TUTORIAL.md` and `HerraduraCli/CLAUDE.md`.  MuSig2's proof
   assumes a strong group, and GF(2^256)* is not one; HPKS-T stays demo-only.

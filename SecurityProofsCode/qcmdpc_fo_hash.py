@@ -252,9 +252,10 @@ QC_NAME = re.compile(r"qc_?mdpc", re.I)
 # Every HFSCX-256-DS tag in use, by value (TODO #450).  0x02 and 0x03 are
 # reserved by hfscx_256_ds's own docstring but have no call site.
 # 0x16-0x19 are HPKE-RNL-KEM's G, H, KDF and expander (TODO #455, v22.1.0),
-# held to that KEM by the second exclusivity check in section_2.
+# held to that KEM by the second exclusivity check in section_2.  0x34 is
+# HPKS-T's MuSig2 nonce coefficient b (TODO #466, v24.0.0).
 EXPECTED_TAGS = {0x01, 0x05, 0x06, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19,
-                 0x20, 0x21, 0x22, 0x23, 0x30, 0x31, 0x32, 0x33}
+                 0x20, 0x21, 0x22, 0x23, 0x30, 0x31, 0x32, 0x33, 0x34}
 RKEM_TAGS = {0x16, 0x17, 0x18, 0x19}
 RKEM_NAME = re.compile(r"rnl_?kem", re.I)
 
