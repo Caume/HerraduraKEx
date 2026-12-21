@@ -302,14 +302,19 @@ for i in "${!CLIS[@]}"; do
   cli="${CLIS[$i]}"; name="${CLINAMES[$i]}"
   $cli threshold-aggregate --commit "$TMPDIR/i271_ca.pem" --commit "$TMPDIR/i271_cb.pem" \
     --in "$MSG" --out "$TMPDIR/i271_agg_$name.pem"
+  # threshold-respond consumes its nonce (TODO #461), so each CLI answers the
+  # SAME challenge from its own copy of the shared nonce: same k, same e, so
+  # the partials must be byte-identical (and reveal nothing: s1 - s2 = 0).
+  cp "$TMPDIR/i271_na.pem" "$TMPDIR/i271_na_$name.pem"
+  cp "$TMPDIR/i271_nb.pem" "$TMPDIR/i271_nb_$name.pem"
   $cli threshold-respond --key "$TMPDIR/alice.pem" \
     --commit "$TMPDIR/i271_ca.pem" --commit "$TMPDIR/i271_cb.pem" \
-    --aggregate "$TMPDIR/i271_agg_$name.pem" --nonce "$TMPDIR/i271_na.pem" \
+    --aggregate "$TMPDIR/i271_agg_$name.pem" --nonce "$TMPDIR/i271_na_$name.pem" \
     --out "$TMPDIR/i271_pa_$name.pem"
   # A second partial, so `combine` has a real n-of-n set to fold.
   $cli threshold-respond --key "$TMPDIR/bob.pem" \
     --commit "$TMPDIR/i271_ca.pem" --commit "$TMPDIR/i271_cb.pem" \
-    --aggregate "$TMPDIR/i271_agg_$name.pem" --nonce "$TMPDIR/i271_nb.pem" \
+    --aggregate "$TMPDIR/i271_agg_$name.pem" --nonce "$TMPDIR/i271_nb_$name.pem" \
     --out "$TMPDIR/i271_pb_$name.pem"
   $cli threshold-combine --aggregate "$TMPDIR/i271_agg_$name.pem" \
     --partial "$TMPDIR/i271_pa_$name.pem" --partial "$TMPDIR/i271_pb_$name.pem" \
@@ -368,9 +373,10 @@ PYEOF
 WIDE_MSG='HERRADURA HPKST AGGREGATE: field 3 is encoded with a leading zero byte (expected minimal)'
 for i in "${!CLIS[@]}"; do
   cli="${CLIS[$i]}"; name="${CLINAMES[$i]}"
+  cp "$TMPDIR/i271_na.pem" "$TMPDIR/i271_na_min_$name.pem"   # consumed below (TODO #461)
   $cli threshold-respond --key "$TMPDIR/alice.pem" \
     --commit "$TMPDIR/i271_ca.pem" --commit "$TMPDIR/i271_cb.pem" \
-    --aggregate "$TMPDIR/i271_agg_${CLINAMES[0]}.pem" --nonce "$TMPDIR/i271_na.pem" \
+    --aggregate "$TMPDIR/i271_agg_${CLINAMES[0]}.pem" --nonce "$TMPDIR/i271_na_min_$name.pem" \
     --out "$TMPDIR/i271_min_$name.pem" >/dev/null 2>&1 \
     || fail "pre-#271 control" "$name refused the minimal aggregate the 4-byte case is built from"
   rc=0

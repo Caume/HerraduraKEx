@@ -320,6 +320,12 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
   threshold-combine --aggregate FILE --partials FILE... --out FILE
     threshold-* take 256-bit hpks/hpks-nl keys only; a narrower one is refused at commit
     (TODO #388).
+    threshold-respond CONSUMES its --nonce (TODO #461, v22.2.4): after every input
+    is checked and before the partial exists, the file is overwritten with
+    "HERRADURA HPKST NONCE CONSUMED\n" (fsync'd; failure is fatal), and a second
+    respond on it is refused -- two partials under one nonce reveal the private
+    key.  --nonce must be a regular file: -, a symlink or a device is refused.
+    A copy taken before respond is not protected (as a copied <key>.idx is not).
     Since TODO #270 (v6.4.0) all four CLIs accept BOTH spellings of these list
     flags with BOTH syntaxes: --commits a b, --commit a --commit b, --commits a
     --commits b and --commit a b are equivalent (likewise --partials/--partial).

@@ -2444,7 +2444,50 @@ public final class HerraduraCli {
         writeString(req(opt, "out", "threshold-aggregate"), Codec.encodeHpkstAggregate(rVal, agg.cAgg, e, nbits));
     }
 
+    /** TODO #461: a threshold nonce is used ONCE.  Two partials s = k - x*mu*e
+     * under one k and two challenges give x = (s1 - s2) / (mu * (e2 - e1)), the
+     * signer's private key.  threshold-respond overwrites the nonce file with
+     * this marker before it computes s_j, so a second respond on the same file
+     * refuses.  The bytes are the same in all four CLIs. */
+    static final String HPKST_NONCE_CONSUMED = "HERRADURA HPKST NONCE CONSUMED\n";
+
+    /** The ONE reader of a threshold nonce file (TODO #461).  It fails CLOSED:
+     * the file must be a regular file (not stdin, a link, a pipe or a device),
+     * since it is overwritten when used, and must not hold the consumed marker.
+     * The bytes it returns are the ones it judged. */
+    private static String hpkstNonceRead(String path) {
+        if (path == null || path.equals("-")) {
+            throw new CliError("threshold-respond: --nonce must be a regular file (it is consumed "
+                + "when used); it cannot be stdin, a pipe or a device");
+        }
+        RegularRead rr = openReadRegular(Paths.get(path), 1 << 20);
+        if (rr.why != null) {
+            throw new CliError("threshold-respond: nonce file " + path + " is " + rr.why);
+        }
+        String text = new String(rr.b, java.nio.charset.StandardCharsets.ISO_8859_1);
+        if (text.equals(HPKST_NONCE_CONSUMED)) {
+            throw new CliError("threshold-respond: nonce file " + path + " was already consumed by "
+                + "threshold-respond; run threshold-commit again (two responses under one nonce "
+                + "reveal the private key)");
+        }
+        return new String(rr.b, java.nio.charset.StandardCharsets.US_ASCII);
+    }
+
+    /** Overwrite a threshold nonce file with the consumed marker, durably, or
+     * stop (TODO #461).  Runs BEFORE the partial signature exists; a failure
+     * after the burn only wastes the nonce, which is the safe side. */
+    private static void hpkstNonceBurn(String path) {
+        try {
+            writeOutFile(path, HPKST_NONCE_CONSUMED.getBytes(java.nio.charset.StandardCharsets.US_ASCII), true);
+        } catch (IOException | CliError e) {
+            throw new CliError("threshold-respond: cannot consume nonce file " + path
+                + "; no partial signature written");
+        }
+    }
+
     private static void cmdThresholdRespond(Map<String, String> opt) throws IOException {
+        // Every flag is checked before the nonce is consumed (TODO #461).
+        String outPath = req(opt, "out", "threshold-respond");
         Codec.PrivKey pk = loadHpksPrivKeyForThreshold(req(opt, "key", "threshold-respond"));
         if (pk.nbits != Herradura.N) {
             // worded as in the other three CLIs (TODO #388; Java reads the key since #384)
@@ -2457,7 +2500,8 @@ public final class HerraduraCli {
         }
         Codec.HpkstAggregate agg = Codec.decodeHpkstAggregate(readString(req(opt, "aggregate", "threshold-respond")));
         if (agg.nbits != pk.nbits) throw new CliError("threshold-respond: aggregate n mismatch with key");
-        Codec.HpkstNonce nonce = Codec.decodeHpkstNonce(readString(req(opt, "nonce", "threshold-respond")));
+        String noncePath = req(opt, "nonce", "threshold-respond");
+        Codec.HpkstNonce nonce = Codec.decodeHpkstNonce(hpkstNonceRead(noncePath));   // TODO #461
         if (nonce.nbits != pk.nbits) throw new CliError("threshold-respond: nonce n mismatch with key");
 
         HpksT.Aggregate recomputed = HpksT.aggregatePublicKeys(pubkeys);
@@ -2468,8 +2512,12 @@ public final class HerraduraCli {
         if (idx < 0) throw new CliError("threshold-respond: our public key not found in commit list");
         BigInteger muJ = recomputed.coeffs[idx];
 
+        // TODO #461: every input has been read and checked; consume the nonce
+        // before s_j exists, so this file can never answer a second challenge.
+        hpkstNonceBurn(noncePath);
+
         BigInteger sJ = nonce.kJ.subtract(pk.priv.multiply(muJ).multiply(agg.e)).mod(Herradura.GROUP_ORDER);
-        writeString(req(opt, "out", "threshold-respond"), Codec.encodeHpkstPartial(sJ, pk.nbits));
+        writeString(outPath, Codec.encodeHpkstPartial(sJ, pk.nbits));
     }
 
     private static void cmdThresholdCombine(Map<String, String> opt) throws IOException {
@@ -3152,11 +3200,18 @@ public final class HerraduraCli {
     /** TODO #427: how long a state sidecar's open may take before it is refused. */
     private static final long OTS_OPEN_WAIT_MS = 3000;
 
-    private static long readIdxState(String keyPath, long max) {
-        String sp = keyPath + ".idx";
-        java.nio.file.Path p = java.nio.file.Paths.get(sp);
+    /** What openReadRegular read: the bytes, or why it refused. */
+    private static final class RegularRead {
+        byte[] b;
+        String why;
+    }
+
+    /** Open FIRST, then judge what was opened (TODO #426, #427), reading at most
+     * {@code limit} bytes of a regular, non-link file.  Shared by the state
+     * sidecar reader and the threshold nonce reader (TODO #461). */
+    private static RegularRead openReadRegular(java.nio.file.Path p, int limit) {
+        RegularRead r = new RegularRead();
         String why = null;
-        long v = 0;
         // Open FIRST, then judge what was opened (TODO #426, #427): a check of the
         // name before the open left a window in which a FIFO swapped in made the
         // open block.  NIO has no O_NONBLOCK, so the open runs on a daemon thread
@@ -3193,12 +3248,24 @@ public final class HerraduraCli {
                 if (!java.nio.file.Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                     why = "not a regular file";
                 } else {
-                    b = s.readNBytes(16);
+                    b = s.readNBytes(limit);
                 }
             } catch (IOException e) {
                 why = "unreadable";
             }
         }
+        r.b = b;
+        r.why = why;
+        return r;
+    }
+
+    private static long readIdxState(String keyPath, long max) {
+        String sp = keyPath + ".idx";
+        java.nio.file.Path p = java.nio.file.Paths.get(sp);
+        RegularRead rr = openReadRegular(p, 16);
+        String why = rr.why;
+        byte[] b = rr.b;
+        long v = 0;
         if (why == null) {
             if (b != null) {
                 int d = b.length;

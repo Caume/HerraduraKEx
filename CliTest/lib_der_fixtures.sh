@@ -45,10 +45,13 @@ q $C threshold-commit --key "$F/hpks.pem" --commit-out "$F/c1.pem" --nonce-out "
 q $C threshold-commit --key "$F/t2.pem" --commit-out "$F/c2.pem" --nonce-out "$F/n2.pem"
 q $C pkey --in "$F/t2.pem" --pubout --out "$F/t2_pub.pem"
 q $C threshold-aggregate --commit "$F/c1.pem" --commit "$F/c2.pem" --in "$F/msg.bin" --out "$F/agg.pem"
+# threshold-respond consumes its nonce (TODO #461): respond with copies, so
+# n1.pem / n2.pem stay unused for the templates ({NONCE} is a fresh n1.pem).
+cp "$F/n1.pem" "$F/n1u.pem"; cp "$F/n2.pem" "$F/n2u.pem"
 q $C threshold-respond --key "$F/hpks.pem" --commit "$F/c1.pem" --commit "$F/c2.pem" \
-    --aggregate "$F/agg.pem" --nonce "$F/n1.pem" --out "$F/p1.pem"
+    --aggregate "$F/agg.pem" --nonce "$F/n1u.pem" --out "$F/p1.pem"
 q $C threshold-respond --key "$F/t2.pem" --commit "$F/c1.pem" --commit "$F/c2.pem" \
-    --aggregate "$F/agg.pem" --nonce "$F/n2.pem" --out "$F/p2.pem"
+    --aggregate "$F/agg.pem" --nonce "$F/n2u.pem" --out "$F/p2.pem"
 q $C threshold-combine --aggregate "$F/agg.pem" --partial "$F/p1.pem" --partial "$F/p2.pem" \
     --out "$F/tsig.pem"
 q $C cred-prove --in "$F/hcred.pem" --msg n --rounds 2 --out "$F/proof.pem"
@@ -57,7 +60,9 @@ head -c 32 /dev/urandom > "$F/seed.bin"
 q $C rand --seed "$F/seed.bin" --bytes 8 --state "$F/drbg.pem" --out "$TMP/r.bin"
 q $C genpkey --algo hkex-gf --passphrase pw --out "$F/enc_priv.pem"
 
-# ── Templates: label -> "fixture|argv" ({X} = artifact under test, {F}, {O}) ──
+# ── Templates: label -> "fixture|argv" ({X} = artifact under test, {F}, {O},
+#    {NONCE} = a fresh copy of the unused n1.pem per run: threshold-respond
+#    consumes its nonce, TODO #461) ──
 declare -A T=()
 T["HERRADURA HKEX-GF PRIVATE KEY"]="hkex-gf.pem|kex --algo hkex-gf --our {X} --their {F}/hkex-gf_pub.pem --out {O}"
 T["HERRADURA HKEX-GF PUBLIC KEY"]="hkex-gf_pub.pem|kex --algo hkex-gf --our {F}/hkex-gf.pem --their {X} --out {O}"
@@ -98,7 +103,7 @@ T["HERRADURA OPRF CLIENT STATE"]="oprf_state.pem|oprf-eval --key {F}/oprf.pem --
 T["HERRADURA OPRF EVALUATION"]="oprf_eval.pem|oprf-unblind --state {F}/oprf_state.pem --eval {X}"
 T["HERRADURA HPKST COMMITMENT"]="c1.pem|threshold-aggregate --commit {X} --commit {F}/c2.pem --in {F}/msg.bin --out {O}"
 T["HERRADURA HPKST NONCE"]="n1.pem|threshold-respond --key {F}/hpks.pem --commit {F}/c1.pem --commit {F}/c2.pem --aggregate {F}/agg.pem --nonce {X} --out {O}"
-T["HERRADURA HPKST AGGREGATE"]="agg.pem|threshold-respond --key {F}/hpks.pem --commit {F}/c1.pem --commit {F}/c2.pem --aggregate {X} --nonce {F}/n1.pem --out {O}"
+T["HERRADURA HPKST AGGREGATE"]="agg.pem|threshold-respond --key {F}/hpks.pem --commit {F}/c1.pem --commit {F}/c2.pem --aggregate {X} --nonce {NONCE} --out {O}"
 T["HERRADURA HPKST PARTIAL"]="p1.pem|threshold-combine --aggregate {F}/agg.pem --partial {X} --partial {F}/p2.pem --out {O}"
 T["HERRADURA HPKST SIGNATURE"]="tsig.pem|verify --algo hpks-t --pubkey {F}/hpks_pub.pem,{F}/t2_pub.pem --in {F}/msg.bin --sig {X}"
 T["HERRADURA HCRED CREDENTIAL"]="cred.pem|cred-verify --min-rounds 1 --proof {F}/proof.pem --pubkey {F}/hcred_pub.pem --msg n --cred {X} --issuer {F}/hpks-stern_pub.pem"

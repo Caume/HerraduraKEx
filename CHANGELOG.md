@@ -2,6 +2,53 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [22.2.4] - 2026-12-20
+
+### Security — TODO #461: `threshold-respond` consumes its nonce
+
+An HPKS-T partial is `s_j = k_j - a_j·mu_j·e mod (2^n - 1)`.  Two partials under one
+nonce `k_j` and two challenges give `a_j` from one linear equation, with no group
+computation.  Until now `threshold-respond` left the nonce file intact, and every CLI
+accepted it again; an honest signer asked to sign twice (two messages, or a coordinator
+retrying) gave up its private key.  That key is an ordinary `hpks` / `hpks-nl` key, so
+its single-party HPKS signatures fell with it.  Reproduced exactly on v22.2.3 (Python
+CLI, two messages, gcd 1, one candidate: the key in the PEM).
+
+- **The fix, all four CLIs.**  `--nonce` is read by ONE strict reader per CLI
+  (Python `_hpkst_nonce_read`, C `hpkst_nonce_load`, Go and Java
+  `hpkstNonceRead`): it opens without following links and judges what it opened, so
+  `-`, a symlink, a pipe or a device is refused, and the bytes it parsed are the ones
+  it judged.  After every other input and flag is checked, and before `s_j` is
+  computed, the file is overwritten with `HERRADURA HPKST NONCE CONSUMED\n` through the
+  CLI's one output writer and fsync'd; a failure is fatal and no partial is written.
+  The marker is refused by name by every CLI ("already consumed").  A refusal for any
+  other reason leaves the nonce unused.  This is the WOTS/XMSS `.idx` rule (#417, #419,
+  #420) applied to the threshold nonce.
+- Java read `--out` only after computing the partial; it is now checked before the
+  burn, so a missing flag no longer wastes a nonce.
+- C's `pem_key_load` is split so the nonce reader parses bytes it already holds
+  (`pem_key_load_raw`); Go gains `parsePEMInts` and `openReadRegular` (the `.idx`
+  reader's open-then-judge body, with a read limit); Java's `readIdxState` shares
+  `openReadRegular` the same way.
+- **Not covered:** a COPY of the nonce taken before `threshold-respond`, as with a copied
+  `<key>.idx`; and concurrent responds racing on one file.  The protocol's other gap,
+  `threshold-respond` signing the coordinator's challenge without seeing the message,
+  is TODO #462 (open).
+- **Tests.**  `CliTest/test_threshold_nonce_burn.sh` (new, `native-interop`, 81
+  assertions): writer × responder 4×4 (accepted once, then refused with no partial),
+  every CLI's marker refused by every CLI, the per-CLI refusals (`-`, symlink, missing,
+  unwritable), a respond refused before the burn leaves the nonce unused, the honest
+  flow still verifies, and a negative control that FIRES (a pre-respond copy answers a
+  second challenge and the equation returns the real key).  With C's burn removed the
+  script fails 14 assertions.  `SecurityProofsCode/hpkst_nonce_reuse.py` (new findings
+  gate, exact) reproduces the recovery against the shipped suite, with a fresh-nonce
+  negative control and a same-challenge control, and checks the Python CLI's refusal.
+- Existing scripts that answered twice from one nonce now give each answer its own copy:
+  `test_threshold_interop.sh` (#271 byte-identity: the same challenge, so nothing
+  leaks), `test_arg_hygiene.sh` (`{N}`), and `lib_der_fixtures.sh` with both DER
+  matrices (`{NONCE}`).
+- Docs: SECURITY.md's HPKS-T row, `llms.txt`, `docs/TUTORIAL.md`, `HerraduraCli/CLAUDE.md`.
+
 ## [22.2.3] - 2026-12-20
 
 ### Fixed — TODO #459: symmetric `dec` reads only its own format tags; tag 0 stays shared

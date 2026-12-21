@@ -1985,7 +1985,11 @@ python3 HerraduraCli/herradura.py threshold-commit \
 ```
 
 Alice shares `alice_commit.pem` with the coordinator. `alice_nonce.pem` is secret
-and must be kept private until phase 3, then securely deleted.
+and must be kept private until phase 3.  It answers ONE challenge: two partial
+signatures under the same nonce reveal Alice's private key, so `threshold-respond`
+overwrites the nonce file with a consumed marker before it writes her partial, and
+refuses a nonce it has already consumed (TODO #461).  To sign again, run
+`threshold-commit` again.  Never copy a nonce file: a copy is not protected.
 
 **Phase 2 — Coordinator aggregates commitments and broadcasts challenge:**
 

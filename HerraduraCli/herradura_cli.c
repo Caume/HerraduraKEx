@@ -1336,11 +1336,12 @@ static void make_msg_ba_n(BitArray *msg, const uint8_t *data, size_t len, int nb
     memcpy(msg->b, data, cp);
 }
 
-static void pem_key_load(PemKey *k, const char *path)
+/* Parse already-read PEM bytes (raw is freed here).  pem_key_load is the
+ * usual entry; the threshold nonce reader (TODO #461) parses the bytes it has
+ * judged instead of reopening the name. */
+static void pem_key_load_raw(PemKey *k, uint8_t *raw, size_t raw_len, const char *path)
 {
-    size_t raw_len;
-    uint8_t *raw = read_binary_file(path, &raw_len);
-    size_t der_cap = raw_len;  /* base64 expands ≤ raw, so DER ≤ raw_len */
+    size_t der_cap = raw_len ? raw_len : 1;  /* base64 expands ≤ raw, so DER ≤ raw_len */
     k->der = malloc(der_cap);
     if (!k->der) die("out of memory");
     int prc = pem_unwrap((char *)raw, raw_len, k->label, k->der, der_cap, &k->der_len);
@@ -1365,6 +1366,12 @@ static void pem_key_load(PemKey *k, const char *path)
     check_der_items(k->label, k->n_items);
     check_der_width(k);
     check_der_caps(k->label, k->n_items, k->vals, k->vlens, k->ew, k->lz);
+}
+static void pem_key_load(PemKey *k, const char *path)
+{
+    size_t raw_len;
+    uint8_t *raw = read_binary_file(path, &raw_len);
+    pem_key_load_raw(k, raw, raw_len, path);
 }
 static void pem_key_free(PemKey *k) { free(k->der); k->der = NULL; }
 
@@ -5139,6 +5146,110 @@ static int load_hpks_priv_for_threshold(const char *key_path,
     return nbits;
 }
 
+/* TODO #461: a threshold nonce is used ONCE.  Two partials s = k - x*mu*e
+ * under one k and two challenges give x = (s1 - s2) / (mu * (e2 - e1)), the
+ * signer's private key.  threshold-respond overwrites the nonce file with this
+ * marker before it computes s_j, so a second respond on the same file refuses.
+ * The bytes are the same in all four CLIs. */
+static const char HPKST_NONCE_CONSUMED[] = "HERRADURA HPKST NONCE CONSUMED\n";
+
+/* The ONE reader of a threshold nonce file (TODO #461).  It fails CLOSED: the
+ * file must be a regular file (not stdin, a link, a pipe or a device), since it
+ * is overwritten when used, and must not hold the consumed marker.  The bytes
+ * it parses are the ones it judged; nothing reopens the name. */
+static void hpkst_nonce_load(PemKey *k, const char *path)
+{
+    if (!path || strcmp(path, "-") == 0)
+        die("threshold-respond: --nonce must be a regular file (it is consumed "
+            "when used); it cannot be stdin, a pipe or a device");
+    const char *why = NULL;
+    uint8_t *buf = NULL;
+    size_t n = 0, cap = 0;
+    struct stat st;
+#ifndef _WIN32
+#ifdef O_NOFOLLOW
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+#else
+    int fd = open(path, O_RDONLY | O_NONBLOCK);
+#endif
+    if (fd < 0) {
+        if (errno == ENOENT) why = "missing";
+        else if (errno == ELOOP || errno == EMLINK) why = "not a regular file";  /* EMLINK: FreeBSD */
+        else why = "unreadable";
+    } else {
+        if (fstat(fd, &st) != 0) why = "unreadable";
+        else if (!S_ISREG(st.st_mode)) why = "not a regular file";
+        else {
+            ssize_t r;
+            for (;;) {
+                if (n == cap) {
+                    cap = cap ? 2 * cap : 4096;
+                    uint8_t *nb = (uint8_t *)realloc(buf, cap);
+                    if (!nb) die("out of memory");
+                    buf = nb;
+                }
+                r = read(fd, buf + n, cap - n);
+                if (r <= 0) break;
+                n += (size_t)r;
+            }
+            if (r < 0) why = "unreadable";
+        }
+        close(fd);
+    }
+#else
+    if (stat(path, &st) != 0) why = "missing";
+    else if (!S_ISREG(st.st_mode)) why = "not a regular file";
+    else {
+        FILE *f = fopen(path, "rb");
+        if (!f) why = "unreadable";
+        else {
+            size_t r;
+            for (;;) {
+                if (n == cap) {
+                    cap = cap ? 2 * cap : 4096;
+                    uint8_t *nb = (uint8_t *)realloc(buf, cap);
+                    if (!nb) die("out of memory");
+                    buf = nb;
+                }
+                r = fread(buf + n, 1, cap - n, f);
+                if (r == 0) break;
+                n += r;
+            }
+            if (ferror(f)) why = "unreadable";
+            fclose(f);
+        }
+    }
+#endif
+    if (why) dievf("threshold-respond: nonce file %s is %s", path, why);
+    if (n == sizeof HPKST_NONCE_CONSUMED - 1 &&
+        memcmp(buf, HPKST_NONCE_CONSUMED, n) == 0)
+        dievf("threshold-respond: nonce file %s was already consumed by "
+              "threshold-respond; run threshold-commit again (two responses under "
+              "one nonce reveal the private key)", path);
+    if (!buf) { buf = (uint8_t *)malloc(1); if (!buf) die("out of memory"); }
+    pem_key_load_raw(k, buf, n, path);
+}
+
+/* Overwrite a threshold nonce file with the consumed marker, durably, or die
+ * (TODO #461).  Runs BEFORE the partial signature exists; a failure after the
+ * burn only wastes the nonce, which is the safe side. */
+static void hpkst_nonce_burn(const char *path)
+{
+    FILE *f = hkx_fopen_out(path, "wb");
+    int bad = !f;
+    if (f) {
+        bad = fwrite(HPKST_NONCE_CONSUMED, 1, sizeof HPKST_NONCE_CONSUMED - 1, f)
+                  != sizeof HPKST_NONCE_CONSUMED - 1 || fflush(f) != 0;
+#ifndef _WIN32
+        if (!bad && fsync(fileno(f)) != 0) bad = 1;
+#endif
+        if (fclose(f) != 0) bad = 1;
+    }
+    if (bad)
+        dievf("threshold-respond: cannot consume nonce file %s; no partial "
+              "signature written", path);
+}
+
 /* Phase 1: commit — generate nonce k_j, write commitment + nonce PEMs. */
 static void cmd_threshold_commit(int argc, char **argv)
 {
@@ -5283,8 +5394,8 @@ static void cmd_threshold_respond(int argc, char **argv)
     ba_from_ra(&e_agg,        ak.vals[2], ak.vlens[2]);
     pem_key_free(&ak);
 
-    /* Load nonce PEM: k_j, n */
-    PemKey nk; pem_key_load(&nk, nonce_path);
+    /* Load nonce PEM: k_j, n -- through its one strict reader (TODO #461) */
+    PemKey nk; hpkst_nonce_load(&nk, nonce_path);
     if (strcmp(nk.label, PEM_HPKST_NONCE) != 0 || nk.n_items < 1)
         die("threshold-respond: invalid nonce PEM");
     BitArray k_j = BA_INIT;
@@ -5315,6 +5426,10 @@ static void cmd_threshold_respond(int argc, char **argv)
     uint8_t mu_j[KEYBYTES];
     _hpkst_mu_coeff(L_bytes, llen, &our_pub, mu_j);
     free(L_bytes); free(pubkeys);
+
+    /* TODO #461: every input has been read and checked; consume the nonce
+     * before s_j exists, so this file can never answer a second challenge. */
+    hpkst_nonce_burn(nonce_path);
 
     /* s_j = (k_j - priv * mu_j * e) mod ord */
     BitArray mu_ba = BA_INIT, am = BA_INIT, ame = BA_INIT, s_j = BA_INIT;

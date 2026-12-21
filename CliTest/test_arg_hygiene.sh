@@ -73,6 +73,8 @@ fix $CC genpkey --algo hpks-nl --out $T/ka.pem; fix $CC genpkey --algo hpks-nl -
 fix $CC threshold-commit --key $T/ka.pem --commit-out $T/ca.pem --nonce-out $T/na.pem
 fix $CC threshold-commit --key $T/kb.pem --commit-out $T/cb.pem --nonce-out $T/nb.pem
 fix $CC threshold-aggregate --commit $T/ca.pem --commit $T/cb.pem --in $T/m --out $T/agg.pem
+# threshold-respond consumes its nonce (TODO #461): keep an unused copy for {N}.
+cp $T/na.pem $T/na.keep
 fix $CC threshold-respond --key $T/ka.pem --commit $T/ca.pem --commit $T/cb.pem \
         --aggregate $T/agg.pem --nonce $T/na.pem --out $T/pa.pem
 fix $CC threshold-respond --key $T/kb.pem --commit $T/ca.pem --commit $T/cb.pem \
@@ -96,7 +98,7 @@ CMDS=(
 "verify|--algo --in --sig|verify --algo hpks --pubkey $T/sp.pem --in $T/m --sig $T/sig.pem"
 "threshold-commit|--key --commit-out --nonce-out|threshold-commit --key $T/ka.pem --commit-out {O} --nonce-out {P}"
 "threshold-aggregate|--in --out|threshold-aggregate --commit $T/ca.pem --commit $T/cb.pem --in $T/m --out {O}"
-"threshold-respond|--key --aggregate --nonce --out|threshold-respond --key $T/ka.pem --commit $T/ca.pem --commit $T/cb.pem --aggregate $T/agg.pem --nonce $T/na.pem --out {O}"
+"threshold-respond|--key --aggregate --nonce --out|threshold-respond --key $T/ka.pem --commit $T/ca.pem --commit $T/cb.pem --aggregate $T/agg.pem --nonce {N} --out {O}"
 "threshold-combine|--aggregate --out|threshold-combine --aggregate $T/agg.pem --partial $T/pa.pem --partial $T/pb.pem --out {O}"
 "encfile|--key --in --out|encfile --key $T/sk.pem --in $T/m --out {O}"
 "decfile|--key --in --out|decfile --key $T/sk.pem --in $T/ef.hkx --out {O}"
@@ -112,7 +114,9 @@ CMDS=(
 "cred-prove|--in|cred-prove --in $T/u.pem --msg x --rounds 1 --out {O}"
 "cred-verify|--proof --pubkey|cred-verify --proof $T/pr.pem --pubkey $T/up.pem --msg x --min-rounds 1"
 )
-outs() { local s=${1//\{O\}/$T/o1}; printf '%s' "${s//\{P\}/$T/o2}"; }
+# {N}: a fresh unused nonce per run -- threshold-respond consumes it (TODO #461).
+outs() { local s=${1//\{O\}/$T/o1}; cp "$T/na.keep" "$T/na_run.pem"; s=${s//\{N\}/$T/na_run.pem}
+         printf '%s' "${s//\{P\}/$T/o2}"; }
 
 # ── 1. accept-controls ──────────────────────────────────────────────────────
 for c in "${LANGS[@]}"; do
