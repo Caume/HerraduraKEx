@@ -17,6 +17,11 @@ prompts, sampling, or roots).
 1. Every tool operates **only** on file paths the caller explicitly supplies in that
    call's arguments. The server has no default key directory, no implicit "last
    generated key," and no state carried between calls.
+   Paths are read only from where the caller named: the CLI runs with an empty stdin,
+   and an input path of `-` (stdin) or any other value starting with `-` is refused
+   by name (TODO #463).  The server's own stdin is the JSON-RPC stream, so before
+   #463 `in: "-"` made the CLI read the agent's next requests as its input.  Output
+   `out: "-"` is still allowed (claim 3).
 2. `genpkey`/`kex`/`sign`/`enc` do write files (that's the point), but only to the exact
    `out` path given — never silently, never to a server-chosen location.
 3. **Private-key file contents are never echoed back in a tool's text response.**

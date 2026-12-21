@@ -15,6 +15,10 @@ ping) -- not the full spec (no resources, prompts, sampling, roots).
   1. Every tool operates ONLY on file paths the caller explicitly supplies
      in that call's arguments. The server has no default key directory, no
      implicit "last generated key", and no state carried between calls.
+     The CLI runs with stdin=/dev/null, and an input path of `-` (or any
+     value starting with `-`) is refused by name (TODO #463): this server's
+     stdin is the JSON-RPC stream, which a child reading `--in -` used to
+     consume.  `out: "-"` stays allowed (claim 3).
   2. genpkey/kex/sign/enc DO write files (that's the point), but only to the
      exact --out path given -- never silently, never to a server-chosen
      location.
@@ -70,10 +74,40 @@ def run_cli(args):
     (ok: bool, stdout: str, stderr: str, returncode: int)."""
     cmd = [sys.executable, HERRADURA_PY] + args
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT)
+        # stdin=DEVNULL (TODO #463): this server's own stdin IS the JSON-RPC
+        # stream.  An inherited stdin let a child that reads it (`--in -`)
+        # consume the agent's NEXT requests as its input.
+        proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              timeout=SUBPROCESS_TIMEOUT)
     except subprocess.TimeoutExpired:
         return False, "", f"timed out after {SUBPROCESS_TIMEOUT}s", -1
     return proc.returncode == 0, proc.stdout, proc.stderr, proc.returncode
+
+
+# Arguments that name a file the CLI READS.  `out` is the only output path.
+# `ring`, and `pubkey` for hpks-t, are comma-separated lists of paths.
+INPUT_PATH_ARGS = ("in", "key", "pubkey", "our", "their", "sig", "ring")
+LIST_PATH_ARGS = ("pubkey", "ring")
+
+
+def path_argument_error(key, value):
+    """TODO #463.  `-` means stdin to the CLI, and this server's stdin is the
+    JSON-RPC stream: the child gets /dev/null (run_cli), so an input `-` would
+    read nothing, and is refused here by name instead.  Any other leading `-`
+    would reach the CLI's argument parser as an option, so it is refused too;
+    a file whose name starts with `-` is reachable as `./-name`."""
+    parts = value.split(",") if key in LIST_PATH_ARGS else [value]
+    if key in INPUT_PATH_ARGS:
+        for part in parts:
+            if part.startswith("-"):
+                why = ("stdin is not available through this server (it carries the"
+                       " JSON-RPC stream)" if part == "-" else
+                       "it would be read as a command-line option; write ./" + part)
+                return f"argument {key!r}: input path {part!r} is refused -- {why}"
+    elif key == "out" and value.startswith("-") and value != "-":
+        return (f"argument 'out': path {value!r} is refused -- it would be read as a"
+                f" command-line option; write ./{value}, or '-' for the response")
+    return None
 
 
 def validate_arguments(name, arguments):
@@ -124,6 +158,10 @@ def validate_arguments(name, arguments):
             return f"argument {key!r} must be an integer, got {type(value).__name__}"
         if "enum" in spec and value not in spec["enum"]:
             return (f"argument {key!r} must be one of {spec['enum']}, got {value!r}")
+        if want == "string":
+            err = path_argument_error(key, value)
+            if err:
+                return err
     return None
 
 
