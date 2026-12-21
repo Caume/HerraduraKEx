@@ -37,7 +37,7 @@ final class CliFlagTable {
         m.put("threshold-aggregate", new HashSet<>(Arrays.asList("commit", "commits", "digest", "in", "out")));
         m.put("threshold-combine", new HashSet<>(Arrays.asList("aggregate", "out", "partial", "partials")));
         m.put("threshold-commit", new HashSet<>(Arrays.asList("commit-out", "key", "nonce-out")));
-        m.put("threshold-respond", new HashSet<>(Arrays.asList("aggregate", "commit", "commits", "key", "nonce", "out")));
+        m.put("threshold-respond", new HashSet<>(Arrays.asList("aggregate", "commit", "commits", "digest", "in", "key", "nonce", "out")));
         m.put("twk", new HashSet<>(Arrays.asList("bidx", "context", "decrypt", "encrypt", "in", "key", "out", "sector", "v3")));
         m.put("verify", new HashSet<>(Arrays.asList("algo", "digest", "in", "min-rounds", "pubkey", "ring", "sig")));
         FLAGS = Collections.unmodifiableMap(m);
@@ -99,7 +99,8 @@ final class CliFlagTable {
         "  threshold-aggregate  --commit --commits --digest --in --out\n" +
         "  threshold-combine    --aggregate --out --partial --partials\n" +
         "  threshold-commit     --commit-out --key --nonce-out\n" +
-        "  threshold-respond    --aggregate --commit --commits --key --nonce --out\n" +
+        "  threshold-respond    --aggregate --commit --commits --digest --in --key\n" +
+        "                       --nonce --out\n" +
         "  twk                  --bidx --context --decrypt --encrypt --in --key --out\n" +
         "                       --sector --v3\n" +
         "  verify               --algo --digest --in --min-rounds --pubkey --ring --sig\n" +

@@ -184,7 +184,7 @@ for i in a b; do $G threshold-commit --key "$TMP/k$i.pem" --commit-out "$TMP/c$i
 $G threshold-aggregate --commit "$TMP/ca.pem" --commit "$TMP/cb.pem" --in "$TMP/m" --out "$TMP/agg.pem" >/dev/null 2>&1
 for i in a b; do
     $G threshold-respond --key "$TMP/k$i.pem" --commit "$TMP/ca.pem" --commit "$TMP/cb.pem" \
-        --aggregate "$TMP/agg.pem" --nonce "$TMP/n$i.pem" --out "$TMP/p$i.pem" >/dev/null 2>&1
+        --aggregate "$TMP/agg.pem" --nonce "$TMP/n$i.pem" --in "$TMP/m" --out "$TMP/p$i.pem" >/dev/null 2>&1
 done
 $G threshold-combine --aggregate "$TMP/agg.pem" --partial "$TMP/pa.pem" --partial "$TMP/pb.pem" --out "$TMP/t.pem" >/dev/null 2>&1
 need "$TMP/t.pem" "threshold-combine" && {

@@ -2011,6 +2011,7 @@ python3 HerraduraCli/herradura.py threshold-respond \
   --commits alice_commit.pem bob_commit.pem \
   --aggregate aggregate.pem \
   --nonce alice_nonce.pem \
+  --in message.bin \
   --out alice_partial.pem
 
 # Bob
@@ -2019,8 +2020,16 @@ python3 HerraduraCli/herradura.py threshold-respond \
   --commits alice_commit.pem bob_commit.pem \
   --aggregate aggregate.pem \
   --nonce bob_nonce.pem \
+  --in message.bin \
   --out bob_partial.pem
 ```
+
+Each signer passes the message itself with `--in` (and the same `--digest` as the
+coordinator, if not the default).  `threshold-respond` recomputes the aggregate key from
+the commitments, checks its own commitment carries its nonce, recomputes `R` and the
+challenge `e = H(R, message)`, and refuses to sign if any of them differs from
+`aggregate.pem` (TODO #462): a coordinator cannot get a partial signature on a message
+the signer was not shown.
 
 **Phase 4 — Coordinator combines partial sigs into the final signature:**
 
@@ -2065,10 +2074,10 @@ $C threshold-aggregate \
 
 $C threshold-respond --key alice_hpks.pem \
   --commit alice_commit.pem --commit bob_commit.pem \
-  --aggregate aggregate.pem --nonce alice_nonce.pem --out alice_partial.pem
+  --aggregate aggregate.pem --nonce alice_nonce.pem --in message.bin --out alice_partial.pem
 $C threshold-respond --key bob_hpks.pem \
   --commit alice_commit.pem --commit bob_commit.pem \
-  --aggregate aggregate.pem --nonce bob_nonce.pem --out bob_partial.pem
+  --aggregate aggregate.pem --nonce bob_nonce.pem --in message.bin --out bob_partial.pem
 
 $C threshold-combine \
   --aggregate aggregate.pem \
@@ -2656,7 +2665,10 @@ models that exclude quantum adversaries.
   `hfscx_256` directly. Both parties must apply the same step.  For hkex-gf the CLI
   hashes the secret as exactly n/8 big-endian bytes and writes the whole digest as a
   SESSION KEY declaring n = 256, at every width n (TODO #389), so the key works with
-  `enc --algo hske`; it is never truncated back to n bits.
+  `enc --algo hske`; it is never truncated back to n bits.  `kex --algo hkex-gf`
+  defaults to `--kdf none` and keeps that default on purpose (TODO #465): changing it
+  would make old and new peers derive different keys without any error.  So pass
+  `--kdf hfscx-256` explicitly, on both sides.
 - **HKEX-RNL** rests on Ring-LWR hardness, which is conjectured quantum-hard, at
   ring dimension n=1024 since v2.7.19: ~206 classical / ~187 quantum Core-SVP bits.
   Keys generated before v2.7.19 used n=256 and are worth only ~32/~29 — regenerate

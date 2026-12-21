@@ -31033,3 +31033,74 @@ envelope's DER, the warning, and that all four read a 20000-count envelope; reve
 C's default or Python's warning fails it.
 
 Status: **DONE v22.2.6** — C, Go and Java encrypt keys at 20000 PBKDF2 iterations by default; Python keeps 1000 with a warning; SECURITY.md documents both.
+
+### #462: `threshold-respond` signs an unauthenticated challenge, without seeing the message
+
+**Severity: High (signer authorizes nothing it can see).**  `threshold-respond` takes no
+`--in`.  It reads `e` straight from the aggregate PEM, which the coordinator wrote, and
+signs it.  It never recomputes `R = Π R_j` from the commitments it was given, checks
+that its own `R_j = g^k_j` is among them, recomputes `e = HFSCX-256-DS(0x30, R ‖ msg)`,
+or compares the aggregate's `C_agg` with the one its own `--commits` list gives (C reads
+it into `C_agg_unused`).  So:
+1. a co-signer cannot tell what it is signing, and a coordinator can get a valid group
+   signature on any message, not the one the signers were shown;
+2. the coordinator picks `e` freely, including values unrelated to any `R`.  That is the
+   precondition for the concurrent-session ROS / Wagner forgery against two-round
+   Schnorr multi-signatures whose commitments are sent in the clear
+   (Drijvers et al. 2019; Benhamouda et al. 2021).  It is also what turns #461 into a
+   key recovery under the coordinator's control even without honest re-runs.
+
+**Fix (MAJOR: a new required flag on an existing subcommand; needs a `MIGRATING.md`
+entry):**
+- `threshold-respond` takes `--in` and `--digest` (same semantics as
+  `threshold-aggregate`).  It recomputes `R` from `--commits`, `e` from `(R, msg)` and
+  `C_agg` from the member keys.  It refuses unless all three equal the aggregate's
+  fields AND `g^k_j` is its own commitment's `R_j`.  Each refusal is a distinct
+  message, matching across all four CLIs.
+- ROS: either move to a MuSig2-style two-nonce round, or add a hash-commitment round
+  (`H(R_j)` before any `R_j` is revealed, as in three-round MuSig).  That is a separate
+  protocol decision.  Until it is made, add a sentence to SECURITY.md's HPKS-T row
+  saying concurrent sessions are not safe.
+
+**Tests.**  All four CLIs: an honest flow still verifies (accept-control).  Each of
+these must refuse: a forged `e`, a substituted message, an `R` missing the signer's
+`R_j`, and an aggregate `C_agg` for another member list.  Each refusal is constructed,
+not sampled.  Cross-language matrix: an aggregate written by each CLI is accepted by
+every `respond`.  SPEC.md's HPKS-T section and `llms.txt`'s CLI section need updating.
+
+**Resolution.**  `threshold-respond` requires `--in` and takes `--digest`; before the
+nonce burn it recomputes `C_agg` from the `--commits` members, checks its own
+commitment's `R_j = g^k_j`, recomputes `R = Π R_j` and `e = H(R, message)`, and refuses a
+mismatch with one of four messages identical in all four CLIs.  A refusal writes no
+partial and leaves the nonce unused.  MAJOR (v23.0.0, MIGRATING.md section 65): a new
+required flag; no artifact changes.  `CliTest/test_threshold_respond_checks.sh` builds
+each refusal (forged `e`, substituted message, mismatched `--digest`, another nonce's
+`R_j`, a non-product `R`, a `C_agg` for another member list) and runs the 4x4 aggregate
+x respond matrix.  The ROS half is filed as TODO #466; SECURITY.md says concurrent
+sessions with untrusted co-signers are not safe.
+
+Status: **DONE v23.0.0** — threshold-respond takes the message and refuses an aggregate whose C_agg, R, e or own R_j it cannot recompute, in all four CLIs.
+
+### #465: `kex --algo hkex-gf` defaults to `--kdf none` — the session key is the raw `g^ab`
+
+`kex --algo hkex-gf` without `--kdf` writes the raw shared field element `g^ab` as the
+SESSION KEY, and `enc`/`encfile` use that directly as a symmetric key.  A DH group
+element is not a uniform key (it is never 0, it lives in a structured set), and nothing
+binds it to the transcript.  HKEX-RNL is not affected: it always applies #89's
+contributory KDF.  HKEX-GF is demo-only for its group size, so this is Low.  It is still
+the kind of default that outlives a protocol's rating.
+
+**Fix: decide, then record the decision.** Changing the default to `hfscx-256` is
+**MAJOR**.  It changes what an existing `--algo` produces, and at n = 256 an old peer
+and a new peer would derive DIFFERENT keys without any error, because the session-key
+label carries n = 256 in both cases (#389).  Two options:
+- make `--kdf` REQUIRED for `hkex-gf` (refuse its absence with a message naming
+  `hfscx-256`).  A mismatch then fails loudly, never silently; needs a `MIGRATING.md`
+  entry;
+- or keep `none` and add the reason to SECURITY.md's HKEX-GF row.
+
+**Resolution (v23.0.0):** option 2, chosen by the user: `none` stays the default and
+SECURITY.md's HKEX-GF row records why, with the advice to pass `--kdf hfscx-256` on
+both sides.  SPEC.md, `llms.txt` and `docs/TUTORIAL.md` say the same.  No code change.
+
+Status: **DONE v23.0.0** — documented: `hkex-gf` keeps `--kdf none` as its default, on purpose; use `--kdf hfscx-256` on both sides.

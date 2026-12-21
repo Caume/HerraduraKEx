@@ -2,6 +2,56 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [23.0.0] - 2026-12-21
+
+### Security (BREAKING CLI) — TODO #462: `threshold-respond` sees the message it signs
+
+`threshold-respond` took no message.  It read `e` from the aggregate the coordinator
+wrote and signed it, without recomputing `R = Π R_j`, checking its own `R_j` was among
+the commitments, recomputing `e = HFSCX-256-DS(0x30, R ‖ msg)`, or comparing the
+aggregate's `C_agg` with its member list (C read it into `C_agg_unused`).  So a co-signer
+could not tell what it authorised, a coordinator could get a valid group signature on
+any message, and the coordinator chose `e` freely.
+
+- **The fix, all four CLIs.**  `threshold-respond` requires `--in` and takes `--digest`
+  (default `hfscx-256`, as for `threshold-aggregate`).  Before its nonce is consumed it
+  recomputes, in order, `C_agg` from the `--commits` members, its own commitment's
+  `R_j = g^k_j`, `R = Π R_j`, and `e = H(R, message)`, and refuses a mismatch with one
+  of four messages that are identical across the CLIs (MIGRATING.md section 65).  A
+  refusal writes no partial and leaves the nonce unused.  The message block is built
+  by ONE helper per CLI, shared with `threshold-aggregate` (`hpkst_msg_block` /
+  `_hpkst_msg_block` / `hpkstMsgBlock`; Java reuses `readMessage`).
+- **MAJOR:** a new required flag on an existing subcommand.  No stored artifact
+  changes; every earlier signature still verifies.
+- **Not closed:** two-round Schnorr with commitments in the clear is open to the
+  concurrent-session ROS attack (Drijvers et al. 2019; Benhamouda et al. 2021) by a
+  co-signer.  SECURITY.md's HPKS-T row now says concurrent sessions with untrusted
+  co-signers are not safe; the protocol decision is TODO #466.
+- **Tests.**  New `CliTest/test_threshold_respond_checks.sh`: an aggregate written by
+  each CLI is accepted by every `respond`, with byte-identical partials (4x4); per
+  responder, a forged `e`, a substituted message, a mismatched `--digest`, a member list
+  carrying another nonce's `R_j` for this signer, an aggregate `R` that is not the
+  product, and a `C_agg` for another member list are each refused with their own
+  message, no partial and an unused nonce, after which the same nonce answers the
+  honest aggregate; `--in` omitted is refused; the honest flow verifies under both
+  digests.  Every refusing input is constructed, not sampled.  The nine scripts and the
+  findings gate that run `threshold-respond` pass `--in`; CI runs the new script in
+  `native-interop`.
+- **Docs:** SPEC.md §9.3, SECURITY.md's HPKS-T row, `llms.txt`, `docs/TUTORIAL.md`,
+  `HerraduraCli/CLAUDE.md` and the generated `--help` synopses.
+
+### Docs — TODO #465: `kex --algo hkex-gf` keeps `--kdf none` as its default, documented
+
+`kex --algo hkex-gf` without `--kdf` writes the raw shared element `g^ab` as the session
+key.  That value is not uniform and is not bound to the exchange.  The default stays
+`none` on purpose: switching it to `hfscx-256` would make an old and a new peer derive
+DIFFERENT keys with no error, because both session keys declare n = 256 at the default
+width (TODO #389).  Making `--kdf` required was the other option and was not taken.
+
+- **SECURITY.md's HKEX-GF row** now records the default, why it is kept, and that any
+  key in use needs `--kdf hfscx-256` on both sides.  SPEC.md (HKEX-GF), `llms.txt`
+  and `docs/TUTORIAL.md` say the same.  No code, flag or artifact changes.
+
 ## [22.2.6] - 2026-12-20
 
 ### Security — TODO #464: the compiled CLIs encrypt keys at 20000 PBKDF2 iterations

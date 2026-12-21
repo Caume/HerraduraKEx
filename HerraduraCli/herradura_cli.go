@@ -8317,7 +8317,8 @@ required):
   threshold-aggregate  --commit --commits --digest --in --out
   threshold-combine    --aggregate --out --partial --partials
   threshold-commit     --commit-out --key --nonce-out
-  threshold-respond    --aggregate --commit --commits --key --nonce --out
+  threshold-respond    --aggregate --commit --commits --digest --in --key
+                       --nonce --out
   threshold-verify     --digest --in --pubkey --sig
   twk                  --bidx --context --decrypt --encrypt --in --key --out
                        --sector --v3
@@ -8505,6 +8506,17 @@ func cmdThresholdCommit(args []string) {
 	if err := writeString(*nonceOut, noncePEM); err != nil { die("threshold-commit", err) }
 }
 
+// hpkstMsgBlock is the HPKS-T message block: the input, pre-hashed unless
+// digest is "none", else its first n/8 bytes zero-padded.  ONE helper for
+// aggregate and respond, so a signer recomputes e over exactly what the
+// coordinator hashed (TODO #462).
+func hpkstMsgBlock(cmd, in, digest string, n int) *BitArray {
+	inBytes, err := readFile(in)
+	if err != nil { die(cmd, err) }
+	if digest == "hfscx-256" { inBytes = Hfscx256(inBytes, nil) }
+	return NewBitArray(n, new(big.Int).SetBytes(msgPad(inBytes, n/8)))
+}
+
 func cmdThresholdAggregate(args []string) {
 	commitPaths := multiValueFlags(args, "threshold-aggregate", "--commits", "--commit")
 
@@ -8519,11 +8531,8 @@ func cmdThresholdAggregate(args []string) {
 		os.Exit(1)
 	}
 
-	inBytes, err := readFile(*in)
-	if err != nil { die("threshold-aggregate", err) }
-	if *digest == "hfscx-256" { inBytes = Hfscx256(inBytes, nil) }
-
 	n     := 256
+	msgBa := hpkstMsgBlock("threshold-aggregate", *in, *digest, n)
 	R     := big.NewInt(1)
 	pubs  := make([]*big.Int, len(commitPaths))
 	for i, cp := range commitPaths {
@@ -8541,9 +8550,7 @@ func cmdThresholdAggregate(args []string) {
 		pubs[i] = new(big.Int).SetBytes(fitBytes(ints[1], n/8, "public key", "threshold-aggregate"))
 	}
 
-	msg   := msgPad(inBytes, n/8)
 	RBa   := NewBitArray(n, R)
-	msgBa := NewBitArray(n, new(big.Int).SetBytes(msg))
 	eBa   := HpksNlChallenge(RBa, msgBa)
 	eBig  := new(big.Int).SetBytes(eBa.Bytes())
 
@@ -8632,10 +8639,17 @@ func cmdThresholdRespond(args []string) {
 	aggregate := fs.String("aggregate", "", "Aggregate PEM from coordinator")
 	nonce     := fs.String("nonce", "", "Nonce PEM from threshold-commit; consumed when used (TODO #461)")
 	out       := fs.String("out", "-", "Output partial signature PEM")
+	in        := fs.String("in", "", "The message being signed; respond refuses an aggregate whose e is not H(R, message) (TODO #462)")
+	digest    := fs.String("digest", "", "Pre-hash: hfscx-256 (default) or none; must match threshold-aggregate")
 	parseArgs(fs, rest)
 	checkKeyLabels("threshold-respond", fs) // TODO #366
+	digestValue("threshold-respond", digest)
 	if *key == "" || *aggregate == "" || *nonce == "" {
 		fmt.Fprintln(os.Stderr, "threshold-respond: --key, --aggregate, --nonce required")
+		os.Exit(1)
+	}
+	if *in == "" {
+		fmt.Fprintln(os.Stderr, "threshold-respond: --in required (the message being signed; TODO #462)")
 		os.Exit(1)
 	}
 	if len(commitPaths) == 0 {
@@ -8652,6 +8666,8 @@ func cmdThresholdRespond(args []string) {
 		fmt.Fprintln(os.Stderr, "threshold-respond: invalid aggregate PEM")
 		os.Exit(1)
 	}
+	Ragg := new(big.Int).SetBytes(aggInts[0])
+	Cagg := new(big.Int).SetBytes(aggInts[1])
 	eBig := new(big.Int).SetBytes(aggInts[2])
 
 	// Load nonce PEM through its one strict reader (TODO #461)
@@ -8663,8 +8679,9 @@ func cmdThresholdRespond(args []string) {
 	}
 	kj := new(big.Int).SetBytes(nonceInts[0])
 
-	// Load pubkeys from commitments
+	// Load R_j and pubkeys from commitments
 	pubs := make([]*big.Int, len(commitPaths))
+	Rjs  := make([]*big.Int, len(commitPaths))
 	for i, cp := range commitPaths {
 		label, ints, cerr := readPEMInts(cp)
 		if cerr != nil { die("threshold-respond", cerr) }
@@ -8676,10 +8693,11 @@ func cmdThresholdRespond(args []string) {
 			bounded(wireInt(ints[2], "commitment n", "threshold-respond"), n, n, "commitment n", "threshold-respond")
 		}
 		pubs[i] = new(big.Int).SetBytes(ints[1])
+		Rjs[i]  = new(big.Int).SetBytes(ints[0])
 	}
 
 	// Compute mu_j
-	_, coeffs := HpkstAggregatePublickeys(pubs)
+	CaggCalc, coeffs := HpkstAggregatePublickeys(pubs)
 	ourIdx := -1
 	for i, p := range pubs {
 		if p.Cmp(ourPub) == 0 { ourIdx = i; break }
@@ -8689,6 +8707,32 @@ func cmdThresholdRespond(args []string) {
 		os.Exit(1)
 	}
 	mu := coeffs[ourIdx]
+
+	// TODO #462: recompute what this signer is asked to sign and refuse a
+	// mismatch, in this order (each check assumes the ones before it): C_agg
+	// from the --commits members, our commitment's R_j = g^k_j, R = prod R_j,
+	// e = H(R, msg) for --in.  Before #462 the coordinator's e was signed as
+	// given, so a co-signer could not tell which message, R or group it authorised.
+	refuse := func(msg string) { fmt.Fprintln(os.Stderr, "threshold-respond: "+msg); os.Exit(1) }
+	if CaggCalc.Cmp(Cagg) != 0 {
+		refuse("the aggregate's C_agg is not the key the --commits members aggregate to")
+	}
+	if GfPow(GfGenBA(n), NewBitArray(n, kj)).BigInt().Cmp(Rjs[ourIdx]) != 0 {
+		refuse("our commitment in --commits does not carry this nonce's R_j = g^k_j")
+	}
+	Rcalc := big.NewInt(1)
+	for _, Rj := range Rjs {
+		Rcalc = GfMul(NewBitArray(n, Rcalc), NewBitArray(n, Rj)).BigInt()
+	}
+	if Rcalc.Cmp(Ragg) != 0 {
+		refuse("the aggregate's R is not the product of the --commits R_j")
+	}
+	msgBa := hpkstMsgBlock("threshold-respond", *in, *digest, n)
+	eCalc := new(big.Int).SetBytes(HpksNlChallenge(NewBitArray(n, Rcalc), msgBa).Bytes())
+	if eCalc.Cmp(eBig) != 0 {
+		refuse("the aggregate's challenge e is not H(R, message) for --in; " +
+			"it signs a different message (or --digest differs)")
+	}
 
 	// TODO #461: every input has been read and checked; consume the nonce
 	// before s_j exists, so this file can never answer a second challenge.

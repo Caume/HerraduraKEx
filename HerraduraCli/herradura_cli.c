@@ -5290,6 +5290,25 @@ static void cmd_threshold_commit(int argc, char **argv)
 }
 
 /* Phase 2: aggregate — read all commitment PEMs + message, write aggregate PEM. */
+/* The HPKS-T message block: --in, pre-hashed unless --digest none, else its
+ * first 32 bytes zero-padded.  ONE helper for aggregate and respond, so a
+ * signer recomputes e over exactly what the coordinator hashed (TODO #462). */
+static void hpkst_msg_block(const char *in_path, const char *digest, BitArray *msg)
+{
+    size_t in_len;
+    uint8_t *in_buf = read_binary_file(in_path, &in_len);
+    uint8_t msg_bytes[KEYBYTES];
+    if (digest && strcmp(digest, "hfscx-256") == 0) {
+        hfscx_256(in_buf, in_len, NULL, msg_bytes);
+    } else {
+        memset(msg_bytes, 0, KEYBYTES);
+        size_t cp = in_len < KEYBYTES ? in_len : KEYBYTES;
+        memcpy(msg_bytes, in_buf, cp);
+    }
+    free(in_buf);
+    *msg = (BitArray)BA_INIT; memcpy(msg->b, msg_bytes, KEYBYTES);
+}
+
 static void cmd_threshold_aggregate(int argc, char **argv)
 {
     const char *in_path     = get_arg(argc, argv, "--in");
@@ -5307,18 +5326,7 @@ static void cmd_threshold_aggregate(int argc, char **argv)
     if (n_signers < 1) die("threshold-aggregate: --commits (or --commit) is required");
 
     /* Load message */
-    size_t in_len;
-    uint8_t *in_buf = read_binary_file(in_path, &in_len);
-    uint8_t msg_bytes[KEYBYTES];
-    if (digest && strcmp(digest, "hfscx-256") == 0) {
-        hfscx_256(in_buf, in_len, NULL, msg_bytes);
-    } else {
-        memset(msg_bytes, 0, KEYBYTES);
-        size_t cp = in_len < KEYBYTES ? in_len : KEYBYTES;
-        memcpy(msg_bytes, in_buf, cp);
-    }
-    free(in_buf);
-    BitArray msg = BA_INIT; memcpy(msg.b, msg_bytes, KEYBYTES);
+    BitArray msg; hpkst_msg_block(in_path, digest, &msg);
 
     /* Load all commitment PEMs */
     BitArray *R_parts = (BitArray *)malloc((size_t)n_signers * sizeof(BitArray));
@@ -5372,10 +5380,13 @@ static void cmd_threshold_respond(int argc, char **argv)
     const char *agg_path  = get_arg(argc, argv, "--aggregate");
     const char *nonce_path = get_arg(argc, argv, "--nonce");
     const char *out_path  = get_arg(argc, argv, "--out");
+    const char *in_path   = get_arg(argc, argv, "--in");
+    const char *digest    = digest_value("threshold-respond", get_arg(argc, argv, "--digest"));
     if (!key_path)   die("threshold-respond: --key required");
     if (!agg_path)   die("threshold-respond: --aggregate required");
     if (!nonce_path) die("threshold-respond: --nonce required");
     if (!out_path)   die("threshold-respond: --out required");
+    if (!in_path)    die("threshold-respond: --in required (the message being signed; TODO #462)");
 
     int n_signers_cap = hkx_count_list_flag(argc, argv, "--commits", "--commit");
     const char **commit_paths = (const char **)malloc((size_t)(n_signers_cap > 0 ? n_signers_cap : 1)
@@ -5391,10 +5402,10 @@ static void cmd_threshold_respond(int argc, char **argv)
     PemKey ak; pem_key_load(&ak, agg_path);
     if (strcmp(ak.label, PEM_HPKST_AGGREGATE) != 0 || ak.n_items < 3)
         die("threshold-respond: invalid aggregate PEM");
-    BitArray R_agg = BA_INIT, C_agg_unused = BA_INIT, e_agg = BA_INIT;
-    ba_from_ra(&R_agg,        ak.vals[0], ak.vlens[0]);
-    ba_from_ra(&C_agg_unused, ak.vals[1], ak.vlens[1]);
-    ba_from_ra(&e_agg,        ak.vals[2], ak.vlens[2]);
+    BitArray R_agg = BA_INIT, C_agg = BA_INIT, e_agg = BA_INIT;
+    ba_from_ra(&R_agg, ak.vals[0], ak.vlens[0]);
+    ba_from_ra(&C_agg, ak.vals[1], ak.vlens[1]);
+    ba_from_ra(&e_agg, ak.vals[2], ak.vlens[2]);
     pem_key_free(&ak);
 
     /* Load nonce PEM: k_j, n -- through its one strict reader (TODO #461) */
@@ -5405,13 +5416,15 @@ static void cmd_threshold_respond(int argc, char **argv)
     ba_from_ra(&k_j, nk.vals[0], nk.vlens[0]);
     pem_key_free(&nk);
 
-    /* Load all pubkeys from commitments */
+    /* Load all commitments: R_j and the member public keys */
     BitArray *pubkeys = (BitArray *)malloc((size_t)n_signers * sizeof(BitArray));
-    if (!pubkeys) die("threshold-respond: oom");
+    BitArray *R_parts = (BitArray *)malloc((size_t)n_signers * sizeof(BitArray));
+    if (!pubkeys || !R_parts) die("threshold-respond: oom");
     for (int j = 0; j < n_signers; j++) {
         PemKey ck; pem_key_load(&ck, commit_paths[j]);
         if (strcmp(ck.label, PEM_HPKST_COMMIT) != 0 || ck.n_items < 2)
             dief("threshold-respond: invalid commitment PEM: %s", commit_paths[j]);
+        ba_from_ra(&R_parts[j], ck.vals[0], ck.vlens[0]);
         ba_from_ra(&pubkeys[j], ck.vals[1], ck.vlens[1]);
         pem_key_free(&ck);
     }
@@ -5428,7 +5441,45 @@ static void cmd_threshold_respond(int argc, char **argv)
 
     uint8_t mu_j[KEYBYTES];
     _hpkst_mu_coeff(L_bytes, llen, &our_pub, mu_j);
-    free(L_bytes); free(pubkeys);
+
+    /* TODO #462: the signer recomputes what it is asked to sign and refuses a
+     * mismatch, in this order (each check assumes the ones before it):
+     *   1. C_agg from the --commits members (the group this signature binds);
+     *   2. our commitment's R_j is g^k_j for THIS nonce;
+     *   3. R = prod R_j over --commits;
+     *   4. e = H(R, msg) for --in under --digest.
+     * Before #462 the coordinator's e was signed as given, so a co-signer could
+     * not tell which message, R or group it authorised. */
+    {
+        uint8_t (*mu_all)[KEYBYTES] = (uint8_t (*)[KEYBYTES])malloc((size_t)n_signers * KEYBYTES);
+        if (!mu_all) die("threshold-respond: oom");
+        BitArray C_calc = BA_INIT;
+        _hpkst_aggregate(pubkeys, (size_t)n_signers, L_bytes, llen, mu_all, &C_calc);
+        free(mu_all);
+        if (memcmp(C_calc.b, C_agg.b, KEYBYTES) != 0)
+            die("threshold-respond: the aggregate's C_agg is not the key the --commits members aggregate to");
+    }
+    {
+        BitArray R_mine = BA_INIT;
+        gf_pow_ba(&R_mine, &GF_GEN_BA, &k_j);
+        if (memcmp(R_mine.b, R_parts[our_idx].b, KEYBYTES) != 0)
+            die("threshold-respond: our commitment in --commits does not carry this nonce's R_j = g^k_j");
+    }
+    {
+        BitArray R = BA_INIT;
+        memset(R.b, 0, KEYBYTES); R.b[KEYBYTES-1] = 1;
+        for (int j = 0; j < n_signers; j++) {
+            BitArray tmp = BA_INIT; gf_mul_ba(&tmp, &R, &R_parts[j]); R = tmp;
+        }
+        if (memcmp(R.b, R_agg.b, KEYBYTES) != 0)
+            die("threshold-respond: the aggregate's R is not the product of the --commits R_j");
+        BitArray msg; hpkst_msg_block(in_path, digest, &msg);
+        BitArray e = BA_INIT; hpks_nl_challenge(&e, &R, &msg);
+        if (memcmp(e.b, e_agg.b, KEYBYTES) != 0)
+            die("threshold-respond: the aggregate's challenge e is not H(R, message) for --in; "
+                "it signs a different message (or --digest differs)");
+    }
+    free(L_bytes); free(pubkeys); free(R_parts);
 
     /* TODO #461: every input has been read and checked; consume the nonce
      * before s_j exists, so this file can never answer a second challenge. */

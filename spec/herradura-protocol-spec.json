@@ -2540,6 +2540,18 @@
         "java": true,
         "python": true
       },
+      "--digest": {
+        "c": true,
+        "go": true,
+        "java": true,
+        "python": true
+      },
+      "--in": {
+        "c": true,
+        "go": true,
+        "java": true,
+        "python": true
+      },
       "--key": {
         "c": true,
         "go": true,

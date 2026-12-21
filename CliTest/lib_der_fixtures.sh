@@ -49,9 +49,9 @@ q $C threshold-aggregate --commit "$F/c1.pem" --commit "$F/c2.pem" --in "$F/msg.
 # n1.pem / n2.pem stay unused for the templates ({NONCE} is a fresh n1.pem).
 cp "$F/n1.pem" "$F/n1u.pem"; cp "$F/n2.pem" "$F/n2u.pem"
 q $C threshold-respond --key "$F/hpks.pem" --commit "$F/c1.pem" --commit "$F/c2.pem" \
-    --aggregate "$F/agg.pem" --nonce "$F/n1u.pem" --out "$F/p1.pem"
+    --aggregate "$F/agg.pem" --nonce "$F/n1u.pem" --in "$F/msg.bin" --out "$F/p1.pem"
 q $C threshold-respond --key "$F/t2.pem" --commit "$F/c1.pem" --commit "$F/c2.pem" \
-    --aggregate "$F/agg.pem" --nonce "$F/n2u.pem" --out "$F/p2.pem"
+    --aggregate "$F/agg.pem" --nonce "$F/n2u.pem" --in "$F/msg.bin" --out "$F/p2.pem"
 q $C threshold-combine --aggregate "$F/agg.pem" --partial "$F/p1.pem" --partial "$F/p2.pem" \
     --out "$F/tsig.pem"
 q $C cred-prove --in "$F/hcred.pem" --msg n --rounds 2 --out "$F/proof.pem"
@@ -102,8 +102,8 @@ T["HERRADURA OPRF PRIVATE KEY"]="oprf.pem|oprf-eval --key {X} --in {F}/oprf_stat
 T["HERRADURA OPRF CLIENT STATE"]="oprf_state.pem|oprf-eval --key {F}/oprf.pem --in {X} --out {O}"
 T["HERRADURA OPRF EVALUATION"]="oprf_eval.pem|oprf-unblind --state {F}/oprf_state.pem --eval {X}"
 T["HERRADURA HPKST COMMITMENT"]="c1.pem|threshold-aggregate --commit {X} --commit {F}/c2.pem --in {F}/msg.bin --out {O}"
-T["HERRADURA HPKST NONCE"]="n1.pem|threshold-respond --key {F}/hpks.pem --commit {F}/c1.pem --commit {F}/c2.pem --aggregate {F}/agg.pem --nonce {X} --out {O}"
-T["HERRADURA HPKST AGGREGATE"]="agg.pem|threshold-respond --key {F}/hpks.pem --commit {F}/c1.pem --commit {F}/c2.pem --aggregate {X} --nonce {NONCE} --out {O}"
+T["HERRADURA HPKST NONCE"]="n1.pem|threshold-respond --key {F}/hpks.pem --commit {F}/c1.pem --commit {F}/c2.pem --aggregate {F}/agg.pem --nonce {X} --in {F}/msg.bin --out {O}"
+T["HERRADURA HPKST AGGREGATE"]="agg.pem|threshold-respond --key {F}/hpks.pem --commit {F}/c1.pem --commit {F}/c2.pem --aggregate {X} --nonce {NONCE} --in {F}/msg.bin --out {O}"
 T["HERRADURA HPKST PARTIAL"]="p1.pem|threshold-combine --aggregate {F}/agg.pem --partial {X} --partial {F}/p2.pem --out {O}"
 T["HERRADURA HPKST SIGNATURE"]="tsig.pem|verify --algo hpks-t --pubkey {F}/hpks_pub.pem,{F}/t2_pub.pem --in {F}/msg.bin --sig {X}"
 T["HERRADURA HCRED CREDENTIAL"]="cred.pem|cred-verify --min-rounds 1 --proof {F}/proof.pem --pubkey {F}/hcred_pub.pem --msg n --cred {X} --issuer {F}/hpks-stern_pub.pem"

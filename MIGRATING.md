@@ -3003,3 +3003,37 @@ which `CliTest/test_fpe_twk.sh` pins against vectors produced by the v21 build.
   tweak length, which is what makes twk's STPRP argument carry over to an
   arbitrary-length context.  If you relied on the FPE row to keep this construction out
   of a deployment, read the merged `twk` row before taking the new rating.
+
+## 65. `threshold-respond` takes the message, and refuses an aggregate it cannot recompute (v23.0.0)
+
+**What changed (TODO #462).**  `threshold-respond` now requires `--in`, the message
+being signed, and takes `--digest` (default `hfscx-256`), which must match the value
+`threshold-aggregate` was run with.  Before consuming its nonce it recomputes what the
+aggregate claims and refuses a mismatch:
+
+| check | refusal (identical in all four CLIs) |
+|---|---|
+| `C_agg` from the `--commits` member keys | `threshold-respond: the aggregate's C_agg is not the key the --commits members aggregate to` |
+| this signer's commitment carries `R_j = g^k_j` for its `--nonce` | `threshold-respond: our commitment in --commits does not carry this nonce's R_j = g^k_j` |
+| `R = Π R_j` over `--commits` | `threshold-respond: the aggregate's R is not the product of the --commits R_j` |
+| `e = H(R, message)` for `--in` under `--digest` | `threshold-respond: the aggregate's challenge e is not H(R, message) for --in; it signs a different message (or --digest differs)` |
+
+A refused respond writes no partial and leaves the nonce unused.
+
+| before (v22 and earlier) | after (v23.0.0) |
+|---|---|
+| `threshold-respond --key K --commits C... --aggregate A --nonce N --out P` | `threshold-respond --key K --commits C... --aggregate A --nonce N --in MSG --out P` |
+| (aggregate made with `--digest none`) | add `--digest none` to `threshold-respond` as well |
+
+- **Why.**  The signer used to read `e` from the coordinator's aggregate and sign it
+  without seeing the message, so it could not tell what it authorised, and a
+  coordinator could obtain a group signature on any message.
+- **Nothing stored changes.**  Commitment, nonce, aggregate, partial and signature PEMs
+  are byte-for-byte the same, and every signature made before still verifies.  A round
+  in progress across the upgrade works as soon as each signer passes `--in`.
+- **Each signer needs the message.**  A deployment that sent signers only the
+  aggregate must now also send them the message (or its HFSCX-256 digest file, under
+  `--digest none` on both sides).
+- **Still open:** concurrent sessions with an untrusted co-signer are not safe (ROS;
+  TODO #466, SECURITY.md's HPKS-T row).
+

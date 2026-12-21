@@ -139,7 +139,9 @@ Both parties compute the same value: if Alice holds `(a, C_A = g^a)` and
 Bob holds `(b, C_B = g^b)`, then `C_B^a = g^{ba} = g^{ab} = C_A^b`. The
 raw `shared_secret` MAY be passed through a KDF before use (the CLI's
 `kex --kdf hfscx-256` option; `--kdf none` uses the raw field element, NOT
-RECOMMENDED for anything but interop testing).  `--kdf sp800227` binds the
+RECOMMENDED for anything but interop testing).  `none` is the default for
+`--algo hkex-gf` and stays so on purpose (TODO #465): a different default would
+make an old and a new peer derive different keys without an error.  `--kdf sp800227` binds the
 whole public transcript and is defined for `--algo hkex-rnl` only.
 
 `kex --algo hkex-gf --kdf hfscx-256` works the same way at every width n
@@ -525,7 +527,14 @@ HFSCX-256-DS(t, d) = HFSCX-256(t ‖ d). Until v11.x the challenge was
 `NL_FSCX_REVOLVE_v1(R, msg_digest, i)` (§8.1). That put the signer's
 message in v1's B, which TODO #348 (v12.0.0) removed: for B in
 {0, 2^(n−1)} v1 ignores A after n/2 rounds. HPKS-T (threshold) uses
-the same challenge. **Classical only** — the
+the same challenge. Each HPKS-T signer computes its partial
+`s_j = k_j − a_j·μ_j·e mod (2^n − 1)` only after recomputing, from its own
+inputs, what the coordinator's aggregate `(R, C_agg, e)` claims, and
+refusing any mismatch (TODO #462, v23.0.0), in this order: `C_agg` from the
+member keys in the commitment list; its own commitment's `R_j = g^k_j` for
+the nonce it holds; `R = Π R_j`; and `e` from `R` and the message it was
+given (`threshold-respond --in`, under the same `--digest`). Before
+v23.0.0 the signer signed the aggregate's `e` as given. **Classical only** — the
 underlying key pair is still a GF(2^n)* discrete-log key pair (§4.1), so
 this variant is not quantum-resistant; NL-FSCX only strengthens the
 challenge-derivation step against classical algebraic attacks that

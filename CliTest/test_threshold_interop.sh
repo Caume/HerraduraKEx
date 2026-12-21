@@ -48,9 +48,9 @@ threshold_sign() {
   $ac threshold-aggregate --commit "$TMPDIR/ca.pem" --commit "$TMPDIR/cb.pem" \
     --in "$msg" --out "$TMPDIR/agg.pem"
   # Phase 3
-  $rc threshold-respond --key "$ka" --commit "$TMPDIR/ca.pem" --commit "$TMPDIR/cb.pem" \
+  $rc threshold-respond --in "$msg" --key "$ka" --commit "$TMPDIR/ca.pem" --commit "$TMPDIR/cb.pem" \
     --aggregate "$TMPDIR/agg.pem" --nonce "$TMPDIR/na.pem" --out "$TMPDIR/pa.pem"
-  $rc threshold-respond --key "$kb" --commit "$TMPDIR/ca.pem" --commit "$TMPDIR/cb.pem" \
+  $rc threshold-respond --in "$msg" --key "$kb" --commit "$TMPDIR/ca.pem" --commit "$TMPDIR/cb.pem" \
     --aggregate "$TMPDIR/agg.pem" --nonce "$TMPDIR/nb.pem" --out "$TMPDIR/pb.pem"
   # Phase 4
   $bc threshold-combine --aggregate "$TMPDIR/agg.pem" \
@@ -67,10 +67,10 @@ nargs_threshold_sign() {
   $cli threshold-commit --key "$kb" --commit-out "$TMPDIR/cb.pem" --nonce-out "$TMPDIR/nb.pem"
   $cli threshold-aggregate --commits "$TMPDIR/ca.pem" "$TMPDIR/cb.pem" \
     --in "$msg" --out "$TMPDIR/agg.pem"
-  $cli threshold-respond --key "$ka" \
+  $cli threshold-respond --in "$msg" --key "$ka" \
     --commits "$TMPDIR/ca.pem" "$TMPDIR/cb.pem" \
     --aggregate "$TMPDIR/agg.pem" --nonce "$TMPDIR/na.pem" --out "$TMPDIR/pa.pem"
-  $cli threshold-respond --key "$kb" \
+  $cli threshold-respond --in "$msg" --key "$kb" \
     --commits "$TMPDIR/ca.pem" "$TMPDIR/cb.pem" \
     --aggregate "$TMPDIR/agg.pem" --nonce "$TMPDIR/nb.pem" --out "$TMPDIR/pb.pem"
   $cli threshold-combine --aggregate "$TMPDIR/agg.pem" \
@@ -126,10 +126,10 @@ fi
 $PY threshold-commit --key "$TMPDIR/alice.pem" --commit-out "$TMPDIR/ca.pem" --nonce-out "$TMPDIR/na.pem"
 $PY threshold-commit --key "$TMPDIR/bob.pem"   --commit-out "$TMPDIR/cb.pem" --nonce-out "$TMPDIR/nb.pem"
 $C  threshold-aggregate --commit "$TMPDIR/ca.pem" --commit "$TMPDIR/cb.pem" --in "$MSG" --out "$TMPDIR/agg.pem"
-$GO threshold-respond --key "$TMPDIR/alice.pem" \
+$GO threshold-respond --in "$MSG" --key "$TMPDIR/alice.pem" \
     --commit "$TMPDIR/ca.pem" --commit "$TMPDIR/cb.pem" \
     --aggregate "$TMPDIR/agg.pem" --nonce "$TMPDIR/na.pem" --out "$TMPDIR/pa.pem"
-$GO threshold-respond --key "$TMPDIR/bob.pem" \
+$GO threshold-respond --in "$MSG" --key "$TMPDIR/bob.pem" \
     --commit "$TMPDIR/ca.pem" --commit "$TMPDIR/cb.pem" \
     --aggregate "$TMPDIR/agg.pem" --nonce "$TMPDIR/nb.pem" --out "$TMPDIR/pb.pem"
 if [ "$HAVE_JAVA" -eq 1 ]; then
@@ -307,12 +307,12 @@ for i in "${!CLIS[@]}"; do
   # the partials must be byte-identical (and reveal nothing: s1 - s2 = 0).
   cp "$TMPDIR/i271_na.pem" "$TMPDIR/i271_na_$name.pem"
   cp "$TMPDIR/i271_nb.pem" "$TMPDIR/i271_nb_$name.pem"
-  $cli threshold-respond --key "$TMPDIR/alice.pem" \
+  $cli threshold-respond --in "$MSG" --key "$TMPDIR/alice.pem" \
     --commit "$TMPDIR/i271_ca.pem" --commit "$TMPDIR/i271_cb.pem" \
     --aggregate "$TMPDIR/i271_agg_$name.pem" --nonce "$TMPDIR/i271_na_$name.pem" \
     --out "$TMPDIR/i271_pa_$name.pem"
   # A second partial, so `combine` has a real n-of-n set to fold.
-  $cli threshold-respond --key "$TMPDIR/bob.pem" \
+  $cli threshold-respond --in "$MSG" --key "$TMPDIR/bob.pem" \
     --commit "$TMPDIR/i271_ca.pem" --commit "$TMPDIR/i271_cb.pem" \
     --aggregate "$TMPDIR/i271_agg_$name.pem" --nonce "$TMPDIR/i271_nb_$name.pem" \
     --out "$TMPDIR/i271_pb_$name.pem"
@@ -374,13 +374,13 @@ WIDE_MSG='HERRADURA HPKST AGGREGATE: field 3 is encoded with a leading zero byte
 for i in "${!CLIS[@]}"; do
   cli="${CLIS[$i]}"; name="${CLINAMES[$i]}"
   cp "$TMPDIR/i271_na.pem" "$TMPDIR/i271_na_min_$name.pem"   # consumed below (TODO #461)
-  $cli threshold-respond --key "$TMPDIR/alice.pem" \
+  $cli threshold-respond --in "$MSG" --key "$TMPDIR/alice.pem" \
     --commit "$TMPDIR/i271_ca.pem" --commit "$TMPDIR/i271_cb.pem" \
     --aggregate "$TMPDIR/i271_agg_${CLINAMES[0]}.pem" --nonce "$TMPDIR/i271_na_min_$name.pem" \
     --out "$TMPDIR/i271_min_$name.pem" >/dev/null 2>&1 \
     || fail "pre-#271 control" "$name refused the minimal aggregate the 4-byte case is built from"
   rc=0
-  out=$($cli threshold-respond --key "$TMPDIR/alice.pem" \
+  out=$($cli threshold-respond --in "$MSG" --key "$TMPDIR/alice.pem" \
     --commit "$TMPDIR/i271_ca.pem" --commit "$TMPDIR/i271_cb.pem" \
     --aggregate "$TMPDIR/i271_agg_wide.pem" --nonce "$TMPDIR/i271_na.pem" \
     --out "$TMPDIR/i271_wide_$name.pem" 2>&1) || rc=$?
