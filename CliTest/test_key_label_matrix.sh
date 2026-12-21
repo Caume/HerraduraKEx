@@ -117,7 +117,7 @@ $C threshold-aggregate --commits "$F/commit.pem" --in "$F/msg.bin" --out "$F/agg
 # nonce.pem stays unused for {NONCE}, a fresh copy per cell.
 cp "$F/nonce.pem" "$F/nonce_used.pem"
 $C threshold-respond --key "$F/hpks.pem" --commits "$F/commit.pem" --aggregate "$F/agg.pem" \
-       --nonce "$F/nonce_used.pem" --out "$F/partial.pem" 2>/dev/null
+       --nonce "$F/nonce_used.pem" --in "$F/msg.bin" --out "$F/partial.pem" 2>/dev/null
 $C threshold-combine --aggregate "$F/agg.pem" --partials "$F/partial.pem" --out "$F/tsig.pem" 2>/dev/null
 
 # ── Templates: "cmd|algo|flag" -> "home tag|argv" ({X} key, {F} fixtures, {O} out)
@@ -147,7 +147,7 @@ T["sign|hpks-ring|--key"]="hpks-stern|sign --algo hpks-ring --rounds 2 --key {X}
 T["verify|hpks-ring|--ring"]="hpks-stern|verify --algo hpks-ring --min-rounds 2 --ring {X},{F}/m2_pub.pem --in {F}/msg.bin --sig {F}/sig_hpks-ring.pem"
 T["verify|hpks-t|--pubkey"]="hpks|verify --algo hpks-t --pubkey {X} --in {F}/msg.bin --sig {F}/tsig.pem"
 T["threshold-commit||--key"]="hpks|threshold-commit --key {X} --commit-out {O} --nonce-out {O}.nonce"
-T["threshold-respond||--key"]="hpks|threshold-respond --key {X} --commits {F}/commit.pem --aggregate {F}/agg.pem --nonce {NONCE} --out {O}"
+T["threshold-respond||--key"]="hpks|threshold-respond --key {X} --commits {F}/commit.pem --aggregate {F}/agg.pem --nonce {NONCE} --in {F}/msg.bin --out {O}"
 T["oprf-eval||--key"]="oprf|oprf-eval --key {X} --in {F}/oprf_state.pem --out {O}"
 T["pake-register||--key"]="oprf|pake-register --key {X} --password p --out {O}"
 T["pake-demo||--key"]="oprf|pake-demo --key {X} --password p"

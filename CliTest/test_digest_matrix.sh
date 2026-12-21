@@ -173,9 +173,11 @@ for agg in "${LANGS[@]}"; do
     # answering it from a copy of one nonce reveals nothing.
     cp "$TMP/na.pem" "$TMP/na_$agg.pem"; cp "$TMP/nb.pem" "$TMP/nb_$agg.pem"
     ${CLI[py]} threshold-respond --key "$TMP/ta.pem" --commits "$TMP/ca.pem" "$TMP/cb.pem" \
-        --aggregate "$TMP/agg.pem" --nonce "$TMP/na_$agg.pem" --out "$TMP/pa.pem" >/dev/null 2>&1
+        --aggregate "$TMP/agg.pem" --nonce "$TMP/na_$agg.pem" --in "$TMP/msg.bin" --digest hfscx-256 \
+        --out "$TMP/pa.pem" >/dev/null 2>&1
     ${CLI[py]} threshold-respond --key "$TMP/tb.pem" --commits "$TMP/ca.pem" "$TMP/cb.pem" \
-        --aggregate "$TMP/agg.pem" --nonce "$TMP/nb_$agg.pem" --out "$TMP/pb.pem" >/dev/null 2>&1
+        --aggregate "$TMP/agg.pem" --nonce "$TMP/nb_$agg.pem" --in "$TMP/msg.bin" --digest hfscx-256 \
+        --out "$TMP/pb.pem" >/dev/null 2>&1
     ${CLI[py]} threshold-combine --aggregate "$TMP/agg.pem" \
         --partials "$TMP/pa.pem" "$TMP/pb.pem" --out "$TMP/tsig.pem" >/dev/null 2>&1
 

@@ -525,7 +525,14 @@ HFSCX-256-DS(t, d) = HFSCX-256(t ‖ d). Until v11.x the challenge was
 `NL_FSCX_REVOLVE_v1(R, msg_digest, i)` (§8.1). That put the signer's
 message in v1's B, which TODO #348 (v12.0.0) removed: for B in
 {0, 2^(n−1)} v1 ignores A after n/2 rounds. HPKS-T (threshold) uses
-the same challenge. **Classical only** — the
+the same challenge. Each HPKS-T signer computes its partial
+`s_j = k_j − a_j·μ_j·e mod (2^n − 1)` only after recomputing, from its own
+inputs, what the coordinator's aggregate `(R, C_agg, e)` claims, and
+refusing any mismatch (TODO #462, v23.0.0), in this order: `C_agg` from the
+member keys in the commitment list; its own commitment's `R_j = g^k_j` for
+the nonce it holds; `R = Π R_j`; and `e` from `R` and the message it was
+given (`threshold-respond --in`, under the same `--digest`). Before
+v23.0.0 the signer signed the aggregate's `e` as given. **Classical only** — the
 underlying key pair is still a GF(2^n)* discrete-log key pair (§4.1), so
 this variant is not quantum-resistant; NL-FSCX only strengthens the
 challenge-derivation step against classical algebraic attacks that

@@ -45,8 +45,8 @@ static const char *const hkx_flags_threshold_combine[] = {"--aggregate", "--out"
 static const char *const hkx_valued_threshold_combine[] = {"--aggregate", "--out", "--partial", "--partials"};
 static const char *const hkx_flags_threshold_commit[] = {"--commit-out", "--key", "--nonce-out"};
 static const char *const hkx_valued_threshold_commit[] = {"--commit-out", "--key", "--nonce-out"};
-static const char *const hkx_flags_threshold_respond[] = {"--aggregate", "--commit", "--commits", "--key", "--nonce", "--out"};
-static const char *const hkx_valued_threshold_respond[] = {"--aggregate", "--commit", "--commits", "--key", "--nonce", "--out"};
+static const char *const hkx_flags_threshold_respond[] = {"--aggregate", "--commit", "--commits", "--digest", "--in", "--key", "--nonce", "--out"};
+static const char *const hkx_valued_threshold_respond[] = {"--aggregate", "--commit", "--commits", "--digest", "--in", "--key", "--nonce", "--out"};
 static const char *const hkx_flags_twk[] = {"--bidx", "--context", "--decrypt", "--encrypt", "--in", "--key", "--out", "--sector", "--v3"};
 static const char *const hkx_valued_twk[] = {"--bidx", "--context", "--in", "--key", "--out", "--sector"};
 static const char *const hkx_flags_verify[] = {"--algo", "--digest", "--in", "--min-rounds", "--pubkey", "--ring", "--sig"};
@@ -77,7 +77,7 @@ static const HkxFlagSet HKX_FLAG_SETS[] = {
     {"threshold-aggregate", hkx_flags_threshold_aggregate, 5, hkx_valued_threshold_aggregate, 5},
     {"threshold-combine", hkx_flags_threshold_combine, 4, hkx_valued_threshold_combine, 4},
     {"threshold-commit", hkx_flags_threshold_commit, 3, hkx_valued_threshold_commit, 3},
-    {"threshold-respond", hkx_flags_threshold_respond, 6, hkx_valued_threshold_respond, 6},
+    {"threshold-respond", hkx_flags_threshold_respond, 8, hkx_valued_threshold_respond, 8},
     {"twk", hkx_flags_twk, 9, hkx_valued_twk, 6},
     {"verify", hkx_flags_verify, 7, hkx_valued_verify, 7},
 };
@@ -137,7 +137,8 @@ static const char HKX_HELP_SYNOPSIS[] =
     "  threshold-aggregate  --commit --commits --digest --in --out\n"
     "  threshold-combine    --aggregate --out --partial --partials\n"
     "  threshold-commit     --commit-out --key --nonce-out\n"
-    "  threshold-respond    --aggregate --commit --commits --key --nonce --out\n"
+    "  threshold-respond    --aggregate --commit --commits --digest --in --key\n"
+    "                       --nonce --out\n"
     "  twk                  --bidx --context --decrypt --encrypt --in --key --out\n"
     "                       --sector --v3\n"
     "  verify               --algo --digest --in --min-rounds --pubkey --ring --sig\n"

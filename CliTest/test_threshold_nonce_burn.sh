@@ -75,10 +75,13 @@ setup() {
 }
 
 # respond <lang> <dir> <aggregate> <nonce> <out> [key] -> RC, OUT
+# The message is the aggregate's own (ag1 = m1, ag2 = m2): respond recomputes
+# e = H(R, message) and refuses any other (TODO #462).
 respond() {
-    local key="${6:-$TMP/ka.pem}"
+    local key="${6:-$TMP/ka.pem}" msg="$TMP/m1"
+    case "$3" in *ag2.pem) msg="$TMP/m2" ;; esac
     OUT=$(${CLI[$1]} threshold-respond --key "$key" --commit "$2/ca.pem" --commit "$2/cb.pem" \
-          --aggregate "$3" --nonce "$4" --out "$5" 2>&1 </dev/null) && RC=0 || RC=$?
+          --aggregate "$3" --nonce "$4" --in "$msg" --out "$5" 2>&1 </dev/null) && RC=0 || RC=$?
 }
 
 # refused <desc> <want substring> <partial that must not exist>
@@ -124,7 +127,7 @@ for r in "${LANGS[@]}"; do
     cp "$d/na.pem" "$d/na.keep"
 
     OUT=$(${CLI[$r]} threshold-respond --key "$TMP/ka.pem" --commit "$d/ca.pem" --commit "$d/cb.pem" \
-          --aggregate "$d/ag1.pem" --nonce - --out "$d/p_stdin.pem" 2>&1 <"$d/na.keep") && RC=0 || RC=$?
+          --aggregate "$d/ag1.pem" --nonce - --in "$TMP/m1" --out "$d/p_stdin.pem" 2>&1 <"$d/na.keep") && RC=0 || RC=$?
     refused "[$r] --nonce - (stdin)" "must be a regular file" "$d/p_stdin.pem"
 
     ln -s "$d/na.pem" "$d/link.pem"
@@ -138,7 +141,7 @@ for r in "${LANGS[@]}"; do
 
     # Refused for another reason: kb's key with a commit list naming only ka.
     OUT=$(${CLI[$r]} threshold-respond --key "$TMP/kb.pem" --commit "$d/ca.pem" \
-          --aggregate "$d/ag1.pem" --nonce "$d/na.pem" --out "$d/p_other.pem" 2>&1 </dev/null) && RC=0 || RC=$?
+          --aggregate "$d/ag1.pem" --nonce "$d/na.pem" --in "$TMP/m1" --out "$d/p_other.pem" 2>&1 </dev/null) && RC=0 || RC=$?
     if [ "$RC" -ne 0 ] && [ ! -e "$d/p_other.pem" ] && cmp -s "$d/na.pem" "$d/na.keep"; then
         pass "[$r] a respond refused before the burn (key not in the commit list) leaves the nonce unused"
     else
@@ -168,7 +171,7 @@ for r in "${LANGS[@]}"; do
     d="$TMP/f_$r"; setup "$d" "$r"; x=${CLI[$r]}
     respond "$r" "$d" "$d/ag1.pem" "$d/na.pem" "$d/pa.pem"
     q $x threshold-respond --key "$TMP/kb.pem" --commit "$d/ca.pem" --commit "$d/cb.pem" \
-        --aggregate "$d/ag1.pem" --nonce "$d/nb.pem" --out "$d/pb.pem" || true
+        --aggregate "$d/ag1.pem" --nonce "$d/nb.pem" --in "$TMP/m1" --out "$d/pb.pem" || true
     q $x threshold-combine --aggregate "$d/ag1.pem" --partial "$d/pa.pem" --partial "$d/pb.pem" \
         --out "$d/sig.pem" || true
     if q $x verify --algo hpks-t --pubkey "$TMP/ka_pub.pem,$TMP/kb_pub.pem" --in "$TMP/m1" --sig "$d/sig.pem"; then

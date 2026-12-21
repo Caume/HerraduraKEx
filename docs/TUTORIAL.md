@@ -2011,6 +2011,7 @@ python3 HerraduraCli/herradura.py threshold-respond \
   --commits alice_commit.pem bob_commit.pem \
   --aggregate aggregate.pem \
   --nonce alice_nonce.pem \
+  --in message.bin \
   --out alice_partial.pem
 
 # Bob
@@ -2019,8 +2020,16 @@ python3 HerraduraCli/herradura.py threshold-respond \
   --commits alice_commit.pem bob_commit.pem \
   --aggregate aggregate.pem \
   --nonce bob_nonce.pem \
+  --in message.bin \
   --out bob_partial.pem
 ```
+
+Each signer passes the message itself with `--in` (and the same `--digest` as the
+coordinator, if not the default).  `threshold-respond` recomputes the aggregate key from
+the commitments, checks its own commitment carries its nonce, recomputes `R` and the
+challenge `e = H(R, message)`, and refuses to sign if any of them differs from
+`aggregate.pem` (TODO #462): a coordinator cannot get a partial signature on a message
+the signer was not shown.
 
 **Phase 4 — Coordinator combines partial sigs into the final signature:**
 
@@ -2065,10 +2074,10 @@ $C threshold-aggregate \
 
 $C threshold-respond --key alice_hpks.pem \
   --commit alice_commit.pem --commit bob_commit.pem \
-  --aggregate aggregate.pem --nonce alice_nonce.pem --out alice_partial.pem
+  --aggregate aggregate.pem --nonce alice_nonce.pem --in message.bin --out alice_partial.pem
 $C threshold-respond --key bob_hpks.pem \
   --commit alice_commit.pem --commit bob_commit.pem \
-  --aggregate aggregate.pem --nonce bob_nonce.pem --out bob_partial.pem
+  --aggregate aggregate.pem --nonce bob_nonce.pem --in message.bin --out bob_partial.pem
 
 $C threshold-combine \
   --aggregate aggregate.pem \

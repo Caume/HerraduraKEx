@@ -189,7 +189,8 @@ def section4():
             run('threshold-aggregate', '--commits', 'ca.pem', 'cb.pem', '--in', f'm{i}',
                 '--out', f'ag{i}.pem')
         resp = lambda i: run('threshold-respond', '--key', 'ka.pem', '--commits', 'ca.pem', 'cb.pem',
-                             '--aggregate', f'ag{i}.pem', '--nonce', 'na.pem', '--out', f'p{i}.pem')
+                             '--aggregate', f'ag{i}.pem', '--nonce', 'na.pem', '--in', f'm{i}',
+                             '--out', f'p{i}.pem')
         r1 = resp(1)
         if r1.returncode or not os.path.getsize(os.path.join(d, 'p1.pem')):
             print(f"  [FAIL] §4 accept-control: first respond refused: {r1.stderr.strip()}")

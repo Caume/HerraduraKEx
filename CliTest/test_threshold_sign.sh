@@ -48,6 +48,7 @@ $HERRADURA threshold-respond \
   --key "$TMPDIR/alice.pem" \
   --commits "$TMPDIR/alice_commit.pem" "$TMPDIR/bob_commit.pem" "$TMPDIR/carol_commit.pem" \
   --aggregate "$TMPDIR/aggregate.pem" \
+  --in "$TMPDIR/msg.txt" \
   --nonce "$TMPDIR/alice_nonce.pem" \
   --out "$TMPDIR/alice_partial.pem"
 
@@ -55,6 +56,7 @@ $HERRADURA threshold-respond \
   --key "$TMPDIR/bob.pem" \
   --commits "$TMPDIR/alice_commit.pem" "$TMPDIR/bob_commit.pem" "$TMPDIR/carol_commit.pem" \
   --aggregate "$TMPDIR/aggregate.pem" \
+  --in "$TMPDIR/msg.txt" \
   --nonce "$TMPDIR/bob_nonce.pem" \
   --out "$TMPDIR/bob_partial.pem"
 
@@ -62,6 +64,7 @@ $HERRADURA threshold-respond \
   --key "$TMPDIR/carol.pem" \
   --commits "$TMPDIR/alice_commit.pem" "$TMPDIR/bob_commit.pem" "$TMPDIR/carol_commit.pem" \
   --aggregate "$TMPDIR/aggregate.pem" \
+  --in "$TMPDIR/msg.txt" \
   --nonce "$TMPDIR/carol_nonce.pem" \
   --out "$TMPDIR/carol_partial.pem"
 

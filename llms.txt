@@ -318,7 +318,15 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
     --min-rounds (default 219) are refused (TODO #364, v15.0.0).
   threshold-commit --key FILE --commit-out FILE --nonce-out FILE
   threshold-aggregate --commits FILE... --in FILE --out FILE [--digest {hfscx-256,none}]
-  threshold-respond --key FILE --commits FILE... --aggregate FILE --nonce FILE --out FILE
+  threshold-respond --key FILE --commits FILE... --aggregate FILE --nonce FILE --in FILE --out FILE [--digest {hfscx-256,none}]
+    threshold-respond SEES THE MESSAGE (TODO #462, v23.0.0): --in is required, and
+    --digest must match threshold-aggregate's.  Before consuming its nonce it
+    recomputes and refuses a mismatch, in this order: "the aggregate's C_agg is
+    not the key the --commits members aggregate to"; "our commitment in --commits
+    does not carry this nonce's R_j = g^k_j"; "the aggregate's R is not the
+    product of the --commits R_j"; "the aggregate's challenge e is not H(R,
+    message) for --in; ...".  Same text in all four CLIs.  Concurrent sessions
+    with an untrusted co-signer are not safe (ROS; TODO #466).
   threshold-combine --aggregate FILE --partials FILE... --out FILE
     threshold-* take 256-bit hpks/hpks-nl keys only; a narrower one is refused at commit
     (TODO #388).

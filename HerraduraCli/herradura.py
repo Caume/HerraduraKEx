@@ -4404,6 +4404,16 @@ def _multi_flag(subcmd, plural_name, plural_val, singular_name, singular_val):
     return paths
 
 
+def _hpkst_msg_block(in_path, digest, nbits):
+    """The HPKS-T message block: --in, pre-hashed unless --digest none, else its
+    first n/8 bytes zero-padded.  ONE helper for aggregate and respond, so a
+    signer recomputes e over exactly what the coordinator hashed (TODO #462)."""
+    in_bytes = _read_file(in_path)
+    if digest == 'hfscx-256':
+        in_bytes = hfscx_256(in_bytes)
+    return BitArray(nbits, int.from_bytes(in_bytes[:nbits // 8].ljust(nbits // 8, b'\x00'), 'big'))
+
+
 def cmd_threshold_aggregate(args):
     """Phase 2 (coordinator): read all commitment PEMs + message, write aggregate PEM."""
     commit_paths = _multi_flag('threshold-aggregate', '--commits', args.commits,
@@ -4421,9 +4431,7 @@ def cmd_threshold_aggregate(args):
         R_parts.append(BitArray(n, R_j))
         pubkeys.append(BitArray(n, C_j))
 
-    in_bytes = _read_file(getattr(args, 'in'))
-    if args.digest == 'hfscx-256':
-        in_bytes = hfscx_256(in_bytes)
+    msg   = _hpkst_msg_block(getattr(args, 'in'), args.digest, nbits)
 
     poly  = GF_POLY.get(nbits, GF_POLY[256])
     R_val = 1
@@ -4431,7 +4439,6 @@ def cmd_threshold_aggregate(args):
         R_val = gf_mul(R_val, Rj.uint, poly, nbits)
 
     R     = BitArray(nbits, R_val)
-    msg   = BitArray(nbits, int.from_bytes(in_bytes[:nbits // 8].ljust(nbits // 8, b'\x00'), 'big'))
     e     = hpks_nl_challenge(R, msg)
 
     C_agg, _coeffs = hpkst_aggregate_pubkeys(pubkeys)
@@ -4446,10 +4453,12 @@ def cmd_threshold_respond(args):
     commit_paths = _multi_flag('threshold-respond', '--commits', args.commits,
                                '--commit', args.commit)
     pubkeys      = []
+    R_parts      = []
     for cp in commit_paths:
         text = _read_pem_text(cp)
-        _R_j, C_j, n = decode_hpkst_commit(text)
+        R_j, C_j, n = decode_hpkst_commit(text)
         pubkeys.append(BitArray(n, C_j))
+        R_parts.append(R_j)
 
     # Load aggregate PEM
     agg_text       = _read_pem_text(args.aggregate)
@@ -4464,7 +4473,7 @@ def cmd_threshold_respond(args):
         sys.exit("respond: nonce n mismatch with key")
 
     # Compute mu_j for this signer
-    _C_agg_computed, coeffs = hpkst_aggregate_pubkeys(pubkeys)
+    C_agg_computed, coeffs = hpkst_aggregate_pubkeys(pubkeys)
     # Find our pubkey index
     our_pub = BitArray(nbits, pub_int)
     try:
@@ -4472,6 +4481,26 @@ def cmd_threshold_respond(args):
     except StopIteration:
         sys.exit("respond: our public key not found in commit list")
     mu_j = coeffs[idx]
+
+    # TODO #462: recompute what this signer is asked to sign and refuse a
+    # mismatch, in this order (each check assumes the ones before it): C_agg
+    # from the --commits members, our commitment's R_j = g^k_j, R = prod R_j,
+    # e = H(R, msg) for --in.  Before #462 the coordinator's e was signed as
+    # given, so a co-signer could not tell which message, R or group it authorised.
+    if C_agg_computed.uint != C_agg_val:
+        sys.exit("threshold-respond: the aggregate's C_agg is not the key the --commits members aggregate to")
+    poly = GF_POLY.get(nbits, GF_POLY[256])
+    if gf_pow(GF_GEN, k_j_val, poly, nbits) != R_parts[idx]:
+        sys.exit("threshold-respond: our commitment in --commits does not carry this nonce's R_j = g^k_j")
+    R_calc = 1
+    for R_j in R_parts:
+        R_calc = gf_mul(R_calc, R_j, poly, nbits)
+    if R_calc != R_val:
+        sys.exit("threshold-respond: the aggregate's R is not the product of the --commits R_j")
+    msg = _hpkst_msg_block(getattr(args, 'in'), args.digest, nbits)
+    if hpks_nl_challenge(BitArray(nbits, R_calc), msg).uint != e_val:
+        sys.exit("threshold-respond: the aggregate's challenge e is not H(R, message) for --in; "
+                 "it signs a different message (or --digest differs)")
 
     # TODO #461: every input has been read and checked; consume the nonce
     # before s_j exists, so this file can never answer a second challenge.
@@ -5504,6 +5533,11 @@ def build_parser():
     tr.add_argument('--aggregate', required=True, help='Aggregate PEM from coordinator')
     tr.add_argument('--nonce',     required=True, help='Nonce PEM from threshold-commit; a regular file, overwritten with a consumed marker when used (TODO #461)')
     tr.add_argument('--out',       required=True, help='Output partial signature PEM')
+    tr.add_argument('--in',        required=True, dest='in',
+                    help='The message being signed: respond recomputes e = H(R, message) and '
+                         'refuses an aggregate that signs anything else (TODO #462)')
+    tr.add_argument('--digest', default='hfscx-256', choices=['none', 'hfscx-256'],
+                    help='Pre-hash: must match threshold-aggregate (default: hfscx-256)')
 
     # threshold-combine
     tb = sub.add_parser('threshold-combine',

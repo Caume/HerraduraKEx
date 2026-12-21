@@ -2488,6 +2488,9 @@ public final class HerraduraCli {
     private static void cmdThresholdRespond(Map<String, String> opt) throws IOException {
         // Every flag is checked before the nonce is consumed (TODO #461).
         String outPath = req(opt, "out", "threshold-respond");
+        if (!opt.containsKey("in")) {
+            throw new CliError("threshold-respond: --in required (the message being signed; TODO #462)");
+        }
         Codec.PrivKey pk = loadHpksPrivKeyForThreshold(req(opt, "key", "threshold-respond"));
         if (pk.nbits != Herradura.N) {
             // worded as in the other three CLIs (TODO #388; Java reads the key since #384)
@@ -2495,8 +2498,11 @@ public final class HerraduraCli {
         }
         String[] commitPaths = multiPaths(opt, "threshold-respond", "commits", "commit");
         List<BigInteger> pubkeys = new java.util.ArrayList<>();
+        List<BigInteger> rParts = new java.util.ArrayList<>();
         for (String cp : commitPaths) {
-            pubkeys.add(Codec.decodeHpkstCommit(readString(cp)).cJ);
+            Codec.HpkstCommit c = Codec.decodeHpkstCommit(readString(cp));
+            pubkeys.add(c.cJ);
+            rParts.add(c.rJ);
         }
         Codec.HpkstAggregate agg = Codec.decodeHpkstAggregate(readString(req(opt, "aggregate", "threshold-respond")));
         if (agg.nbits != pk.nbits) throw new CliError("threshold-respond: aggregate n mismatch with key");
@@ -2511,6 +2517,35 @@ public final class HerraduraCli {
         }
         if (idx < 0) throw new CliError("threshold-respond: our public key not found in commit list");
         BigInteger muJ = recomputed.coeffs[idx];
+
+        // TODO #462: recompute what this signer is asked to sign and refuse a
+        // mismatch, in this order (each check assumes the ones before it): C_agg
+        // from the --commits members, our commitment's R_j = g^k_j, R = prod R_j,
+        // e = H(R, msg) for --in.  Before #462 the coordinator's e was signed as
+        // given, so a co-signer could not tell which message, R or group it authorised.
+        if (!recomputed.cAgg.equals(agg.cAgg)) {
+            throw new CliError("threshold-respond: the aggregate's C_agg is not the key the --commits members aggregate to");
+        }
+        BigInteger rMine = Herradura.gfPow(Herradura.GF_GEN,
+                BitArray.fromBigInteger(nonce.kJ, Herradura.N)).toBigInteger();
+        if (!rMine.equals(rParts.get(idx))) {
+            throw new CliError("threshold-respond: our commitment in --commits does not carry this nonce's R_j = g^k_j");
+        }
+        BigInteger rCalc = BigInteger.ONE;
+        for (BigInteger rJ : rParts) {
+            rCalc = Herradura.gfMul(BitArray.fromBigInteger(rCalc, Herradura.N),
+                                    BitArray.fromBigInteger(rJ, Herradura.N)).toBigInteger();
+        }
+        if (!rCalc.equals(agg.r)) {
+            throw new CliError("threshold-respond: the aggregate's R is not the product of the --commits R_j");
+        }
+        BigInteger msg = new BigInteger(1, padTrunc(readMessage(opt, "threshold-respond"), Herradura.N / 8));
+        BigInteger eCalc = HerraduraNl.hpksNlChallenge(BitArray.fromBigInteger(rCalc, Herradura.N),
+                BitArray.fromBigInteger(msg, Herradura.N)).toBigInteger();
+        if (!eCalc.equals(agg.e)) {
+            throw new CliError("threshold-respond: the aggregate's challenge e is not H(R, message) for --in; "
+                + "it signs a different message (or --digest differs)");
+        }
 
         // TODO #461: every input has been read and checked; consume the nonce
         // before s_j exists, so this file can never answer a second challenge.

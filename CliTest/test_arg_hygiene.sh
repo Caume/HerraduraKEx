@@ -76,9 +76,9 @@ fix $CC threshold-aggregate --commit $T/ca.pem --commit $T/cb.pem --in $T/m --ou
 # threshold-respond consumes its nonce (TODO #461): keep an unused copy for {N}.
 cp $T/na.pem $T/na.keep
 fix $CC threshold-respond --key $T/ka.pem --commit $T/ca.pem --commit $T/cb.pem \
-        --aggregate $T/agg.pem --nonce $T/na.pem --out $T/pa.pem
+        --aggregate $T/agg.pem --nonce $T/na.pem --in $T/m --out $T/pa.pem
 fix $CC threshold-respond --key $T/kb.pem --commit $T/ca.pem --commit $T/cb.pem \
-        --aggregate $T/agg.pem --nonce $T/nb.pem --out $T/pb.pem
+        --aggregate $T/agg.pem --nonce $T/nb.pem --in $T/m --out $T/pb.pem
 fix $CC genpkey --algo oprf --out $T/oprf.pem
 fix $CC oprf-blind --in $T/m --out $T/state.pem
 fix $CC oprf-eval --key $T/oprf.pem --in $T/state.pem --out $T/eval.pem
@@ -98,7 +98,7 @@ CMDS=(
 "verify|--algo --in --sig|verify --algo hpks --pubkey $T/sp.pem --in $T/m --sig $T/sig.pem"
 "threshold-commit|--key --commit-out --nonce-out|threshold-commit --key $T/ka.pem --commit-out {O} --nonce-out {P}"
 "threshold-aggregate|--in --out|threshold-aggregate --commit $T/ca.pem --commit $T/cb.pem --in $T/m --out {O}"
-"threshold-respond|--key --aggregate --nonce --out|threshold-respond --key $T/ka.pem --commit $T/ca.pem --commit $T/cb.pem --aggregate $T/agg.pem --nonce {N} --out {O}"
+"threshold-respond|--key --aggregate --nonce --in --out|threshold-respond --key $T/ka.pem --commit $T/ca.pem --commit $T/cb.pem --aggregate $T/agg.pem --nonce {N} --in $T/m --out {O}"
 "threshold-combine|--aggregate --out|threshold-combine --aggregate $T/agg.pem --partial $T/pa.pem --partial $T/pb.pem --out {O}"
 "encfile|--key --in --out|encfile --key $T/sk.pem --in $T/m --out {O}"
 "decfile|--key --in --out|decfile --key $T/sk.pem --in $T/ef.hkx --out {O}"

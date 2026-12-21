@@ -10,42 +10,6 @@ New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
 ---
 
-### #462: `threshold-respond` signs an unauthenticated challenge, without seeing the message
-
-**Severity: High (signer authorizes nothing it can see).**  `threshold-respond` takes no
-`--in`.  It reads `e` straight from the aggregate PEM, which the coordinator wrote, and
-signs it.  It never recomputes `R = Π R_j` from the commitments it was given, checks
-that its own `R_j = g^k_j` is among them, recomputes `e = HFSCX-256-DS(0x30, R ‖ msg)`,
-or compares the aggregate's `C_agg` with the one its own `--commits` list gives (C reads
-it into `C_agg_unused`).  So:
-1. a co-signer cannot tell what it is signing, and a coordinator can get a valid group
-   signature on any message, not the one the signers were shown;
-2. the coordinator picks `e` freely, including values unrelated to any `R`.  That is the
-   precondition for the concurrent-session ROS / Wagner forgery against two-round
-   Schnorr multi-signatures whose commitments are sent in the clear
-   (Drijvers et al. 2019; Benhamouda et al. 2021).  It is also what turns #461 into a
-   key recovery under the coordinator's control even without honest re-runs.
-
-**Fix (MAJOR: a new required flag on an existing subcommand; needs a `MIGRATING.md`
-entry):**
-- `threshold-respond` takes `--in` and `--digest` (same semantics as
-  `threshold-aggregate`).  It recomputes `R` from `--commits`, `e` from `(R, msg)` and
-  `C_agg` from the member keys.  It refuses unless all three equal the aggregate's
-  fields AND `g^k_j` is its own commitment's `R_j`.  Each refusal is a distinct
-  message, matching across all four CLIs.
-- ROS: either move to a MuSig2-style two-nonce round, or add a hash-commitment round
-  (`H(R_j)` before any `R_j` is revealed, as in three-round MuSig).  That is a separate
-  protocol decision.  Until it is made, add a sentence to SECURITY.md's HPKS-T row
-  saying concurrent sessions are not safe.
-
-**Tests.**  All four CLIs: an honest flow still verifies (accept-control).  Each of
-these must refuse: a forged `e`, a substituted message, an `R` missing the signer's
-`R_j`, and an aggregate `C_agg` for another member list.  Each refusal is constructed,
-not sampled.  Cross-language matrix: an aggregate written by each CLI is accepted by
-every `respond`.  SPEC.md's HPKS-T section and `llms.txt`'s CLI section need updating.
-
-Status: **OPEN**
-
 ### #465: `kex --algo hkex-gf` defaults to `--kdf none` — the session key is the raw `g^ab`
 
 `kex --algo hkex-gf` without `--kdf` writes the raw shared field element `g^ab` as the
@@ -68,3 +32,27 @@ Status: **OPEN**
 
 ---
 
+### #466: HPKS-T is open to the concurrent-session ROS attack
+
+`threshold-commit` sends `R_j` in the clear and `threshold-respond` answers in the next
+round, so HPKS-T is two-round Schnorr with plain commitments.  Since #462 a signer
+recomputes `e = H(R, message)` itself, so a non-member coordinator can no longer choose
+`e`.  A malicious CO-SIGNER still can: it sees the honest signer's `R_j` in many
+concurrent sessions before choosing its own, and a ROS solution (Benhamouda, Lepoint,
+Loss, Orrù, Raykova 2021: polynomial time once the number of sessions exceeds the
+security parameter) turns those sessions' partials into one more group signature than
+the honest signer made (Drijvers et al. 2019).  SECURITY.md's HPKS-T row says
+concurrent sessions with untrusted co-signers are not safe.
+
+**Decide, then build (MAJOR either way: the commitment or the round structure changes):**
+- MuSig2-style: each signer commits to TWO nonces `(R_j1, R_j2)`, and the effective
+  nonce is `R_j1 · R_j2^b` with `b = H(C_agg, R_1, R_2, msg)`.  Still two rounds;
+  new commitment and nonce PEM layouts.
+- Three-round MuSig: commit to `H(R_j)` first, reveal `R_j` only after every hash is in.
+  Keeps the arithmetic; adds a round and a PEM.
+
+**Tests.**  A constructed ROS-style instance (small ℓ, a toy width if the CLI allows)
+that forges against the current flow and fails against the fix; the 4x4 interop matrix
+for the new artifacts.
+
+Status: **OPEN**
