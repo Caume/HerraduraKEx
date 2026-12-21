@@ -1466,6 +1466,9 @@ _PBKDF2_SALT_BYTES    = 16
 # floor (or higher) at the cost of a multi-minute wait, matching this repo's existing
 # demo-vs-production-parameter pattern (e.g. Stern-F rounds=32 demo / 219 production).
 _PBKDF2_HFSCX256_ITER_DEMO = 1_000
+# The C, Go and Java CLIs' default (TODO #464): about 1 s there on the reference
+# aarch64 SBC, ~30 s here.  Python keeps the demo value and WARNS when it is used.
+_PBKDF2_HFSCX256_ITER_COMPILED = 20_000
 _PBKDF2_HFSCX256_ITER_MAX  = 100_000_000  # the most any writer may choose, or reader honour
 _PBKDF2_HFSCX256_ITER_PROD = 200_000
 
@@ -3477,6 +3480,14 @@ def cmd_genpkey(args):
     if passphrase is not None:
         iterations = (args.kdf_iterations if args.kdf_iterations is not None
                       else _PBKDF2_HFSCX256_ITER_DEMO)
+        if args.kdf_iterations is None:
+            # TODO #464: a demo count must not be chosen in silence.
+            print(f"genpkey: warning: --kdf-iterations not given; this Python CLI uses "
+                  f"{_PBKDF2_HFSCX256_ITER_DEMO} PBKDF2 iterations (demo speed), which "
+                  f"an offline guesser tests quickly.  For a key that matters give "
+                  f"--kdf-iterations {_PBKDF2_HFSCX256_ITER_COMPILED} or more (the C, Go "
+                  f"and Java default), or encrypt it with one of those CLIs.",
+                  file=sys.stderr)
         pem_out = _encrypt_pem(pem_out, passphrase, iterations)
 
     _write_file(args.out or '-', pem_out)
@@ -5341,9 +5352,10 @@ def build_parser():
                          'command line, where other local users can see it (TODO #396)')
     gp.add_argument('--kdf-iterations', type=_dec_type('genpkey', '--kdf-iterations', 1, _PBKDF2_HFSCX256_ITER_MAX), default=None,
                     help=f'PBKDF2-HFSCX256 iteration count for --passphrase (default '
-                         f'{_PBKDF2_HFSCX256_ITER_DEMO}, demo-speed; NIST SP 800-132 '
-                         f'recommends >={_PBKDF2_HFSCX256_ITER_PROD}, which takes '
-                         f'several minutes in this pure-Python CLI).')
+                         f'{_PBKDF2_HFSCX256_ITER_DEMO}, demo-speed, with a warning; the C, '
+                         f'Go and Java CLIs default to {_PBKDF2_HFSCX256_ITER_COMPILED}.  '
+                         f'NIST SP 800-132 recommends >={_PBKDF2_HFSCX256_ITER_PROD}, '
+                         f'which takes several minutes in this pure-Python CLI).')
 
     # pkey
     pk = sub.add_parser('pkey', help='Display or extract a key')

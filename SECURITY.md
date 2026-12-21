@@ -102,6 +102,27 @@ the format tags its `--algo` writes, and no reader takes an unknown tag as tag 0
 ciphertext, or an HPKE ciphertext, could decrypt to garbage under `hske` in some
 CLIs, AEAD ones without their tag being checked.
 
+## Passphrase-encrypted private keys
+
+`genpkey --passphrase` (or `--passphrase-file`) writes a `HERRADURA ENCRYPTED PRIVATE
+KEY` envelope: PBKDF2 with HMAC-HFSCX-256 as the PRF, then HSKE-NL-AEAD.  Its strength
+against an offline guesser who holds the file is the passphrase's entropy times the
+PBKDF2 iteration count, and the count is chosen per file (TODO #464):
+
+| CLI | Default `--kdf-iterations` | Cost on the reference aarch64 SBC |
+|---|---|---|
+| C, Go, Java | 20000 | ~1 s per guess, one core (~23,000 iterations/s in C) |
+| Python | 1000, **with a stderr warning** | ~1.5 s in this CLI, but ~0.04 s per guess to an attacker running the C code |
+
+Both defaults are far below NIST SP 800-132's 200,000, and an attacker with a GPU
+or many cores tests guesses orders of magnitude faster than the figures above.
+**For a key that matters, use a high-entropy passphrase and give `--kdf-iterations`
+explicitly (200000 or more).**  The count travels in the envelope, so a reader honours
+whatever the writer chose, up to 100,000,000: the compiled CLIs' 20000 is a few seconds
+for them to read and about 30 s for the pure-Python CLI.  Before v22.2.6 every CLI's
+default was 1000.  An existing envelope keeps the count it was written with, and no
+subcommand re-encrypts a key, so raising it means generating a new key.
+
 ## Side-Channel Posture
 
 Timing and other physical side channels are audited **only in the C implementation**, and

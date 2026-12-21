@@ -58,7 +58,7 @@ q $C cred-prove --in "$F/hcred.pem" --msg n --rounds 2 --out "$F/proof.pem"
 q $C cred-issue --our "$F/hpks-stern.pem" --in "$F/hcred_pub.pem" --rounds 2 --out "$F/cred.pem"
 head -c 32 /dev/urandom > "$F/seed.bin"
 q $C rand --seed "$F/seed.bin" --bytes 8 --state "$F/drbg.pem" --out "$TMP/r.bin"
-q $C genpkey --algo hkex-gf --passphrase pw --out "$F/enc_priv.pem"
+q $C genpkey --algo hkex-gf --passphrase pw --kdf-iterations 1000 --out "$F/enc_priv.pem"   # explicit: every CLI decrypts it, Python too (#464)
 
 # ── Templates: label -> "fixture|argv" ({X} = artifact under test, {F}, {O},
 #    {NONCE} = a fresh copy of the unused n1.pem per run: threshold-respond

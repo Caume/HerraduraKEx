@@ -432,12 +432,14 @@ const pbkdf2SaltBytes = 16
 // from any user-selected width, so it does not follow genpkey --bits.
 const envKeyBits = 256
 
-// pbkdf2IterDemo matches Python's default.  SP 800-132 wants >= 200,000; a
-// pure-Python HFSCX-256 runs ~300/sec, so the shared default is low for CLI
-// responsiveness and --kdf-iterations opts into the floor.  The count travels
-// in the PEM, so a reader honours whatever the writer chose regardless of its
-// own default -- the contract Stern-F's round count has had since TODO #236.
-const pbkdf2IterDemo = 1000
+// pbkdf2IterDefault is genpkey --passphrase's PBKDF2-HFSCX-256 count (TODO
+// #464): about 1 s on the reference aarch64 SBC, as in C and Java.  It was
+// 1000, the pure-Python demo value.  SP 800-132 wants >= 200,000;
+// --kdf-iterations opts into that.  The count travels in the PEM, so a reader
+// honours whatever the writer chose regardless of its own default -- the
+// contract Stern-F's round count has had since TODO #236 -- and Python, whose
+// own default stays 1000 with a warning, reads these keys (in ~30 s there).
+const pbkdf2IterDefault = 20000
 
 // pbkdf2IterMax is the most any writer may choose, and the most any reader honours.
 const pbkdf2IterMax = 100000000
@@ -1906,12 +1908,12 @@ func cmdGenpkey(args []string) {
 	xmssHeightS := fs.String("xmss-height", "10", "hpks-xmss: tree height (2^H leaves, 1 to 20)")
 	passphrase := fs.String("passphrase", "", "Encrypt the exported private key under this passphrase (TODO #268)")
 	passphraseFile := fs.String("passphrase-file", "", "Read the passphrase from FILE (- = stdin), off the command line (TODO #396)")
-	kdfIterationsS := fs.String("kdf-iterations", strconv.Itoa(pbkdf2IterDemo), "PBKDF2-HFSCX256 iterations for --passphrase (1 to 100000000)")
+	kdfIterationsS := fs.String("kdf-iterations", strconv.Itoa(pbkdf2IterDefault), "PBKDF2-HFSCX256 iterations for --passphrase (1 to 100000000)")
 	parseArgs(fs, args)
 	resolveSecret(fs, "genpkey", "passphrase", passphraseFile, false)
 	// TODO #380: parsed strictly and range-checked before any key is generated.
 	xmssHeight := numFlag(fs, "xmss-height", xmssHeightS, 1, 20, 10)
-	kdfIterations := numFlag(fs, "kdf-iterations", kdfIterationsS, 1, pbkdf2IterMax, pbkdf2IterDemo)
+	kdfIterations := numFlag(fs, "kdf-iterations", kdfIterationsS, 1, pbkdf2IterMax, pbkdf2IterDefault)
 
 	if *algo == "" {
 		fmt.Fprintln(os.Stderr, "genpkey: --algo required")

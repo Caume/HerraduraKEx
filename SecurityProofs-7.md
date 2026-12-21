@@ -1172,11 +1172,14 @@ $\geq 200{,}000$ PBKDF2 iterations as of 2026. A pure-Python `HMAC-HFSCX-256` ca
 at only $\approx 300$/sec, so 200,000 iterations would take roughly 10-12 minutes per
 `genpkey`/`decrypt` invocation — impractical as a CLI default. Following this repo's
 established demo-vs-production-parameter convention (Stern-F: 32 demo / 219 production
-rounds; ZKP-NL: 4 demo / 219 production rounds), the default is `--kdf-iterations 1000`
-(~3.5 s), with the flag exposed so a caller can opt into the SP 800-132 floor (or
-higher) at the cost of a multi-minute wait. This is an explicit, documented tradeoff
-specific to the pure-Python reference implementation, not a claim that 1000 iterations
-is adequate for production key storage.
+rounds; ZKP-NL: 4 demo / 219 production rounds), the Python CLI's default is
+`--kdf-iterations 1000`, with a stderr warning when it is used, and the flag exposed so
+a caller can opt into the SP 800-132 floor (or higher) at the cost of a multi-minute
+wait. This is an explicit, documented tradeoff specific to the pure-Python reference
+implementation, not a claim that 1000 iterations is adequate for production key
+storage. The compiled C, Go and Java CLIs default to 20000 (about 1 s on an aarch64
+SBC) since TODO #464; the count travels in the envelope, so any reader opens any
+writer's file.
 
 **Since this only recovers the byte-for-byte original PEM, it composes with everything
 else.** `pkey --decrypt --in enc.pem --passphrase PASS --out plain.pem` recovers the

@@ -559,7 +559,7 @@ public final class HerraduraCli {
             }
             encPassphrase = opt.get("passphrase");
             encIterations = numArg(opt, "kdf-iterations", 1, PBKDF2_ITER_MAX,
-                                   PBKDF2_ITER_DEMO, "genpkey");
+                                   PBKDF2_ITER_DEFAULT, "genpkey");
         } else if (opt.containsKey("kdf-iterations")) {
             throw new CliError("genpkey: --kdf-iterations requires --passphrase");
         }
@@ -3031,12 +3031,14 @@ public final class HerraduraCli {
 
     private static final int PBKDF2_SALT_BYTES = 16;
 
-    /** Demo default, matching the other three.  SP 800-132 wants >= 200,000;
-     *  a pure-Python HFSCX-256 runs ~300/sec, so the shared default is low for
-     *  CLI responsiveness and --kdf-iterations opts into the floor.  The count
-     *  travels in the PEM, so a reader honours whatever the writer chose --
-     *  the contract Stern-F's round count has had since TODO #236. */
-    private static final int PBKDF2_ITER_DEMO = 1000;
+    /** genpkey --passphrase's PBKDF2-HFSCX-256 count (TODO #464): about 1 s on
+     *  the reference aarch64 SBC, as in C and Go.  It was 1000, the pure-Python
+     *  demo value.  SP 800-132 wants >= 200,000; --kdf-iterations opts into
+     *  that.  The count travels in the PEM, so a reader honours whatever the
+     *  writer chose -- the contract Stern-F's round count has had since TODO
+     *  #236 -- and Python, whose own default stays 1000 with a warning, reads
+     *  these keys (in ~30 s there). */
+    private static final int PBKDF2_ITER_DEFAULT = 20000;
     /** The most any writer may choose, and the most any reader honours. */
     private static final int PBKDF2_ITER_MAX = 100000000;
 
@@ -3140,7 +3142,7 @@ public final class HerraduraCli {
      *  write point rather than in each of genpkey's ~20 algo branches is what
      *  keeps CLEARTEXT OFF DISK: the plaintext PEM only ever exists in memory. */
     private static String encPassphrase = null;
-    private static int encIterations = PBKDF2_ITER_DEMO;
+    private static int encIterations = PBKDF2_ITER_DEFAULT;
 
     private static void writeString(String path, String data) throws IOException {
         if (encPassphrase != null) {
