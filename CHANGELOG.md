@@ -82,11 +82,40 @@ stdin; `--FLAG-file -` remains the way to pipe a secret in.
   and exits 2, as Python does (it printed on stdout and exited 0).  `--help` is
   unchanged (MIGRATING.md section 67).
 
+### Added — TODO #469: the shell and the secret prompts in the Go CLI
+
+`herradura_cli_go` gains the same shell, in `HerraduraCli/herradura_shell.go`, with the
+terminal through `syscall` termios in build-tagged `herradura_tty_*.go` files (Linux,
+macOS/BSD, and a no-terminal fallback).  No new dependency: not `golang.org/x/term`.
+
+- **One code path:** Go cannot fork, so each action re-runs the binary on that action's
+  arguments, the one-shot path itself.  A secret typed on a shell line reaches the
+  action through a pipe on fd 3 (`--passphrase-file /dev/fd/3`), not as an argument a
+  process listing would show; the `↳` echo shows `--passphrase-file -`, as elsewhere.
+- **Generated, not listed:** `spec/generate_spec.py` writes the shell's tables
+  (each subcommand's flags, value-taking flags, required flags and Go's `--algo` tags,
+  and the protocol rows for `/explain`) into a marked region of `herradura_shell.go`,
+  from a new `extract_bool_flags_go` and the Python `build_parser()`.
+- **Same behaviour as the Python and C shells:** line editor, completion, slash
+  commands, guided mode, session defaults, history rules (through `writeOutFile`),
+  confirmations, colour tiers and wordmark.
+- **One-shot prompts:** `markSecretPrompts` in `parseArgs` gives a secret flag without a
+  value a sentinel (it holds a NUL byte, which no argument can), and `resolveSecret`
+  prompts for it with echo off; the terminal is restored if the prompt is interrupted.
+  `pake-register` prompts for an omitted `--password` on a terminal.
+- **Bare call:** on a terminal it starts the shell; off one it prints usage on stderr
+  and exits 2 (it exited 1).
+- **Build:** `build_go.sh` builds the CLI from a file list and picks the platform's
+  `herradura_tty_*.go` files itself: a file list ignores build tags, and `go build .`
+  refuses the C sources in the same directory.  The CLI cross-builds for Linux, macOS,
+  FreeBSD and Windows (the last without the shell).
+
 ### Tests and checks
 
-- New `CliTest/test_shell.sh` (47 checks), run against both the Python and the C CLI
-  (`test_shell.sh python|c`; with no argument, both) in the cross-CLI interop job,
-  which builds C.  It drives the
+- New `CliTest/test_shell.sh` (48 checks), run against the Python, C and Go CLIs
+  (`test_shell.sh python|c|go`; with no argument, all three) in the cross-CLI interop
+  job, which builds C and Go.  A typed passphrase is checked to reach the action intact
+  (the key it encrypted decrypts), which holds Go's fd-3 hand-over.  It drives the
   real shell under a pty and covers:
   - byte-identical outputs to the one-shot commands;
   - guided offers and completion;
@@ -105,8 +134,8 @@ stdin; `--FLAG-file -` remains the way to pipe a secret in.
   any other.  The test fails as it should with the history filter, the masking, echo-off or
   `NO_COLOR` disabled in turn, in each CLI.  The C shell also passes it under ASan and
   UBSan.
-- `spec/generate_spec.py`: `shell` is filed in `CLI_SUBCOMMAND_PARITY` (Python and C,
-  acknowledged: Go and Java follow in TODOs #469 and #470) and in
+- `spec/generate_spec.py`: `shell` is filed in `CLI_SUBCOMMAND_PARITY` (Python, C and
+  Go, acknowledged: Java follows in TODO #470) and in
   `UNFILED_CLI_SURFACE` (a utility, not a protocol).
 
 ## [24.0.0] - 2026-12-21

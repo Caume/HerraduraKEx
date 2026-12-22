@@ -45,6 +45,8 @@ CODEC_H = os.path.join(REPO, "HerraduraCli", "herradura_codec.h")
 HERRADURA_H = os.path.join(REPO, "herradura.h")
 CLI_C = os.path.join(REPO, "HerraduraCli", "herradura_cli.c")
 CLI_GO = os.path.join(REPO, "HerraduraCli", "herradura_cli.go")
+# TODO #469: the Go CLI's interactive shell; its tables are a marked region.
+SHELL_GO = os.path.join(REPO, "HerraduraCli", "herradura_shell.go")
 # TODO #261: the fourth CLI.  bindings/java/ carries a complete port of the suite
 # AND a herradurakex.HerraduraCli mirroring the Python CLI's subcommands and
 # --algo values, but cli_support was a three-column table until v5.8.7, so
@@ -300,6 +302,18 @@ def extract_flags_go(go_src):
            # filterMultiFlags strips the same names before flag.Parse; naming them
            # there too keeps the two lists from silently drifting apart.
            r'filterMultiFlags\(\s*\w+\s*,\s*"--([a-z0-9\-]+)"\s*,\s*"--([a-z0-9\-]+)"']
+    return {sub: _resolve_flags(bodies, fn, pat, r'\b(\w+)\(\s*args\b|\b(cmd[A-Za-z0-9]+)\(')
+            for sub, fn in dispatch.items()}
+
+
+def extract_bool_flags_go(go_src):
+    """Go's BOOLEAN flags per subcommand (`fs.Bool("name", ...)`): the rest of
+    extract_flags_go's names take a value.  The shell needs the arity to tell a
+    flag's value from the next flag (TODO #469)."""
+    src = _strip_c_comments(go_src)
+    dispatch = dict(re.findall(r'case\s+"([a-z0-9\-]+)":\s*\n\s*(cmd[A-Za-z0-9]+)\(', src))
+    bodies = _decl_bodies(src, r'^func\s+(\w+)\s*\(')
+    pat = [r'\bfs\.Bool(?:Var)?\(\s*(?:[^,"]+,\s*)?"([a-z0-9\-]+)"']
     return {sub: _resolve_flags(bodies, fn, pat, r'\b(\w+)\(\s*args\b|\b(cmd[A-Za-z0-9]+)\(')
             for sub, fn in dispatch.items()}
 
@@ -1199,10 +1213,10 @@ CLI_SUBCOMMAND_PARITY = {
         "cmd_threshold_verify, and Go additionally exposes it as its own top-level "
         "subcommand. Same operation, same PEM, one extra entry point."),
     "shell": (
-        ("c", "python"), "acknowledged",
+        ("c", "go", "python"), "acknowledged",
         "TODO #467: the interactive shell lands in the Python CLI first, as the "
-        "reference, while its UX settles; C followed (#468), Go and Java follow in "
-        "#469 and #470. "
+        "reference, while its UX settles; C (#468) and Go (#469) followed, Java "
+        "follows in #470. "
         "It adds no artifact, flag or wire format: every action it takes is one "
         "ordinary main(argv) call, so a CLI without it loses no interoperability."),
 }
@@ -1913,6 +1927,40 @@ def emit_c_shell_table(model, protocols):
             "static const int HKX_PROTOCOLS_N ="
             " (int)(sizeof(HKX_PROTOCOLS) / sizeof(HKX_PROTOCOLS[0]));"]
     return out
+
+
+GO_SHELL_BEGIN = "// BEGIN GENERATED shell tables (spec/generate_spec.py, TODO #469) -- DO NOT EDIT."
+GO_SHELL_END = "// END GENERATED shell tables"
+
+
+def _go_str(text):
+    return json.dumps(text, ensure_ascii=False)
+
+
+def emit_go_shell_region(shell_src, model, flags, bools, protocols):
+    """herradura_shell.go with its generated tables replaced: per subcommand
+    the flags, the value-taking flags, the required flags with hints and the
+    --algo tags; then the spec's protocol rows for /explain."""
+    out = [GO_SHELL_BEGIN, "var shellCmds = []shellCmd{"]
+    for sub, (h, req, tags) in sorted(model.items()):
+        fl = sorted(flags.get(sub, ()))
+        valued = [f for f in fl if f not in bools.get(sub, set())]
+        out.append("\t{%s, %s," % (_go_str(sub), _go_str(h)))
+        out.append("\t\t[]string{%s}," % ", ".join(_go_str(f) for f in fl))
+        out.append("\t\t[]string{%s}," % ", ".join(_go_str(f) for f in valued))
+        out.append("\t\t[]shellReq{%s}," % ", ".join(
+            "{%s, %s}" % (_go_str(f), _go_str(t)) for f, t in req))
+        out.append("\t\t[]string{%s}}," % ", ".join(_go_str(t) for t in tags))
+    out += ["}", "", "var shellProtocols = []shellProto{"]
+    for r in protocols:
+        out.append("\t{%s}," % ", ".join(_go_str(x) for x in r))
+    out += ["}", GO_SHELL_END]
+    region = "\n".join(out)
+    pat = re.compile(re.escape(GO_SHELL_BEGIN) + r".*?" + re.escape(GO_SHELL_END), re.DOTALL)
+    if not pat.search(shell_src):
+        raise RuntimeError("herradura_shell.go has no generated shell region; restore the "
+                           "BEGIN/END GENERATED shell tables markers")
+    return pat.sub(lambda _m: region, shell_src, count=1)
 
 
 def emit_c_flag_table(flags_c, valued_c, help_lines=(), shell_lines=()):
@@ -3607,6 +3655,13 @@ def main():
             emit_go_help_region(read(CLI_GO), build_help_synopsis(spec, "go")),
             spec["key_label_acceptance"], spec["pem_der_items"], spec["pem_der_field_caps"],
             spec["key_parameter_sets"], spec["enc_integrity"])),
+        # TODO #469: the Go shell's model of the Go CLI.
+        (SHELL_GO, emit_go_shell_region(
+            read(SHELL_GO),
+            build_shell_model(spec, "go", extract_flags_go(read(CLI_GO))),
+            extract_flags_go(read(CLI_GO)),
+            {k: set(v) for k, v in extract_bool_flags_go(read(CLI_GO)).items()},
+            _protocol_rows(spec))),
         # TODO #366: the key-label acceptance table, in all four CLIs (with
         # #367's item counts and #372's field caps).
         (C_KEY_TABLE, emit_c_key_table(spec["key_label_acceptance"], spec["pem_der_items"],

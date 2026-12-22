@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# test_shell.sh [python|c] -- the interactive shell and one-shot secret
-# prompts (TODO #467 Python, #468 C), driven under a pseudo-terminal (Python's
+# test_shell.sh [python|c|go] -- the interactive shell and one-shot secret
+# prompts (TODO #467 Python, #468 C, #469 Go), driven under a pseudo-terminal (Python's
 # stdlib pty).  With no argument it runs every check against each CLI that has
 # the shell; a CLI that is not built fails the run (lib_build.sh, TODO #370).
 #
@@ -29,22 +29,25 @@ PY="$ROOT/HerraduraCli/herradura.py"
 
 if [ $# -eq 0 ]; then
     . "$SCRIPT_DIR/lib_build.sh"
-    hkx_require_built c
+    hkx_require_built c go
     rc=0
-    for t in python c; do
+    for t in python c go; do
         echo "=== $t ==="
         bash "$0" "$t" || rc=1
     done
     exit $rc
 fi
 
-# The CLI under test, its name in the echoed one-shot command, and the first
-# line of its usage text.
+# The CLI under test, its name in the echoed one-shot command, the first line
+# of its usage text, and how it reports a missing input file.
 case "$1" in
-    python) CLI=(python3 "$PY"); NAME=herradura; USAGE_RE='^usage: herradura' ;;
+    python) CLI=(python3 "$PY"); NAME=herradura; USAGE_RE='^usage: herradura'
+            MISSING='c1: No such file' ;;
     c)      CLI=("${HKX_C_CLI:-$ROOT/HerraduraCli/herradura_cli}"); NAME=herradura_cli
-            USAGE_RE='^Herradura Cryptographic Suite CLI' ;;
-    *)      echo "usage: $0 [python|c]" >&2; exit 2 ;;
+            USAGE_RE='^Herradura Cryptographic Suite CLI'; MISSING='cannot open: ag' ;;
+    go)     CLI=("${HKX_GO_CLI:-$ROOT/HerraduraCli/herradura_cli_go}"); NAME=herradura_cli_go
+            USAGE_RE='^Usage: herradura_cli_go'; MISSING='open ag: no such file' ;;
+    *)      echo "usage: $0 [python|c|go]" >&2; exit 2 ;;
 esac
 CLI_JSON=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "${CLI[@]}")
 export CLI_JSON
@@ -174,6 +177,8 @@ check $? "the filled-in sign line is echoed as its one-shot command"
 has main "Signature OK"; check $? "verify from session defaults prints Signature OK"
 has main "✗ exit 1"; check $? "a failing verify reports its exit status and returns to the prompt"
 [ -s "$W/e.pem" ] && [ -s "$W/f.pem" ]; check $? "prompted and typed passphrases both produce encrypted keys"
+"${CLI[@]}" pkey --decrypt --passphrase-file <(printf 'InlineSecret2\n') --in "$W/f.pem" --out "$W/f.plain" 2>/dev/null
+check $? "the typed passphrase reaches the action intact (Go hands it over on fd 3)"
 "${CLI[@]}" pkey --decrypt --passphrase-file <(printf 'PromptSecret3\n') --in "$W/e.pem" --out "$W/e.plain" 2>/dev/null
 check $? "the prompted passphrase is the one the key was encrypted under"
 ! has main "PromptSecret3"; check $? "a prompted passphrase is never echoed to the terminal"
@@ -228,8 +233,7 @@ session state "$W" "{\"HERRADURA_HISTORY\": \"$TMP/h3\", \"_args\": [\"shell\"]}
 [ "$(cat "$TMP/state.rc")" = 0 ]; check $? "state session ran every step"
 has state "consumes n.pem"; check $? "threshold-respond asks before consuming the nonce"
 cmp -s "$W/n.pem" "$W/n.orig"; check $? "declining (and the failing accepted run) leaves the nonce file untouched"
-has state "cannot open: ag" || has state "c1: No such file"
-check $? "control: accepting runs threshold-respond (here it fails on the missing inputs)"
+has state "$MISSING"; check $? "control: accepting runs threshold-respond (here it fails on the missing inputs)"
 has state "old.dg exists and will be overwritten"; check $? "an existing --out asks before overwriting"
 cmp -s "$W/old.dg" "$W/one.dg"; check $? "accepting the overwrite writes the digest; declining had not"
 

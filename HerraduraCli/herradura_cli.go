@@ -1146,6 +1146,7 @@ func isBoolFlag(f *flag.Flag) bool {
 
 func parseArgs(fs *flag.FlagSet, args []string) {
 	cmd := fs.Name()
+	args = markSecretPrompts(fs, args) // TODO #467/#469
 	for i := 0; i < len(args); i++ {
 		f, name, hasEq := flagOf(fs, args[i])
 		if f == nil {
@@ -1184,6 +1185,35 @@ func parseArgs(fs *flag.FlagSet, args []string) {
 	}
 }
 
+// markSecretPrompts gives a secret flag (--passphrase, --password) given
+// WITHOUT a value -- at the end of args, or followed by a flag this subcommand
+// knows, the test below that refuses a missing value -- the promptSentinel as
+// its value, so resolveSecret prompts for it instead (TODO #467/#469).
+func markSecretPrompts(fs *flag.FlagSet, args []string) []string {
+	var out []string
+	for i, a := range args {
+		f, name, hasEq := flagOf(fs, a)
+		bare := f != nil && !hasEq && secretFlags[name]
+		if bare && i+1 < len(args) {
+			if g, _, _ := flagOf(fs, args[i+1]); g == nil {
+				bare = false
+			}
+		}
+		if bare && out == nil {
+			out = append([]string(nil), args[:i]...)
+		}
+		if bare {
+			out = append(out, "--"+name+"="+promptSentinel)
+		} else if out != nil {
+			out = append(out, a)
+		}
+	}
+	if out == nil {
+		return args
+	}
+	return out
+}
+
 // secretFileMax is the longest secret --passphrase-file / --password-file may
 // hold (TODO #396).
 const secretFileMax = 1024
@@ -1197,12 +1227,21 @@ const secretFileMax = 1024
 // bytes.  stdinTaken refuses `-` when another input already reads stdin.
 func resolveSecret(fs *flag.FlagSet, cmd, name string, path *string, stdinTaken bool) {
 	fileFlag := name + "-file"
-	if !isSet(fs, fileFlag) {
-		return
-	}
 	fail := func(msg string) {
 		fmt.Fprintf(os.Stderr, "%s: %s\n", cmd, msg)
 		os.Exit(1)
+	}
+	// TODO #467/#469: --NAME without a value prompts for it, twice when the
+	// secret is being set.
+	if isSet(fs, name) && fs.Lookup(name).Value.String() == promptSentinel {
+		if isSet(fs, fileFlag) {
+			fail(fmt.Sprintf("give only one of --%s or --%s", name, fileFlag))
+		}
+		_ = fs.Set(name, promptSecret(cmd, name, confirmSecret[cmd]))
+		return
+	}
+	if !isSet(fs, fileFlag) {
+		return
 	}
 	if isSet(fs, name) {
 		fail(fmt.Sprintf("give only one of --%s or --%s", name, fileFlag))
@@ -6350,9 +6389,14 @@ func cmdPakeRegister(args []string) {
 	}
 	// TODO #376: a record is never written under a password nobody chose.
 	// Before #376 an omitted or empty --password registered "demo-password".
+	// TODO #467/#469: omitted, it is asked for on a terminal, twice, as in the
+	// Python CLI; off a terminal it is still required.
 	if !isSet(fs, "password") {
-		fmt.Fprintln(os.Stderr, "pake-register: --password required")
-		os.Exit(1)
+		if !isTerminal(os.Stdin) {
+			fmt.Fprintln(os.Stderr, "pake-register: --password required (stdin is not a terminal to prompt on)")
+			os.Exit(1)
+		}
+		*pwF = promptSecret("pake-register", "password", true)
 	}
 	if *pwF == "" {
 		fmt.Fprintln(os.Stderr, "pake-register: --password must not be empty")
@@ -6491,7 +6535,9 @@ func digestValue(cmd string, digest *string) {
 // carry.  Only the notes are hand-written, so the list cannot drift from
 // dispatch again (TODO #339).
 func usage(w io.Writer) {
-	fmt.Fprint(w, "Usage: herradura_cli_go <command> [options]\n\n")
+	fmt.Fprint(w, "Usage: herradura_cli_go <command> [options]\n")
+	fmt.Fprint(w, "       herradura_cli_go shell   (or no arguments, on a terminal: the\n"+
+		"                                 interactive shell, TODO #469)\n\n")
 	fmt.Fprint(w, helpSynopsis)
 	fmt.Fprint(w, `
 Notes:
@@ -8323,6 +8369,7 @@ required):
                        --pubout --text
   rand                 --bytes --hex --out --personalization --reseed --seed
                        --state
+  shell                (no flags)
   sign                 --algo --digest --in --key --out --ring --rounds
                        --algo: hpks hpks-nl hpks-stern rnl-sigma nl-zkboo
                                nl-zkbpp hpks-xmss hpks-wots hpks-ring
@@ -8907,9 +8954,19 @@ func cmdThresholdVerify(args []string) {
 }
 
 func main() {
+	// TODO #469: a bare call starts the shell only when stdin AND stdout are
+	// terminals; otherwise it prints the usage on stderr and exits 2, as the
+	// Python and C CLIs do (it exited 1 before v24.1.0).  `-i` /
+	// `--interactive` alone asks for the shell.
 	if len(os.Args) < 2 {
+		if isTerminal(os.Stdin) && isTerminal(os.Stdout) {
+			os.Exit(shellRun())
+		}
 		usage(os.Stderr)
-		os.Exit(1)
+		os.Exit(2)
+	}
+	if len(os.Args) == 2 && (os.Args[1] == "-i" || os.Args[1] == "--interactive") {
+		os.Exit(shellRun())
 	}
 	if os.Args[1] == "--help" || os.Args[1] == "-h" {
 		usage(os.Stdout)
@@ -8970,6 +9027,8 @@ func main() {
 		cmdCredProve(rest)
 	case "cred-verify":
 		cmdCredVerify(rest)
+	case "shell":
+		cmdShell(rest)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", cmd)
 		usage(os.Stderr)

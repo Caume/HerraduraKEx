@@ -3098,6 +3098,10 @@ two command lines behave differently on a terminal (TODO #467):
   starts the shell; off a terminal it now prints usage on **stderr** and exits **2**
   (v24.0.0: usage on stdout, exit 0).  `--help` / `-h` still print on stdout and exit 0.
   Its secret flags given without a value prompt or are refused as above; before, C
-  refused `--passphrase` at the end of a line as `needs a value` (exit 2), and took
-  the next flag as the passphrase when one followed.
-- **The Go and Java CLIs are unchanged** until TODOs #469 and #470 bring the shell to them.
+  refused them as `needs a value` (exit 2), at the end of a line or followed by a flag
+  the subcommand knows.
+- **The Go CLI changes the same way (TODO #469).**  A bare `herradura_cli_go` on a
+  terminal starts the shell; off a terminal it prints usage on stderr and now exits **2**
+  (v24.0.0: exit 1).  Its secret flags given without a value prompt or are refused as
+  above, where it refused them as `needs a value` (exit 2).
+- **The Java CLI is unchanged** until TODO #470 brings the shell to it.

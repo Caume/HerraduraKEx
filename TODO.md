@@ -8,16 +8,6 @@
 
 New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
-### #469: Port the interactive shell and one-shot secret prompts to the Go CLI
-
-As #468, for `herradura_cli_go`:
-- No `golang.org/x/term`: use `syscall` termios, or plain line mode with echo
-  switched off for secrets.
-- The bare exit status becomes 2 off a terminal; Go exits 1 today.
-- Choices come from the generated flag table region of `herradura_cli.go`.
-
-Status: **OPEN**
-
 ### #470: Port the interactive shell and one-shot secret prompts to the Java CLI
 
 As #468, for `herradurakex.HerraduraCli`, through `System.console()`:

@@ -485,7 +485,7 @@ jobs:
                    CliTest/test_secret_files.sh CliTest/test_rnl_responder_ephemeral.sh \
                    CliTest/test_rnl_kem.sh CliTest/test_threshold_nonce_burn.sh \
                    CliTest/test_threshold_respond_checks.sh \
-                   CliTest/test_shell.sh; do   # Python + C shells (TODO #467, #468)
+                   CliTest/test_shell.sh; do   # Python, C and Go shells (TODO #467-#469)
             echo "=== $f ==="
             bash "$f"
           done

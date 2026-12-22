@@ -31339,3 +31339,29 @@ filter, echo redaction, echo-off, `NO_COLOR`), and the C shell is clean under AS
 (#469, #470) have it.
 
 Status: **DONE v24.1.0** — the interactive shell and one-shot secret prompts in the C CLI; a bare C call off a terminal exits 2.
+
+### #469: Port the interactive shell and one-shot secret prompts to the Go CLI
+
+As #468, for `herradura_cli_go`:
+- No `golang.org/x/term`: use `syscall` termios, or plain line mode with echo
+  switched off for secrets.
+- The bare exit status becomes 2 off a terminal; Go exits 1 today.
+- Choices come from the generated flag table region of `herradura_cli.go`.
+
+**Resolution:** `HerraduraCli/herradura_shell.go`, with the terminal in build-tagged
+`herradura_tty_*.go` files (Linux `TCGETS`, macOS/BSD `TIOCGETA`, a no-terminal fallback
+elsewhere) through `syscall` alone.  Go cannot fork, so each action re-runs the binary
+on that action's arguments.  That would put a secret typed on a shell line in the
+child's argv, which a process listing shows, so the shell hands it over on fd 3
+(`--passphrase-file /dev/fd/3`); checked against `/proc/*/cmdline` while a slow
+`genpkey` ran, and by a new `test_shell.sh` check that the key it made decrypts with
+it.  The tables are a generated region of `herradura_shell.go` (`shellCmds`,
+`shellProtocols`), from a new `extract_bool_flags_go`.  `markSecretPrompts` runs inside
+`parseArgs`, where the subcommand's own flag set says what is a flag.  `build_go.sh`
+names the files and picks the platform's tty set, because a file list ignores build
+tags and `go build .` refuses the C sources beside it.  `test_shell.sh` passes 48/0
+against Python, C and Go; the four mutations fire against Go; `go vet` is clean and
+the CLI cross-builds for macOS, FreeBSD and Windows.  `shell` stays in
+`CLI_SUBCOMMAND_PARITY`, now `("c", "go", "python")`, until Java (#470) has it.
+
+Status: **DONE v24.1.0** — the interactive shell and one-shot secret prompts in the Go CLI; a bare Go call off a terminal exits 2.

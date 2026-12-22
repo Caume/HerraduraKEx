@@ -37,7 +37,18 @@ echo "  Compiling tests..."
 echo "    -> ${TESTS_DIR}/${TESTS_BIN}"
 
 echo "  Compiling CLI..."
-(cd "${CLI_DIR}" && go build -o "${CLI_BIN}" herradura_cli.go)
+# TODO #469: the CLI is herradura_cli.go plus the shell (herradura_shell.go) and
+# its terminal layer, one herradura_tty_*.go set per platform.  A file list, not
+# the package: HerraduraCli/ also holds the C CLI, which `go build .` refuses.  A
+# file list ignores build tags, so the platform's files are chosen here; the tags
+# in them say the same for go vet and editors.
+case "$(go env GOOS)" in
+    linux)                                     TTY_GO="herradura_tty_unix.go herradura_tty_linux.go" ;;
+    darwin|freebsd|netbsd|openbsd|dragonfly)   TTY_GO="herradura_tty_unix.go herradura_tty_bsd.go" ;;
+    *)                                         TTY_GO="herradura_tty_other.go" ;;
+esac
+# shellcheck disable=SC2086
+(cd "${CLI_DIR}" && go build -o "${CLI_BIN}" herradura_cli.go herradura_shell.go ${TTY_GO})
 echo "    -> ${CLI_DIR}/${CLI_BIN}"
 
 echo ""
