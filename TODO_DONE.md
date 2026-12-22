@@ -31309,6 +31309,10 @@ so the untouched nonce shows the decline only together with the check that the
 question was asked.  Its accepting control shows that the run goes ahead once the
 answer is yes.  C, Go and Java: TODOs #468, #469 and #470.
 
+
+**Reworked by #471 (same PR, v24.1.0):** the shell moves to one architecture shared by
+all four CLIs.  Its strings and tables are generated from one source; the line editor
+replaces `readline` with the shared termios editor; actions still run in-process.
 Status: **DONE v24.1.0** — `herradura.py shell` / `-i` / bare on a terminal; one-shot secret prompts; blue theme and wordmark; Python only, ports in #468–#470.
 
 ### #468: Port the interactive shell and one-shot secret prompts to the C CLI
@@ -31338,6 +31342,10 @@ filter, echo redaction, echo-off, `NO_COLOR`), and the C shell is clean under AS
 `shell` stays in `CLI_SUBCOMMAND_PARITY`, now `("c", "python")`, until Go and Java
 (#469, #470) have it.
 
+
+**Reworked by #471 (same PR, v24.1.0):** C keeps fork-without-exec, now justified by
+its static secret buffers (a child's memory is discarded), with its tables and strings
+generated from the one shell source shared by all four CLIs.
 Status: **DONE v24.1.0** — the interactive shell and one-shot secret prompts in the C CLI; a bare C call off a terminal exits 2.
 
 ### #469: Port the interactive shell and one-shot secret prompts to the Go CLI
@@ -31364,4 +31372,23 @@ against Python, C and Go; the four mutations fire against Go; `go vet` is clean 
 the CLI cross-builds for macOS, FreeBSD and Windows.  `shell` stays in
 `CLI_SUBCOMMAND_PARITY`, now `("c", "go", "python")`, until Java (#470) has it.
 
+
+**Reworked by #471 (same PR, v24.1.0):** the Go shell's re-run of its own binary, and
+the fd-3 secret hand-over it needed, are replaced by in-process actions behind one exit
+hook (`os.Exit` and `flag.ExitOnError` routed through it).
 Status: **DONE v24.1.0** — the interactive shell and one-shot secret prompts in the Go CLI; a bare Go call off a terminal exits 2.
+
+### #470: Port the interactive shell and one-shot secret prompts to the Java CLI
+
+As #468, for `herradurakex.HerraduraCli`, through `System.console()`:
+- This closes Java's prompting gap: `pake-register` refuses today with "interactive
+  prompting is not supported by this Java CLI".
+- The bare exit status becomes 2 off a terminal; Java exits 1 today.
+- Choices come from `CliFlagTable.java` and `KeyLabelTable.java`.
+
+**Superseded by #471.**  Porting the shell to one CLI at a time let the ports drift:
+each carried its own copy of the theme, confirmation texts and slash-command help, and
+the Go port re-ran its own binary for every action.  #471 redesigns the shell for all
+four CLIs at once, and the Java shell is built there, on the shared contract.
+
+Status: **DEPRECATED** — folded into #471, which builds the Java shell with the other three.
