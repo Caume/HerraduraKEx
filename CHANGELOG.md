@@ -55,7 +55,7 @@ stdin; `--FLAG-file -` remains the way to pipe a secret in.
 
 ### Tests and checks
 
-- New `CliTest/test_shell.sh` (46 checks), run in the Python CLI job.  It drives the
+- New `CliTest/test_shell.sh` (47 checks), run in the Python CLI job.  It drives the
   real shell under a pty and covers:
   - byte-identical outputs to the one-shot commands;
   - guided offers and completion;
@@ -67,7 +67,11 @@ stdin; `--FLAG-file -` remains the way to pipe a secret in.
   - one-time-state and overwrite confirmations, each with an accepting control;
   - the one-shot prompts.
 
-  The test fails as it should with the history filter, the masking, echo-off or
+  Confirmation questions print on their own line before a short `Continue? [y/N]`
+  prompt.  With `TERM` unset (as in CI), readline scrolls a prompt wider than the
+  terminal sideways and hides its start.  A secret that argparse takes although it
+  starts with `-` (`-`, a negative number) is redacted and kept out of history like
+  any other.  The test fails as it should with the history filter, the masking, echo-off or
   `NO_COLOR` disabled in turn.
 - `spec/generate_spec.py`: `shell` is filed in `CLI_SUBCOMMAND_PARITY` (Python only,
   acknowledged: the other CLIs follow in TODOs #468–#470) and in

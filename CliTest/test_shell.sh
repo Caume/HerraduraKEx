@@ -135,6 +135,7 @@ session main "$W" "{\"HERRADURA_HISTORY\": \"$HIST\", \"TERM\": \"xterm-256color
     "› |verify --in one.pub --sig sh.sig\n" \
     "› |dgst --in InlineMarker.txt --out nothing.dg\n" \
     "› |genpkey --passphrase InlineSecret2 --kdf-iterations 7 --out f.pem\n" \
+    "› |genpkey --passphrase -4242 --kdf-iterations 7 --out g.pem\n" \
     "› |genpkey --passphrase --kdf-iterations 7 --out e.pem\n" \
     "passphrase: |PromptSecret3\n" \
     "(again): |PromptSecret3\n" \
@@ -157,8 +158,11 @@ check $? "the equivalent command shows --passphrase-file - in place of a typed s
 ! grep '↳' <(plain "$TMP/main.out") | grep -q InlineSecret2
 check $? "the equivalent command never shows the typed secret"
 grep -q InlineMarker "$HIST"; check $? "control: a non-secret line from the same session is in the history"
-! grep -q -e InlineSecret2 -e PromptSecret3 "$HIST"
+! grep -q -e InlineSecret2 -e PromptSecret3 -e 4242 "$HIST"
 check $? "no secret reaches the history file"
+[ -s "$W/g.pem" ] && grep '↳' <(plain "$TMP/main.out") | grep -q 'genpkey --passphrase-file - --kdf-iterations 7 --out g.pem' \
+    && ! grep '↳' <(plain "$TMP/main.out") | grep -q 4242
+check $? "a secret argparse takes although it starts with '-' (-4242) is masked too"
 [ "$(stat -c %a "$HIST")" = 600 ]; check $? "the history file is narrowed to 0600"
 
 # ── 3. guided mode and completion ──────────────────────────────────────────

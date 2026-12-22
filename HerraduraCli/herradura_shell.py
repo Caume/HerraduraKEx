@@ -226,18 +226,31 @@ def flag_value(tokens, flag):
     return None
 
 
+_NEGATIVE_NUMBER = re.compile(r"^-\d+$|^-\d*\.\d+$")
+
+
+def _is_value(tok):
+    """Whether argparse takes *tok* as the value of the flag before it: any
+    token not starting with '-', and also '-' itself and a negative number
+    (argparse's own rule, since no flag here looks like one)."""
+    return not tok.startswith("-") or tok == "-" or bool(_NEGATIVE_NUMBER.match(tok))
+
+
 def carries_secret(tokens):
-    """True when a secret flag is given WITH a value on the line."""
+    """True when a secret flag is given WITH a value on the line.  An
+    abbreviation needs no case: every prefix of --passphrase / --password is
+    also one of --passphrase-file / --password-file, which argparse refuses
+    as ambiguous."""
     for i, t in enumerate(tokens):
         for f in SECRET_FLAGS:
             if t.startswith(f + "="):
                 return True
-            if t == f and i + 1 < len(tokens) and not tokens[i + 1].startswith("-"):
+            if t == f and i + 1 < len(tokens) and _is_value(tokens[i + 1]):
                 return True
     return False
 
 
-def mask_secrets(tokens):
+def redact_argv(tokens):
     """The equivalent command never shows a typed secret: `--FLAG value`
     becomes `--FLAG-file -`, the scriptable way to pass it."""
     out, i = [], 0
@@ -247,7 +260,7 @@ def mask_secrets(tokens):
         for f in SECRET_FLAGS:
             if t.startswith(f + "="):
                 hit = (f, 1)
-            elif t == f and i + 1 < len(tokens) and not tokens[i + 1].startswith("-"):
+            elif t == f and i + 1 < len(tokens) and _is_value(tokens[i + 1]):
                 hit = (f, 2)
         if hit:
             out += [hit[0] + "-file", "-"]
@@ -486,7 +499,11 @@ class Shell:
         return ans.strip()
 
     def confirm(self, text):
-        ans = self.ask(self.theme.paint("warn", text) + " [y/N] ")
+        """The question on its own line, then a short prompt: readline
+        scrolls a prompt wider than the terminal sideways, hiding its start
+        (TERM unset or dumb)."""
+        self.say(text, "warn")
+        ans = self.ask("  Continue? [y/N] ")
         return ans is not None and ans.lower() in ("y", "yes")
 
     # ── completion ─────────────────────────────────────────────────────
@@ -779,12 +796,12 @@ class Shell:
             nonce = flag_value(argv, "--nonce")
             if nonce and not self.confirm(
                     f"  threshold-respond consumes {nonce}: it answers this one session "
-                    "and can never be used again. Continue?"):
+                    "and can never be used again."):
                 return False
         if cmd == "sign" and flag_value(argv, "--algo") in ONE_TIME_ALGOS:
             key = flag_value(argv, "--key")
             if not self.confirm(f"  this uses one-time signing state for {key} "
-                                f"({key}.idx); a used leaf is never reused. Continue?"):
+                                f"({key}.idx); a used leaf is never reused."):
                 return False
         for a in self.model.actions(cmd):
             flag = next((s for s in a.option_strings if s.startswith("--")), "")
@@ -792,13 +809,13 @@ class Shell:
                 continue
             path = flag_value(argv, flag)
             if path and path != "-" and os.path.exists(path):
-                if not self.confirm(f"  {flag} {path} exists and will be overwritten. Continue?"):
+                if not self.confirm(f"  {flag} {path} exists and will be overwritten."):
                     return False
         return True
 
     def run(self, argv, typed):
         if argv != typed:
-            self.say("  ↳ herradura " + shlex.join(mask_secrets(argv)), "hint")
+            self.say("  ↳ herradura " + shlex.join(redact_argv(argv)), "hint")
         real_out, real_err = sys.stdout, sys.stderr
         spinner = Spinner(self.theme, argv[0], real_err)
         sys.stdout = _Stream(real_out, spinner.stop, self.theme, "out")
