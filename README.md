@@ -182,7 +182,7 @@ python3 "Herradura cryptographic suite.py"
 python3 CryptosuiteTests/Herradura_tests.py
 
 # The CLI's interactive shell: guided prompts, completion, session defaults
-python3 HerraduraCli/herradura.py
+python3 HerraduraCli/herradura.py      # or ./HerraduraCli/herradura_cli
 ```
 
 ### Package managers
@@ -339,7 +339,8 @@ CryptosuiteTests/
   Herradura_tests.{c,go,py,s,asm,ino}              — security tests & benchmarks
   go.mod
 HerraduraCli/                                       — Python CLI (genpkey/pkey/kex/enc/dec/sign/verify)
-                                                      and its interactive shell (herradura_shell.py)
+                                                      and its interactive shell (herradura_shell.py;
+                                                      the C CLI's is herradura_shell.h)
 Mcp/                                                 — MCP server exposing the CLI as agent-callable
                                                       tools (stdlib-only, no external dependency);
                                                       see Mcp/README.md for the trust model

@@ -428,8 +428,7 @@ jobs:
                    CliTest/test_encrypted_pem.sh CliTest/test_hybrid_kex.sh CliTest/test_keygen.sh \
                    CliTest/test_oprf.sh CliTest/test_pake.sh \
                    CliTest/test_sign.sh CliTest/test_signfile.sh CliTest/test_threshold_sign.sh \
-                   CliTest/test_vectors.sh CliTest/test_zkp_nl.sh CliTest/test_zkp_rnl.sh \
-                   CliTest/test_shell.sh; do
+                   CliTest/test_vectors.sh CliTest/test_zkp_nl.sh CliTest/test_zkp_rnl.sh; do
             echo "=== $f ==="
             bash "$f"
           done
@@ -485,7 +484,8 @@ jobs:
                    CliTest/test_key_params.sh CliTest/test_file_modes.sh \
                    CliTest/test_secret_files.sh CliTest/test_rnl_responder_ephemeral.sh \
                    CliTest/test_rnl_kem.sh CliTest/test_threshold_nonce_burn.sh \
-                   CliTest/test_threshold_respond_checks.sh; do
+                   CliTest/test_threshold_respond_checks.sh \
+                   CliTest/test_shell.sh; do   # Python + C shells (TODO #467, #468)
             echo "=== $f ==="
             bash "$f"
           done

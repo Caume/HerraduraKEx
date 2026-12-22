@@ -31310,3 +31310,32 @@ question was asked.  Its accepting control shows that the run goes ahead once th
 answer is yes.  C, Go and Java: TODOs #468, #469 and #470.
 
 Status: **DONE v24.1.0** — `herradura.py shell` / `-i` / bare on a terminal; one-shot secret prompts; blue theme and wordmark; Python only, ports in #468–#470.
+
+### #468: Port the interactive shell and one-shot secret prompts to the C CLI
+
+TODO #467 shipped them in the Python CLI (`HerraduraCli/herradura_shell.py`, v24.1.0).
+Bring the same behaviour to `herradura_cli.c`:
+- `shell`, `-i`, and a bare launch when stdin AND stdout are terminals.
+- The bare exit status becomes 2 off a terminal, to match Python; C exits 0 today.
+- Secret flags given without a value prompt with echo off (termios; no GNU readline).
+- The same slash commands, guided mode, `↳` echo, history rules, theme and logo.
+
+Choices come from the generated tables (`cli_flag_table.h`, `key_label_table.h`).
+Drop `shell` from `CLI_SUBCOMMAND_PARITY` once all four CLIs have it, and extend
+`CliTest/test_shell.sh` to run its checks against this CLI.
+
+**Resolution:** `HerraduraCli/herradura_shell.h`, included by `herradura_cli.c`.  `main`
+became `hkx_oneshot` (the one-shot path) plus the entry logic; each shell action runs
+`hkx_oneshot` in a forked child, because the C CLI ends every error with `exit()`.  The
+shell's choices are generated: `spec/generate_spec.py` reads the Python `build_parser()`
+and the spec into `HKX_SHELL_CMDS` and `HKX_PROTOCOLS` in `cli_flag_table.h`.  A secret
+flag without a value is rewritten in argv to the `HKX_PROMPT` sentinel (compared by
+pointer, so no typed value can match it), which `secret_arg` turns into an echo-off
+prompt.  `CliTest/test_shell.sh` now takes the CLI as its argument and runs all 47 checks
+against both; with no argument it runs both and fails if C is not built.  It moved to the
+cross-CLI interop job, which builds C.  The same four mutations fire against C (history
+filter, echo redaction, echo-off, `NO_COLOR`), and the C shell is clean under ASan/UBSan.
+`shell` stays in `CLI_SUBCOMMAND_PARITY`, now `("c", "python")`, until Go and Java
+(#469, #470) have it.
+
+Status: **DONE v24.1.0** — the interactive shell and one-shot secret prompts in the C CLI; a bare C call off a terminal exits 2.

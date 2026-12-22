@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# test_shell.sh -- the Python CLI's interactive shell and one-shot secret
-# prompts (TODO #467), driven under a pseudo-terminal (Python's stdlib pty).
+# test_shell.sh [python|c] -- the interactive shell and one-shot secret
+# prompts (TODO #467 Python, #468 C), driven under a pseudo-terminal (Python's
+# stdlib pty).  With no argument it runs every check against each CLI that has
+# the shell; a CLI that is not built fails the run (lib_build.sh, TODO #370).
 #
 # What it holds:
 #   - Equivalence: what the shell writes is what the one-shot command writes
@@ -24,6 +26,28 @@ set -uo pipefail
 SCRIPT_DIR="$(dirname "$0")"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 PY="$ROOT/HerraduraCli/herradura.py"
+
+if [ $# -eq 0 ]; then
+    . "$SCRIPT_DIR/lib_build.sh"
+    hkx_require_built c
+    rc=0
+    for t in python c; do
+        echo "=== $t ==="
+        bash "$0" "$t" || rc=1
+    done
+    exit $rc
+fi
+
+# The CLI under test, its name in the echoed one-shot command, and the first
+# line of its usage text.
+case "$1" in
+    python) CLI=(python3 "$PY"); NAME=herradura; USAGE_RE='^usage: herradura' ;;
+    c)      CLI=("${HKX_C_CLI:-$ROOT/HerraduraCli/herradura_cli}"); NAME=herradura_cli
+            USAGE_RE='^Herradura Cryptographic Suite CLI' ;;
+    *)      echo "usage: $0 [python|c]" >&2; exit 2 ;;
+esac
+CLI_JSON=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "${CLI[@]}")
+export CLI_JSON
 
 TMP=$(mktemp -d)
 [ -n "${HKX_KEEP_TMP:-}" ] && echo "keeping $TMP" || trap 'rm -rf "$TMP"' EXIT
@@ -96,12 +120,12 @@ session() {
 import json, sys
 path, cwd, envj, cols = sys.argv[1:5]
 steps = [s.split("|", 1) for s in sys.argv[5:]]
-argv = ["python3", "%PY%"] + (json.loads(envj).pop("_args", []))
+import os
+argv = json.loads(os.environ["CLI_JSON"]) + (json.loads(envj).pop("_args", []))
 env = json.loads(envj); env.pop("_args", None)
 json.dump({"argv": argv, "cwd": cwd, "env": env, "cols": int(cols), "steps": steps},
           open(path, "w"))
 EOF
-    sed -i "s#%PY%#$PY#" "$TMP/$name.json"
     local rc=0
     python3 "$TMP/drive.py" "$TMP/$name.json" "$TMP/$name.out" || rc=$?
     echo "$rc" > "$TMP/$name.rc"
@@ -116,9 +140,9 @@ printf 'hello shell\n' > "$W/m.txt"
 printf 'pw-file-secret\n' > "$W/pw"
 
 # ── 1. accept controls: the one-shot CLI, outside any shell ────────────────
-python3 "$PY" genpkey --algo hpks --out "$W/a.pem" 2>/dev/null
-python3 "$PY" pkey --in "$W/a.pem" --pubout --out "$W/one.pub"
-python3 "$PY" dgst --in "$W/m.txt" --out "$W/one.dg"
+"${CLI[@]}" genpkey --algo hpks --out "$W/a.pem" 2>/dev/null
+"${CLI[@]}" pkey --in "$W/a.pem" --pubout --out "$W/one.pub"
+"${CLI[@]}" dgst --in "$W/m.txt" --out "$W/one.dg"
 [ -s "$W/one.pub" ] && [ -s "$W/one.dg" ]; check $? "one-shot pkey --pubout and dgst write their outputs (the controls)"
 
 # ── 2. a working session: defaults, guided --out, equivalence ──────────────
@@ -143,14 +167,14 @@ session main "$W" "{\"HERRADURA_HISTORY\": \"$HIST\", \"TERM\": \"xterm-256color
 [ "$(cat "$TMP/main.rc")" = 0 ]; check $? "shell session ran every step and exited 0"
 cmp -s "$W/one.pub" "$W/sh.pub"; check $? "equivalence: shell pkey --pubout is byte-identical to one-shot"
 cmp -s "$W/one.dg" "$W/sh.dg"; check $? "equivalence: shell dgst is byte-identical to one-shot"
-python3 "$PY" verify --algo hpks --pubkey "$W/one.pub" --in "$W/m.txt" --sig "$W/sh.sig" >/dev/null 2>&1
+"${CLI[@]}" verify --algo hpks --pubkey "$W/one.pub" --in "$W/m.txt" --sig "$W/sh.sig" >/dev/null 2>&1
 check $? "a signature made in the shell from /use and /algo defaults verifies one-shot"
-has main "↳ herradura sign --in m.txt --algo hpks --key a.pem --out sh.sig"
+has main "↳ $NAME sign --in m.txt --algo hpks --key a.pem --out sh.sig"
 check $? "the filled-in sign line is echoed as its one-shot command"
 has main "Signature OK"; check $? "verify from session defaults prints Signature OK"
 has main "✗ exit 1"; check $? "a failing verify reports its exit status and returns to the prompt"
 [ -s "$W/e.pem" ] && [ -s "$W/f.pem" ]; check $? "prompted and typed passphrases both produce encrypted keys"
-python3 "$PY" pkey --decrypt --passphrase-file <(printf 'PromptSecret3\n') --in "$W/e.pem" --out "$W/e.plain" 2>/dev/null
+"${CLI[@]}" pkey --decrypt --passphrase-file <(printf 'PromptSecret3\n') --in "$W/e.pem" --out "$W/e.plain" 2>/dev/null
 check $? "the prompted passphrase is the one the key was encrypted under"
 ! has main "PromptSecret3"; check $? "a prompted passphrase is never echoed to the terminal"
 grep '↳' <(plain "$TMP/main.out") | grep -q 'genpkey --passphrase-file - --kdf-iterations 7 --out f.pem --algo hpks'
@@ -204,7 +228,8 @@ session state "$W" "{\"HERRADURA_HISTORY\": \"$TMP/h3\", \"_args\": [\"shell\"]}
 [ "$(cat "$TMP/state.rc")" = 0 ]; check $? "state session ran every step"
 has state "consumes n.pem"; check $? "threshold-respond asks before consuming the nonce"
 cmp -s "$W/n.pem" "$W/n.orig"; check $? "declining (and the failing accepted run) leaves the nonce file untouched"
-has state "c1: No such file"; check $? "control: accepting runs threshold-respond (here it fails on the missing inputs)"
+has state "cannot open: ag" || has state "c1: No such file"
+check $? "control: accepting runs threshold-respond (here it fails on the missing inputs)"
 has state "old.dg exists and will be overwritten"; check $? "an existing --out asks before overwriting"
 cmp -s "$W/old.dg" "$W/one.dg"; check $? "accepting the overwrite writes the digest; declining had not"
 
@@ -237,17 +262,18 @@ o true | grep -q $'\e\[38;2;34;211;238mSignature OK'; check $? "the verdict keep
 session bare "$W" "{\"HERRADURA_HISTORY\": \"$TMP/h5\"}" 100 "› |/exit\n"
 [ "$(cat "$TMP/bare.rc")" = 0 ] && has bare "/help for commands"
 check $? "bare herradura on a terminal starts the shell"
-rc=0; python3 "$PY" < /dev/null > "$TMP/bare.stdout" 2> "$TMP/bare.stderr" || rc=$?
-[ "$rc" = 2 ] && [ ! -s "$TMP/bare.stdout" ] && grep -q '^usage: herradura' "$TMP/bare.stderr"
+rc=0; "${CLI[@]}" < /dev/null > "$TMP/bare.stdout" 2> "$TMP/bare.stderr" || rc=$?
+[ "$rc" = 2 ] && [ ! -s "$TMP/bare.stdout" ] && grep -qE "$USAGE_RE" "$TMP/bare.stderr"
 check $? "bare herradura from a pipe: usage on stderr, exit 2, nothing on stdout"
 # stdin a terminal, stdout a file: still no shell.
-rc=0; python3 - "$PY" "$TMP/redir.stdout" <<'EOF2' || rc=$?
-import os, pty, sys
+rc=0; python3 - "$TMP/redir.stdout" <<'EOF2' || rc=$?
+import json, os, pty, sys
+argv = json.loads(os.environ["CLI_JSON"])
 pid, fd = pty.fork()
 if pid == 0:
-    out = os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    out = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.dup2(out, 1)
-    os.execvp("python3", ["python3", sys.argv[1]])
+    os.execvp(argv[0], argv)
 while True:
     try:
         if not os.read(fd, 4096):
@@ -258,7 +284,7 @@ sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
 EOF2
 [ "$rc" = 2 ] && [ ! -s "$TMP/redir.stdout" ]
 check $? "bare herradura with stdout redirected: exit 2, no shell"
-rc=0; python3 "$PY" shell < /dev/null > /dev/null 2> "$TMP/sh.err" || rc=$?
+rc=0; "${CLI[@]}" shell < /dev/null > /dev/null 2> "$TMP/sh.err" || rc=$?
 [ "$rc" != 0 ] && grep -q "must both be terminals" "$TMP/sh.err"
 check $? "herradura shell off a terminal is refused by name"
 
@@ -275,12 +301,12 @@ session os_use "$W" "{\"_args\": [\"pkey\", \"--decrypt\", \"--passphrase\", \"-
     "passphrase: |Os1\n"
 [ "$(cat "$TMP/os_use.rc")" = 0 ] && grep -q 'BEGIN HERRADURA HPKS PRIVATE KEY' "$W/os.plain"
 check $? "one-shot pkey --decrypt --passphrase prompts once and decrypts"
-rc=0; printf 'Os1\n' | python3 "$PY" pkey --decrypt --passphrase-file - --in "$W/os.pem" --out "$W/os.p2" 2>/dev/null || rc=$?
+rc=0; printf 'Os1\n' | "${CLI[@]}" pkey --decrypt --passphrase-file - --in "$W/os.pem" --out "$W/os.p2" 2>/dev/null || rc=$?
 [ "$rc" = 0 ]; check $? "control: --passphrase-file - reads the secret from a pipe"
-rc=0; printf 'Os1\n' | python3 "$PY" pkey --decrypt --passphrase --in "$W/os.pem" --out "$W/os.p3" 2> "$TMP/os.err" || rc=$?
+rc=0; printf 'Os1\n' | "${CLI[@]}" pkey --decrypt --passphrase --in "$W/os.pem" --out "$W/os.p3" 2> "$TMP/os.err" || rc=$?
 [ "$rc" = 1 ] && [ ! -e "$W/os.p3" ] && grep -q "given without a value and stdin is not a terminal" "$TMP/os.err"
 check $? "--passphrase without a value off a terminal is refused by name, never read from the pipe"
 
 echo
-echo "Results: $PASS PASS / $FAIL FAIL"
+echo "Results ($1): $PASS PASS / $FAIL FAIL"
 [ "$FAIL" = 0 ]

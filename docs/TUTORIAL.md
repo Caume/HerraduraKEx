@@ -200,10 +200,10 @@ python3 docs/examples/python/hello_herradura.py
 
 See [`docs/examples/python/hello_herradura.py`](examples/python/hello_herradura.py).
 
-### Interactive shell (Python CLI)
+### Interactive shell (Python and C CLIs)
 
-Run the Python CLI with no arguments on a terminal, or as `herradura.py shell`, for an
-interactive shell (TODO #467).  Lines are ordinary subcommands; the shell adds session
+Run the Python or C CLI with no arguments on a terminal, or as `herradura.py shell` /
+`herradura_cli shell`, for an interactive shell (TODO #467, #468).  Lines are ordinary subcommands; the shell adds session
 defaults, guided prompts for flags left out, Tab completion, and a spinner for slow
 operations:
 
@@ -235,7 +235,8 @@ echo off, in the shell and in one-shot use alike (twice when the secret is being
 A line that carries a typed secret is kept out of the history file
 (`~/.herradura_history`, mode 0600, or `$HERRADURA_HISTORY`), and the `↳` line shows
 `--passphrase-file -` in its place.  Colours follow the terminal (truecolor, 256 or
-16); `NO_COLOR` turns them off.  The C, Go and Java CLIs do not have the shell yet.
+16); `NO_COLOR` turns them off.  The C shell behaves the same, with `↳ herradura_cli`
+in its echo; the Go and Java CLIs do not have the shell yet.
 
 ---
 

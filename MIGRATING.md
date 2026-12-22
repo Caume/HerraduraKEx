@@ -3094,4 +3094,10 @@ two command lines behave differently on a terminal (TODO #467):
 - **`herradura.py shell`** is a new subcommand (also `-i`), refused off a terminal.  It
   writes `~/.herradura_history` (mode 0600; `$HERRADURA_HISTORY` moves it), which
   never holds a line with a typed secret.
-- **The C, Go and Java CLIs are unchanged** until their own TODOs bring the shell to them.
+- **The C CLI changes the same way (TODO #468).**  A bare `herradura_cli` on a terminal
+  starts the shell; off a terminal it now prints usage on **stderr** and exits **2**
+  (v24.0.0: usage on stdout, exit 0).  `--help` / `-h` still print on stdout and exit 0.
+  Its secret flags given without a value prompt or are refused as above; before, C
+  refused `--passphrase` at the end of a line as `needs a value` (exit 2), and took
+  the next flag as the passphrase when one followed.
+- **The Go and Java CLIs are unchanged** until TODOs #469 and #470 bring the shell to them.

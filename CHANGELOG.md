@@ -53,9 +53,40 @@ entries that differ; `pake-register`'s existing prompt for an omitted `--passwor
 asks twice too.  Off a terminal they are refused by name and nothing is read from
 stdin; `--FLAG-file -` remains the way to pipe a secret in.
 
+### Added — TODO #468: the shell and the secret prompts in the C CLI
+
+`herradura_cli` gains the same shell, in `HerraduraCli/herradura_shell.h` (included by
+`herradura_cli.c`, so `build_c.sh` is unchanged; no new dependency).
+
+- **One code path:** `main` is split into `hkx_oneshot(argc, argv)`, the whole one-shot
+  path, and the entry logic.  Each shell action runs `hkx_oneshot` in a forked child,
+  so the C CLI's `exit()`-based error handling ends the action, not the shell.  The
+  child's output comes back through a pipe, so the spinner stands aside on the first
+  byte and verdict lines take their colour; its stdin stays the terminal for prompts.
+- **Generated, not listed:** `spec/generate_spec.py` now emits `HKX_SHELL_CMDS` (each
+  subcommand's help, required flags and the `--algo` tags C dispatches, read from the
+  Python `build_parser()`) and `HKX_PROTOCOLS` (for `/explain`) into
+  `cli_flag_table.h`.  Flags come from `HKX_FLAG_SETS`, key fits from `HKX_KEY_SITES`.
+- **Line editor:** raw termios mode, with Tab completion, Up/Down history, Backspace,
+  Ctrl-U, Ctrl-W, Ctrl-C (cancel the line) and Ctrl-D (exit on an empty line).
+- **Same behaviour as the Python shell:** slash commands, guided mode, session defaults,
+  the `↳ herradura_cli ...` echo with secrets as `--FLAG-file -`, the history rules
+  (shared `~/.herradura_history`, 0600, written through `hkx_fopen_out`), the
+  confirmations, the colour tiers and the wordmark.
+- **One-shot prompts:** `--passphrase` / `--password` without a value (at the end of
+  the line, or followed by a flag the subcommand knows) prompt with echo off, twice where
+  the secret is being set, with the Python CLI's messages.  Off a terminal they are
+  refused by name and nothing is read.  The terminal is restored if a prompt is
+  interrupted.
+- **Bare call:** on a terminal it starts the shell; off one it prints usage on stderr
+  and exits 2, as Python does (it printed on stdout and exited 0).  `--help` is
+  unchanged (MIGRATING.md section 67).
+
 ### Tests and checks
 
-- New `CliTest/test_shell.sh` (47 checks), run in the Python CLI job.  It drives the
+- New `CliTest/test_shell.sh` (47 checks), run against both the Python and the C CLI
+  (`test_shell.sh python|c`; with no argument, both) in the cross-CLI interop job,
+  which builds C.  It drives the
   real shell under a pty and covers:
   - byte-identical outputs to the one-shot commands;
   - guided offers and completion;
@@ -72,9 +103,10 @@ stdin; `--FLAG-file -` remains the way to pipe a secret in.
   terminal sideways and hides its start.  A secret that argparse takes although it
   starts with `-` (`-`, a negative number) is redacted and kept out of history like
   any other.  The test fails as it should with the history filter, the masking, echo-off or
-  `NO_COLOR` disabled in turn.
-- `spec/generate_spec.py`: `shell` is filed in `CLI_SUBCOMMAND_PARITY` (Python only,
-  acknowledged: the other CLIs follow in TODOs #468–#470) and in
+  `NO_COLOR` disabled in turn, in each CLI.  The C shell also passes it under ASan and
+  UBSan.
+- `spec/generate_spec.py`: `shell` is filed in `CLI_SUBCOMMAND_PARITY` (Python and C,
+  acknowledged: Go and Java follow in TODOs #469 and #470) and in
   `UNFILED_CLI_SURFACE` (a utility, not a protocol).
 
 ## [24.0.0] - 2026-12-21

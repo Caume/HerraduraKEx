@@ -22,6 +22,10 @@
 #include "key_label_table.h"   /* TODO #366 */
 #include <sys/stat.h>          /* TODO #381: read_binary_file refuses a directory */
 #include <stdarg.h>            /* dievf */
+#ifndef _WIN32
+#include <termios.h>           /* TODO #467/#468: echo-off secret prompts, the shell */
+#include <signal.h>
+#endif
 
 /* ─────────────────────────────────────────────────────────────────────────────
  * I/O helpers
@@ -252,6 +256,113 @@ static int utf8_valid(const unsigned char *s, size_t n)
     return 1;
 }
 
+/* TODO #467/#468: the value get_arg returns for a secret flag given WITHOUT a
+ * value (mark_secret_prompts puts it in argv).  Compared by pointer, so no
+ * typed argument can be mistaken for it. */
+static const char HKX_PROMPT[] = "\001<prompt>";
+
+#ifndef _WIN32
+static struct termios hkx_tty_saved;
+static volatile sig_atomic_t hkx_tty_changed = 0;
+
+static void hkx_tty_restore(void)
+{
+    if (hkx_tty_changed) { tcsetattr(0, TCSADRAIN, &hkx_tty_saved); hkx_tty_changed = 0; }
+}
+
+/* Interrupted with echo off: put the terminal back, then die of the signal. */
+static void hkx_tty_on_signal(int sig)
+{
+    hkx_tty_restore();
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+/* One line from the terminal with echo off.  Returns its length, -1 at EOF,
+ * -2 when it is longer than cap - 1 bytes (the rest is read and dropped).
+ * *has_nul is set when the line held a NUL byte. */
+static long read_secret_line(const char *prompt, char *buf, size_t cap, int *has_nul)
+{
+    fputs(prompt, stderr);
+    fflush(stderr);
+    struct termios t;
+    int have_tty = tcgetattr(0, &t) == 0;
+    void (*old_int)(int) = SIG_DFL, (*old_term)(int) = SIG_DFL;
+    if (have_tty) {
+        hkx_tty_saved = t;
+        t.c_lflag &= (tcflag_t)~ECHO;
+        old_int = signal(SIGINT, hkx_tty_on_signal);
+        old_term = signal(SIGTERM, hkx_tty_on_signal);
+        hkx_tty_changed = 1;
+        tcsetattr(0, TCSADRAIN, &t);
+    }
+    size_t n = 0;
+    int c, over = 0, any = 0;
+    *has_nul = 0;
+    while ((c = getchar()) != EOF) {
+        any = 1;
+        if (c == '\n') break;
+        if (c == '\0') *has_nul = 1;
+        if (n + 1 < cap) buf[n++] = (char)c; else over = 1;
+    }
+    if (have_tty) {
+        hkx_tty_restore();
+        signal(SIGINT, old_int);
+        signal(SIGTERM, old_term);
+    }
+    fputc('\n', stderr);
+    if (!any && c == EOF) return -1;
+    if (n && buf[n - 1] == '\r') n--;
+    buf[n] = '\0';
+    return over ? -2 : (long)n;
+}
+#endif
+
+/* TODO #467/#468: read --FLAG's secret from the terminal with echo off, the
+ * Python CLI's rule and messages.  Off a terminal it is refused by name and
+ * nothing is read: a secret is never taken from a pipe that was not named as
+ * its source (--FLAG-file -).  When the secret is being SET (confirm), it is
+ * asked for twice and two entries that differ are refused. */
+static const char *prompt_secret(const char *cmd, const char *flag, int confirm)
+{
+    if (!isatty(0)) {
+        fprintf(stderr, "%s: %s was given without a value and stdin is not a terminal "
+                "to prompt on; give %s-file FILE (- = stdin)\n", cmd, flag, flag);
+        exit(1);
+    }
+#ifdef _WIN32
+    fprintf(stderr, "%s: %s prompting is not supported on this platform; give %s-file\n",
+            cmd, flag, flag);
+    exit(1);
+#else
+    static char a[SECRET_FILE_MAX + 2];
+    char b[SECRET_FILE_MAX + 2], p[96];
+    int nul_a = 0, nul_b = 0;
+    snprintf(p, sizeof p, "%s %s: ", cmd, flag);
+    long n = read_secret_line(p, a, sizeof a, &nul_a);
+    if (n == -1) { fprintf(stderr, "\n%s: no %s entered\n", cmd, flag); exit(1); }
+    if (confirm) {
+        snprintf(p, sizeof p, "%s %s (again): ", cmd, flag);
+        long m = read_secret_line(p, b, sizeof b, &nul_b);
+        if (m == -1) { fprintf(stderr, "\n%s: no %s entered\n", cmd, flag); exit(1); }
+        if (m != n || nul_a != nul_b || memcmp(a, b, n > 0 ? (size_t)n : 0) != 0) {
+            fprintf(stderr, "%s: the two %s entries differ\n", cmd, flag);
+            exit(1);
+        }
+    }
+    if (n == -2 || n > SECRET_FILE_MAX) {
+        fprintf(stderr, "%s: %s is longer than %d bytes\n", cmd, flag, SECRET_FILE_MAX);
+        exit(1);
+    }
+    if (nul_a) { fprintf(stderr, "%s: %s holds a NUL byte\n", cmd, flag); exit(1); }
+    if (!utf8_valid((const unsigned char *)a, (size_t)n)) {
+        fprintf(stderr, "%s: %s is not valid UTF-8\n", cmd, flag);
+        exit(1);
+    }
+    return a;
+#endif
+}
+
 /* TODO #396: the value of --NAME (`inline`) or --NAME-file (`path`), whichever
  * was given; NULL when neither was.  The file form keeps the secret off the
  * command line, where any local user can read it.  The secret is the file's
@@ -260,8 +371,17 @@ static int utf8_valid(const unsigned char *s, size_t n)
  * hash the same bytes.  The caller applies the inline flag's own checks
  * (#376) to the result.  `flag` is the inline flag's name, e.g. "--passphrase". */
 static const char *secret_arg(const char *cmd, const char *flag, const char *inline_val,
-                              const char *path, int stdin_taken)
+                              const char *path, int stdin_taken, int confirm)
 {
+    /* TODO #467/#468: --FLAG without a value prompts for it, twice when the
+     * secret is being set (confirm). */
+    if (inline_val == HKX_PROMPT) {
+        if (path) {
+            fprintf(stderr, "%s: give only one of %s or %s-file\n", cmd, flag, flag);
+            exit(1);
+        }
+        return prompt_secret(cmd, flag, confirm);
+    }
     if (!path) return inline_val;
     if (inline_val) {
         fprintf(stderr, "%s: give only one of %s or %s-file\n", cmd, flag, flag);
@@ -416,6 +536,44 @@ static char **split_eq_args(const char *cmd, int *argc_io, char **argv)
         }
         out[n++] = argv[i];
     }
+    out[n] = NULL;
+    *argc_io = n;
+    return out;
+}
+
+/* TODO #467/#468: a secret flag (--passphrase, --password) given WITHOUT a
+ * value -- at the end of argv, or followed by a flag this subcommand knows,
+ * check_arg_shape's own test -- gets HKX_PROMPT as its value, so secret_arg
+ * prompts for it instead of check_arg_shape refusing it.  The rewritten argv
+ * lives for the whole run, as split_eq_args's does. */
+static char **hkx_prompt_argv;
+
+static char **mark_secret_prompts(const char *cmd, int *argc_io, char **argv)
+{
+    const HkxFlagSet *set = NULL;
+    for (int i = 0; i < HKX_FLAG_SETS_N; i++)
+        if (strcmp(HKX_FLAG_SETS[i].cmd, cmd) == 0) { set = &HKX_FLAG_SETS[i]; break; }
+    int argc = *argc_io;
+    if (!set) return argv;
+    char **out = NULL;
+    int n = 0;
+    for (int i = 0; i < argc; i++) {
+        const char *a = argv[i];
+        int secret = i >= 2 && (strcmp(a, "--passphrase") == 0 || strcmp(a, "--password") == 0)
+                     && hkx_set_has(set->valued, set->nv, a)
+                     && (i + 1 >= argc || hkx_set_has(set->flags, set->n, argv[i + 1]));
+        if (secret && !out) {
+            out = malloc(sizeof(char *) * (size_t)(2 * argc + 1));
+            if (!out) die("out of memory");
+            hkx_prompt_argv = out;
+            for (int k = 0; k < i; k++) out[n++] = argv[k];
+        }
+        if (out) {
+            out[n++] = argv[i];
+            if (secret) out[n++] = (char *)HKX_PROMPT;
+        }
+    }
+    if (!out) return argv;
     out[n] = NULL;
     *argc_io = n;
     return out;
@@ -2003,7 +2161,7 @@ static void cmd_genpkey(int argc, char **argv)
      * the writer chose -- this default only affects what THIS build writes. */
     const char *pass_arg = secret_arg("genpkey", "--passphrase",
                                       get_arg(argc, argv, "--passphrase"),
-                                      get_arg(argc, argv, "--passphrase-file"), 0);
+                                      get_arg(argc, argv, "--passphrase-file"), 0, 1);
     if (pass_arg) {
         /* TODO #376: an empty passphrase is refused, not "encrypted" under ''
          * -- it protects nothing, and before #376 Python and Go read it as
@@ -2343,7 +2501,7 @@ static void cmd_pkey(int argc, char **argv)
     const char *passphrase = secret_arg("pkey", "--passphrase",
                                         get_arg(argc, argv, "--passphrase"),
                                         get_arg(argc, argv, "--passphrase-file"),
-                                        strcmp(in_path, "-") == 0);
+                                        strcmp(in_path, "-") == 0, 0);
 
     /* TODO #268: --decrypt reverses genpkey --passphrase, recovering the PEM
      * byte-for-byte so it can be fed to any other subcommand unmodified.  It is
@@ -6854,11 +7012,16 @@ static void cmd_pake_register(int argc, char **argv)
     const char *pw_arg   = secret_arg("pake-register", "--password",
                                       get_arg(argc, argv, "--password"),
                                       get_arg(argc, argv, "--password-file"),
-                                      strcmp(key_path, "-") == 0);
+                                      strcmp(key_path, "-") == 0, 1);
     /* TODO #376: a record is never written under a password nobody chose.
      * Before #376 an omitted --password registered "demo-password", and ''
      * registered the empty password. */
-    if (!pw_arg) die("pake-register: --password required");
+    /* TODO #467/#468: omitted, it is asked for on a terminal, twice, as in
+     * the Python CLI; off a terminal it is still required. */
+    if (!pw_arg) {
+        if (!isatty(0)) die("pake-register: --password required (stdin is not a terminal to prompt on)");
+        pw_arg = prompt_secret("pake-register", "--password", 1);
+    }
     if (!*pw_arg) die("pake-register: --password must not be empty");
     const char *pw = pw_arg;
 
@@ -6898,7 +7061,7 @@ static void cmd_pake_demo(int argc, char **argv)
     const char *pw_arg   = secret_arg("pake-demo", "--password",
                                       get_arg(argc, argv, "--password"),
                                       get_arg(argc, argv, "--password-file"),
-                                      strcmp(key_path, "-") == 0);
+                                      strcmp(key_path, "-") == 0, 0);
     /* TODO #376: omitted, the demo uses "demo-password"; given, it must be one. */
     if (pw_arg && !*pw_arg) die("pake-demo: --password must not be empty");
 
@@ -7379,16 +7542,18 @@ static void cmd_cred_verify(int argc, char **argv)
  * tags -- is HKX_HELP_SYNOPSIS, generated into cli_flag_table.h from this file's
  * own dispatch by spec/generate_spec.py.  Only the notes below are hand-written,
  * so the list cannot drift from dispatch again (TODO #339). */
-static void usage(void)
+static void usage_to(FILE *out, int code)
 {
     /* No version here: a hand-kept number went stale (v1.9.44 at 14.0.4, TODO #363);
      * the release is the README title, which check_docs_consistency.py holds. */
     fputs("Herradura Cryptographic Suite CLI\n"
           "\n"
           "Usage: herradura_cli <command> [options]\n"
-          "\n", stdout);
-    fputs(HKX_HELP_SYNOPSIS, stdout);
-    puts(
+          "       herradura_cli shell   (or no arguments, on a terminal: the\n"
+          "                              interactive shell, TODO #468)\n"
+          "\n", out);
+    fputs(HKX_HELP_SYNOPSIS, out);
+    fputs(
 "\n"
 "Notes:\n"
 "  genpkey: --algo is required.  hpks-xmss: --xmss-height H (default 10) selects\n"
@@ -7487,21 +7652,29 @@ static void usage(void)
 "\n"
 "PEM output goes to stdout when --out is '-', or is omitted where it is optional.\n"
 "All keys are 256-bit.\n"
-    );
-    exit(0);
+"\n", out);
+    exit(code);
 }
+
+static void usage(void) { usage_to(stdout, 0); }
+
+#include "herradura_shell.h"     /* TODO #468: the interactive shell */
 
 /* ─────────────────────────────────────────────────────────────────────────────
  * main
  * ───────────────────────────────────────────────────────────────────────────── */
 
-int main(int argc, char **argv)
+/* One CLI invocation: the whole one-shot path.  The interactive shell runs
+ * each of its actions through this in a child process (TODO #468), so a shell
+ * action and the one-shot command are the same code. */
+static int hkx_oneshot(int argc, char **argv)
 {
     if (argc < 2 || strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0)
         usage();
 
     const char *cmd = argv[1];
     argv = split_eq_args(cmd, &argc, argv);   /* TODO #381 */
+    argv = mark_secret_prompts(cmd, &argc, argv);   /* TODO #467/#468 */
     check_unknown_flags(cmd, argc, argv);
     check_arg_shape(cmd, argc, argv);         /* TODO #381 */
     check_key_labels(cmd, argc, argv);   /* TODO #366 */
@@ -7530,7 +7703,23 @@ int main(int argc, char **argv)
     if (strcmp(cmd, "cred-issue")  == 0) { cmd_cred_issue(argc, argv);  return 0; }
     if (strcmp(cmd, "cred-prove")  == 0) { cmd_cred_prove(argc, argv);  return 0; }
     if (strcmp(cmd, "cred-verify") == 0) { cmd_cred_verify(argc, argv); return 0; }
+    if (strcmp(cmd, "shell")       == 0) { cmd_shell(argc, argv);       return 0; }
 
     dief("unknown command: %s", cmd);
     return 1;
+}
+
+int main(int argc, char **argv)
+{
+    /* TODO #468: a bare call starts the shell only when stdin AND stdout are
+     * terminals.  Otherwise it prints the usage on stderr and exits 2, as the
+     * Python CLI does (it printed on stdout and exited 0 before v24.1.0).
+     * `-i` / `--interactive` alone asks for the shell. */
+    if (argc < 2) {
+        if (isatty(0) && isatty(1)) return hkx_shell_run();
+        usage_to(stderr, 2);
+    }
+    if (argc == 2 && (strcmp(argv[1], "-i") == 0 || strcmp(argv[1], "--interactive") == 0))
+        return hkx_shell_run();
+    return hkx_oneshot(argc, argv);
 }

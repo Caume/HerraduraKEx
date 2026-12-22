@@ -8,21 +8,6 @@
 
 New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
-### #468: Port the interactive shell and one-shot secret prompts to the C CLI
-
-TODO #467 shipped them in the Python CLI (`HerraduraCli/herradura_shell.py`, v24.1.0).
-Bring the same behaviour to `herradura_cli.c`:
-- `shell`, `-i`, and a bare launch when stdin AND stdout are terminals.
-- The bare exit status becomes 2 off a terminal, to match Python; C exits 0 today.
-- Secret flags given without a value prompt with echo off (termios; no GNU readline).
-- The same slash commands, guided mode, `↳` echo, history rules, theme and logo.
-
-Choices come from the generated tables (`cli_flag_table.h`, `key_label_table.h`).
-Drop `shell` from `CLI_SUBCOMMAND_PARITY` once all four CLIs have it, and extend
-`CliTest/test_shell.sh` to run its checks against this CLI.
-
-Status: **OPEN**
-
 ### #469: Port the interactive shell and one-shot secret prompts to the Go CLI
 
 As #468, for `herradura_cli_go`:
