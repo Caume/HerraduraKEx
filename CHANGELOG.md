@@ -2,6 +2,53 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [24.0.0] - 2026-12-21
+
+### Security (BREAKING wire format) — TODO #466: HPKS-T commits to two nonces per signer (MuSig2)
+
+With one nonce per signer sent in the clear, HPKS-T was two-round Schnorr open to the
+concurrent-session ROS forgery (Drijvers et al. 2019; Benhamouda, Lepoint, Loss, Orrù,
+Raykova 2021).  A co-signer that opened 256 sessions at once with an honest signer,
+and chose its own commitment after seeing the honest signer's, could forge a 257th
+group signature on a message the honest signer never saw.  #462's checks did not stop
+it, because every session the honest signer answered was honest.  Reproduced against
+the v23.0.0 C CLI: 256 genuine `threshold-respond` runs, then `verify --algo hpks-t`
+printed `Signature OK` for the forged message.
+
+- **The fix, all four ports and CLIs.**  `threshold-commit` draws `k_j1, k_j2` and
+  commits to both.  The session nonce is `R = R1 · R2^b`, where `R1 = Π R_j1`,
+  `R2 = Π R_j2` and `b = HFSCX-256-DS(0x34, C_agg ‖ R1 ‖ R2 ‖ msg)` (Nick, Ruffing,
+  Seurin 2021).  A signer answers `s_j = k_j1 + b·k_j2 − a_j·μ_j·e`.  `b` comes from a
+  new library function in every port (`hpkst_nonce_coeff` / `HpkstNonceCoeff` /
+  `HerraduraNl.hpkstNonceCoeff`).  Each CLI computes `R` in ONE helper shared by
+  aggregate and respond (`hpkst_session_nonce` / `_hpkst_session_nonce` /
+  `hpkstSessionNonce`).  The suite's `hpkst_sign` uses the same two-nonce flow.
+- **MAJOR:** `HERRADURA HPKST COMMITMENT` becomes `{R_j1, R_j2, C_j, n}` and
+  `HERRADURA HPKST NONCE` becomes `{k_j1, k_j2, n}`.  The old 3- and 2-item files are
+  refused by item count, and two of respond's refusal texts change (MIGRATING.md
+  section 66).  Aggregate, partial and signature layouts and `verify` are unchanged,
+  so every earlier signature still verifies.
+- **Tests.**
+  - New findings gate `SecurityProofsCode/hpkst_ros_attack.py`.  §1: against the
+    one-nonce arithmetic, 256 sessions forge a signature the shipped verifier
+    accepts.  §2: verifier controls.  §3: the same attacker against the shipped
+    Python CLI has all 256 sessions answered, and its forgery is refused.  §4: the
+    same §3 code with the honest signer's `k_j2` forced to 0, so `b` no longer moves
+    its nonce, forges again.  This control fires.
+  - `CliTest/test_threshold_respond_checks.sh` gains refusals for a commitment whose
+    `R_j1` alone or `R_j2` alone is another nonce's, and for an aggregate `R`
+    computed without `b` (72 checks).  With either half of the own-commitment check,
+    or `b`, removed from the C CLI, the matching cases fail.
+  - `hpkst_nonce_reuse.py` and `test_threshold_nonce_burn.sh` recover the key from
+    THREE answers under one nonce pair, since two no longer suffice.
+  - `test_der_items_matrix.sh` reads the commitment's `n` at index 3.
+  - `spec/` gains the `hpkst-nonce-coeff` primitive row and the
+    `hpkst-ds-nonce-coeff` parameter row; the commit draw census now counts 2.
+  - `qcmdpc_fo_hash.py`'s table of HFSCX-256-DS tags in use gains `0x34`.
+- **Docs:** SECURITY.md's HPKS-T row, SPEC.md §9.3, MIGRATING.md section 66,
+  `llms.txt`, `docs/TUTORIAL.md` and `HerraduraCli/CLAUDE.md`.  MuSig2's proof
+  assumes a strong group, and GF(2^256)* is not one; HPKS-T stays demo-only.
+
 ## [23.0.0] - 2026-12-21
 
 ### Security (BREAKING CLI) — TODO #462: `threshold-respond` sees the message it signs

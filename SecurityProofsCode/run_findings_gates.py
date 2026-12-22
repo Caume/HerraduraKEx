@@ -559,8 +559,18 @@ SAMPLED_GATES = {
         "Five protocol outcomes -- single-party verify, the rogue-key attack "
         "succeeding, 2-of-2 and 3-of-3 verifying, and coefficient binding "
         "blocking the attack -- each exact on the instance drawn"),
+    "hpkst_ros_attack.py": ("exact", None,
+        "TODO #466.  §1's forgery is algebra, not chance: each session's "
+        "difference e^1 - e^0 is redrawn until invertible mod 2^256 - 1, and "
+        "d < 2^256 always has its 256-bit decomposition, so a correct attack "
+        "verifies every run.  §3's forgery verifies only if the sessions on X^1 "
+        "cancel sum rho_i*(b_i^1 - b_i^0)*k_i2 = 0 mod 2^256 - 1, a ~2^-256 "
+        "coincidence, and §3 fails when no session lands on X^1 (2^-256).  §2 "
+        "and §4 (the k_j2 = 0 control, which forges by the §1 algebra) are "
+        "deterministic"),
     "hpkst_nonce_reuse.py": ("exact", None,
-        "TODO #461.  §1 solves one linear equation per trial and checks every "
+        "TODO #461, #466.  §1 eliminates the two nonces from three answers per "
+        "trial, leaving one linear equation in the key, and checks every "
         "candidate against C_j = g^a, so a decided trial recovers the key or the "
         "algebra is wrong; a trial is undecided only when gcd(A, 2^256 - 1) > "
         "2^16, which is 3.1e-5 for uniform A (summed exactly over the eleven "

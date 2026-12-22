@@ -527,14 +527,28 @@ HFSCX-256-DS(t, d) = HFSCX-256(t ‖ d). Until v11.x the challenge was
 `NL_FSCX_REVOLVE_v1(R, msg_digest, i)` (§8.1). That put the signer's
 message in v1's B, which TODO #348 (v12.0.0) removed: for B in
 {0, 2^(n−1)} v1 ignores A after n/2 rounds. HPKS-T (threshold) uses
-the same challenge. Each HPKS-T signer computes its partial
-`s_j = k_j − a_j·μ_j·e mod (2^n − 1)` only after recomputing, from its own
+the same challenge. HPKS-T is MuSig2 with two nonces per signer (TODO #466,
+v24.0.0): signer j commits to `R_j1 = g^k_j1` and `R_j2 = g^k_j2`
+(`HERRADURA HPKST COMMITMENT = SEQUENCE { R_j1, R_j2, C_j, n }`, its nonce file
+`HERRADURA HPKST NONCE = SEQUENCE { k_j1, k_j2, n }`), and with
+`R1 = Π R_j1`, `R2 = Π R_j2` the session nonce is
+
+```
+b = HFSCX-256-DS(0x34, C_agg ‖ R1 ‖ R2 ‖ msg)   -- high n bits; each item n/8 octets
+R = R1 · R2^b,   e = HFSCX-256-DS(0x30, R ‖ msg)
+s_j = k_j1 + b·k_j2 − a_j·μ_j·e mod (2^n − 1),   s = Σ s_j
+```
+
+Each HPKS-T signer computes its partial only after recomputing, from its own
 inputs, what the coordinator's aggregate `(R, C_agg, e)` claims, and
 refusing any mismatch (TODO #462, v23.0.0), in this order: `C_agg` from the
-member keys in the commitment list; its own commitment's `R_j = g^k_j` for
-the nonce it holds; `R = Π R_j`; and `e` from `R` and the message it was
-given (`threshold-respond --in`, under the same `--digest`). Before
-v23.0.0 the signer signed the aggregate's `e` as given. **Classical only** — the
+member keys in the commitment list; its own commitment's `R_j1 = g^k_j1` and
+`R_j2 = g^k_j2` for the nonce it holds; `R = R1 · R2^b`; and `e` from `R` and
+the message it was given (`threshold-respond --in`, under the same
+`--digest`). Before v23.0.0 the signer signed the aggregate's `e` as given;
+before v24.0.0 each signer had one nonce and `R = Π R_j`, which a co-signer
+running concurrent sessions could forge against (ROS). Verification is
+unchanged: `g^s · C_agg^e = R`. **Classical only** — the
 underlying key pair is still a GF(2^n)* discrete-log key pair (§4.1), so
 this variant is not quantum-resistant; NL-FSCX only strengthens the
 challenge-derivation step against classical algebraic attacks that

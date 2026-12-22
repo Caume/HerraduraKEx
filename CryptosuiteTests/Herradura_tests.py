@@ -2800,17 +2800,23 @@ def _hpkst_aggregate_t(pubkeys: list[int]) -> tuple[int, list[int]]:
 def _hpkst_sign_t(secrets: list[int], pubkeys: list[int], msg: bytes) -> tuple[int, int, int]:
     _poly = GF_POLY[_KEYBITS]; _ord = 2**_KEYBITS - 1
     cagg, coeffs = _hpkst_aggregate_t(pubkeys)
-    nonces = [random.randrange(1, _ord) for _ in secrets]
-    R = 1
-    for k in nonces:
-        R = gf_mul(R, gf_pow(GF_GEN, k, _poly, _KEYBITS), _poly, _KEYBITS)
+    # TODO #466: two nonces per signer (MuSig2), R = R1 * R2^b
+    nonces = [(random.randrange(1, _ord), random.randrange(1, _ord)) for _ in secrets]
+    R1 = R2 = 1
+    for k1, k2 in nonces:
+        R1 = gf_mul(R1, gf_pow(GF_GEN, k1, _poly, _KEYBITS), _poly, _KEYBITS)
+        R2 = gf_mul(R2, gf_pow(GF_GEN, k2, _poly, _KEYBITS), _poly, _KEYBITS)
     msg_ba = BitArray(_KEYBITS, int.from_bytes(msg[:_KEYBITS//8].ljust(_KEYBITS//8, b'\x00'), 'big'))
+    nb = _KEYBITS // 8
+    b = int.from_bytes(_hfscx_256_ds(0x34,            # HFSCX-256-DS(0x34, C_agg || R1 || R2 || msg)
+        cagg.to_bytes(nb, 'big') + R1.to_bytes(nb, 'big') + R2.to_bytes(nb, 'big') + msg_ba.bytes), 'big')
+    R = gf_mul(R1, gf_pow(R2, b, _poly, _KEYBITS), _poly, _KEYBITS)
     e = BitArray(_KEYBITS, int.from_bytes(            # HFSCX-256-DS(0x30, R || msg), TODO #348
         _hfscx_256_ds(0x30, BitArray(_KEYBITS, R).bytes + msg_ba.bytes), 'big'))
     e_val = e.uint
     s = 0
-    for a_j, k_j, mu_j in zip(secrets, nonces, coeffs):
-        s_j = (k_j - a_j * mu_j * e_val) % _ord
+    for a_j, (k1, k2), mu_j in zip(secrets, nonces, coeffs):
+        s_j = (k1 + b * k2 - a_j * mu_j * e_val) % _ord
         s = (s + s_j) % _ord
     return cagg, R, s
 

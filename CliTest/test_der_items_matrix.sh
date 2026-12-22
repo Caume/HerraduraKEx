@@ -146,7 +146,7 @@ BOUNDS=(
     "hpks-xmss.pem|3|$HUGE|HERRADURA HPKS-XMSS PRIVATE KEY|XMSS leaf blob wider than its field|safe"
     "sk.pem|1|7|HERRADURA SESSION KEY|session key width 7|strict"
     "sk.pem|1|0|SESSION KEY NLA1|session key width 0 (hske-nla1)|strict"
-    "c1.pem|2|7|HERRADURA HPKST COMMITMENT|threshold commitment n=7|strict"
+    "c1.pem|3|7|HERRADURA HPKST COMMITMENT|threshold commitment n=7|strict"
 )
 T["HPKE-STERN-KEM CT"]="ct_hpke-stern-kem.pem|dec --algo hpke-stern-kem --key {F}/hpke-stern-kem.pem --in {X} --out {O}"
 T["HPKS THRESHOLD"]="hpks.pem|threshold-commit --key {X} --commit-out {O} --nonce-out {O}.n"

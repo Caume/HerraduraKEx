@@ -2409,10 +2409,31 @@ public final class HerraduraCli {
             // worded as in the other three CLIs (TODO #388; Java reads the key since #384)
             throw new CliError("threshold: the key is " + pk.nbits + "-bit; threshold signing runs at 256 bits only");
         }
-        BigInteger kJ = new BigInteger(Herradura.N, RNG).and(Herradura.MASK);
-        BigInteger rJ = Herradura.gfPow(Herradura.GF_GEN, BitArray.fromBigInteger(kJ, Herradura.N)).toBigInteger();
-        writeString(commitOut, Codec.encodeHpkstCommit(rJ, pk.pub, pk.nbits));
-        writeString(nonceOut, Codec.encodeHpkstNonce(kJ, pk.nbits));
+        // TODO #466: two nonces per signer (MuSig2), drawn k_j1 then k_j2
+        BigInteger kJ1 = new BigInteger(Herradura.N, RNG).and(Herradura.MASK);
+        BigInteger kJ2 = new BigInteger(Herradura.N, RNG).and(Herradura.MASK);
+        BigInteger rJ1 = Herradura.gfPow(Herradura.GF_GEN, BitArray.fromBigInteger(kJ1, Herradura.N)).toBigInteger();
+        BigInteger rJ2 = Herradura.gfPow(Herradura.GF_GEN, BitArray.fromBigInteger(kJ2, Herradura.N)).toBigInteger();
+        writeString(commitOut, Codec.encodeHpkstCommit(rJ1, rJ2, pk.pub, pk.nbits));
+        writeString(nonceOut, Codec.encodeHpkstNonce(kJ1, kJ2, pk.nbits));
+    }
+
+    /** The HPKS-T session nonce (MuSig2, TODO #466): R1 = prod R_j1,
+     * R2 = prod R_j2, b = hpkstNonceCoeff(C_agg, R1, R2, msg), R = R1 * R2^b.
+     * ONE helper for aggregate and respond, so a signer recomputes R exactly
+     * as the coordinator did.  Returns {b, R}. */
+    private static BigInteger[] hpkstSessionNonce(List<Codec.HpkstCommit> commits, BigInteger cAgg, BigInteger msg) {
+        int n = Herradura.N;
+        BigInteger r1 = BigInteger.ONE, r2 = BigInteger.ONE;
+        for (Codec.HpkstCommit c : commits) {
+            r1 = Herradura.gfMul(BitArray.fromBigInteger(r1, n), BitArray.fromBigInteger(c.rJ1, n)).toBigInteger();
+            r2 = Herradura.gfMul(BitArray.fromBigInteger(r2, n), BitArray.fromBigInteger(c.rJ2, n)).toBigInteger();
+        }
+        BigInteger b = HerraduraNl.hpkstNonceCoeff(BitArray.fromBigInteger(cAgg, n), BitArray.fromBigInteger(r1, n),
+                BitArray.fromBigInteger(r2, n), BitArray.fromBigInteger(msg, n)).toBigInteger();
+        BigInteger r = Herradura.gfMul(BitArray.fromBigInteger(r1, n),
+                Herradura.gfPow(BitArray.fromBigInteger(r2, n), BitArray.fromBigInteger(b, n))).toBigInteger();
+        return new BigInteger[] { b, r };
     }
 
     private static void cmdThresholdAggregate(Map<String, String> opt) throws IOException {
@@ -2431,16 +2452,12 @@ public final class HerraduraCli {
         byte[] inBytes = readMessage(opt, "threshold-aggregate");
         BigInteger msg = new BigInteger(1, padTrunc(inBytes, Herradura.N / 8));
 
-        BigInteger rVal = BigInteger.ONE;
         List<BigInteger> pubkeys = new java.util.ArrayList<>();
-        for (Codec.HpkstCommit c : commits) {
-            rVal = Herradura.gfMul(BitArray.fromBigInteger(rVal, Herradura.N),
-                                   BitArray.fromBigInteger(c.rJ, Herradura.N)).toBigInteger();
-            pubkeys.add(c.cJ);
-        }
+        for (Codec.HpkstCommit c : commits) pubkeys.add(c.cJ);
+        HpksT.Aggregate agg = HpksT.aggregatePublicKeys(pubkeys);
+        BigInteger rVal = hpkstSessionNonce(commits, agg.cAgg, msg)[1];
         BigInteger e = HerraduraNl.hpksNlChallenge(BitArray.fromBigInteger(rVal, Herradura.N),
                 BitArray.fromBigInteger(msg, Herradura.N)).toBigInteger();
-        HpksT.Aggregate agg = HpksT.aggregatePublicKeys(pubkeys);
         writeString(req(opt, "out", "threshold-aggregate"), Codec.encodeHpkstAggregate(rVal, agg.cAgg, e, nbits));
     }
 
@@ -2498,11 +2515,11 @@ public final class HerraduraCli {
         }
         String[] commitPaths = multiPaths(opt, "threshold-respond", "commits", "commit");
         List<BigInteger> pubkeys = new java.util.ArrayList<>();
-        List<BigInteger> rParts = new java.util.ArrayList<>();
+        List<Codec.HpkstCommit> commits = new java.util.ArrayList<>();
         for (String cp : commitPaths) {
             Codec.HpkstCommit c = Codec.decodeHpkstCommit(readString(cp));
             pubkeys.add(c.cJ);
-            rParts.add(c.rJ);
+            commits.add(c);
         }
         Codec.HpkstAggregate agg = Codec.decodeHpkstAggregate(readString(req(opt, "aggregate", "threshold-respond")));
         if (agg.nbits != pk.nbits) throw new CliError("threshold-respond: aggregate n mismatch with key");
@@ -2520,26 +2537,29 @@ public final class HerraduraCli {
 
         // TODO #462: recompute what this signer is asked to sign and refuse a
         // mismatch, in this order (each check assumes the ones before it): C_agg
-        // from the --commits members, our commitment's R_j = g^k_j, R = prod R_j,
-        // e = H(R, msg) for --in.  Before #462 the coordinator's e was signed as
-        // given, so a co-signer could not tell which message, R or group it authorised.
+        // from the --commits members, our commitment's R_j1 = g^k_j1 and
+        // R_j2 = g^k_j2, R = R1 * R2^b (MuSig2, TODO #466; b binds C_agg and the
+        // message), e = H(R, msg) for --in.  Before #462 the coordinator's e was
+        // signed as given, so a co-signer could not tell which message, R or
+        // group it authorised.
         if (!recomputed.cAgg.equals(agg.cAgg)) {
             throw new CliError("threshold-respond: the aggregate's C_agg is not the key the --commits members aggregate to");
         }
-        BigInteger rMine = Herradura.gfPow(Herradura.GF_GEN,
-                BitArray.fromBigInteger(nonce.kJ, Herradura.N)).toBigInteger();
-        if (!rMine.equals(rParts.get(idx))) {
-            throw new CliError("threshold-respond: our commitment in --commits does not carry this nonce's R_j = g^k_j");
-        }
-        BigInteger rCalc = BigInteger.ONE;
-        for (BigInteger rJ : rParts) {
-            rCalc = Herradura.gfMul(BitArray.fromBigInteger(rCalc, Herradura.N),
-                                    BitArray.fromBigInteger(rJ, Herradura.N)).toBigInteger();
-        }
-        if (!rCalc.equals(agg.r)) {
-            throw new CliError("threshold-respond: the aggregate's R is not the product of the --commits R_j");
+        BigInteger rMine1 = Herradura.gfPow(Herradura.GF_GEN,
+                BitArray.fromBigInteger(nonce.kJ1, Herradura.N)).toBigInteger();
+        BigInteger rMine2 = Herradura.gfPow(Herradura.GF_GEN,
+                BitArray.fromBigInteger(nonce.kJ2, Herradura.N)).toBigInteger();
+        if (!rMine1.equals(commits.get(idx).rJ1) || !rMine2.equals(commits.get(idx).rJ2)) {
+            throw new CliError("threshold-respond: our commitment in --commits does not carry this nonce's "
+                + "R_j1 = g^k_j1 and R_j2 = g^k_j2");
         }
         BigInteger msg = new BigInteger(1, padTrunc(readMessage(opt, "threshold-respond"), Herradura.N / 8));
+        BigInteger[] bR = hpkstSessionNonce(commits, recomputed.cAgg, msg);
+        BigInteger bCoef = bR[0], rCalc = bR[1];
+        if (!rCalc.equals(agg.r)) {
+            throw new CliError("threshold-respond: the aggregate's R is not R1 * R2^b for the --commits "
+                + "nonces and the message (--in, --digest)");
+        }
         BigInteger eCalc = HerraduraNl.hpksNlChallenge(BitArray.fromBigInteger(rCalc, Herradura.N),
                 BitArray.fromBigInteger(msg, Herradura.N)).toBigInteger();
         if (!eCalc.equals(agg.e)) {
@@ -2551,7 +2571,9 @@ public final class HerraduraCli {
         // before s_j exists, so this file can never answer a second challenge.
         hpkstNonceBurn(noncePath);
 
-        BigInteger sJ = nonce.kJ.subtract(pk.priv.multiply(muJ).multiply(agg.e)).mod(Herradura.GROUP_ORDER);
+        // s_j = k_j1 + b*k_j2 - a_j*mu_j*e mod ord (MuSig2, TODO #466)
+        BigInteger sJ = nonce.kJ1.add(bCoef.multiply(nonce.kJ2))
+                .subtract(pk.priv.multiply(muJ).multiply(agg.e)).mod(Herradura.GROUP_ORDER);
         writeString(outPath, Codec.encodeHpkstPartial(sJ, pk.nbits));
     }
 

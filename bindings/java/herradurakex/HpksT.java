@@ -15,8 +15,10 @@ import java.util.List;
  *   mu_j    = HFSCX-256(L || C_j_bytes) mod ord, or 1 if that is 0   (rogue-key binding)
  *   L       = sorted 32-byte big-endian pubkeys, concatenated
  *   C_agg   = prod C_j^{mu_j}
- *   Sign:    R = prod g^{k_j};  e = hpksNlChallenge(R, msg);
- *            s_j = (k_j - a_j*mu_j*e) mod ord;  s = sum s_j mod ord
+ *   Sign:    R1 = prod g^{k_j1};  R2 = prod g^{k_j2};      (two nonces, TODO #466)
+ *            b = hpkstNonceCoeff(C_agg, R1, R2, msg);  R = R1 * R2^b;
+ *            e = hpksNlChallenge(R, msg);
+ *            s_j = (k_j1 + b*k_j2 - a_j*mu_j*e) mod ord;  s = sum s_j mod ord
  *   Verify:  g^s * C_agg^e == R          (identical to single-party HPKS-NL verify)
  * </pre>
  *
@@ -108,20 +110,24 @@ public final class HpksT {
         int n = secrets.size();
         Aggregate agg = aggregatePublicKeys(pubkeys);
 
-        BigInteger[] nonces = new BigInteger[n];
-        BigInteger rVal = BigInteger.ONE;
+        // TODO #466: two nonces per signer (MuSig2): k_j1 = nonces[2j], k_j2 = nonces[2j+1]
+        BigInteger[] nonces = new BigInteger[2 * n];
+        BigInteger r1 = BigInteger.ONE, r2 = BigInteger.ONE;
         for (int j = 0; j < n; j++) {
-            nonces[j] = new BigInteger(N, rng).and(Herradura.MASK);
-            BigInteger rj = Herradura.gfPow(ba(GEN), ba(nonces[j])).toBigInteger();
-            rVal = Herradura.gfMul(ba(rVal), ba(rj)).toBigInteger();
+            nonces[2 * j] = new BigInteger(N, rng).and(Herradura.MASK);
+            nonces[2 * j + 1] = new BigInteger(N, rng).and(Herradura.MASK);
+            r1 = Herradura.gfMul(ba(r1), Herradura.gfPow(ba(GEN), ba(nonces[2 * j]))).toBigInteger();
+            r2 = Herradura.gfMul(ba(r2), Herradura.gfPow(ba(GEN), ba(nonces[2 * j + 1]))).toBigInteger();
         }
+        BigInteger b = HerraduraNl.hpkstNonceCoeff(ba(agg.cAgg), ba(r1), ba(r2), ba(msg)).toBigInteger();
+        BigInteger rVal = Herradura.gfMul(ba(r1), Herradura.gfPow(ba(r2), ba(b))).toBigInteger();
 
         BigInteger e = HerraduraNl.hpksNlChallenge(ba(rVal), ba(msg)).toBigInteger();
 
         BigInteger sAcc = BigInteger.ZERO;
         for (int j = 0; j < n; j++) {
             BigInteger ame = secrets.get(j).multiply(agg.coeffs[j]).multiply(e).mod(ORD);
-            BigInteger sj = nonces[j].subtract(ame).mod(ORD);
+            BigInteger sj = nonces[2 * j].add(b.multiply(nonces[2 * j + 1])).subtract(ame).mod(ORD);
             sAcc = sAcc.add(sj).mod(ORD);
         }
 

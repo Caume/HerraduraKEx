@@ -19,9 +19,11 @@
 #      (its key is not in the commit list) leaves the nonce UNUSED.
 #   4. per CLI, the honest four-phase flow still produces a verifying signature.
 #   5. negative control: a COPY taken before the respond is not protected (as a
-#      copied <key>.idx is not); answering a second challenge with it lets the
-#      key-recovery equation return the signer's real private key.  This shows
-#      the property the burn protects is real, so the refusals above test it.
+#      copied <key>.idx is not); answering two more challenges with copies lets
+#      the key-recovery equations return the signer's real private key.  Since
+#      the nonce holds two scalars (MuSig2, TODO #466) that takes THREE answers:
+#      s_i = k_j1 + b_i*k_j2 - x*mu*e_i has three unknowns.  This shows the
+#      property the burn protects is real, so the refusals above test it.
 #
 # Needs the C and Go CLIs built (./build_c.sh, ./build_go.sh); Java runs when a
 # JDK is installed and is reported n/a otherwise.
@@ -59,12 +61,13 @@ q() { "$@" >/dev/null 2>&1; }
 C=${CLI[c]}
 printf 'pay 1' > "$TMP/m1"
 printf 'pay 1000000' > "$TMP/m2"
+printf 'pay 42' > "$TMP/m3"
 q $C genpkey --algo hpks --out "$TMP/ka.pem"
 q $C genpkey --algo hpks --out "$TMP/kb.pem"
 q $C pkey --in "$TMP/ka.pem" --pubout --out "$TMP/ka_pub.pem"
 q $C pkey --in "$TMP/kb.pem" --pubout --out "$TMP/kb_pub.pem"
 
-# setup <dir> <writer>: commitments, nonces and two aggregates (m1, m2) by <writer>.
+# setup <dir> <writer>: commitments, nonces and three aggregates (m1-m3) by <writer>.
 setup() {
     local d="$1" w="${CLI[$2]}"
     mkdir -p "$d"
@@ -72,14 +75,15 @@ setup() {
     q $w threshold-commit --key "$TMP/kb.pem" --commit-out "$d/cb.pem" --nonce-out "$d/nb.pem"
     q $w threshold-aggregate --commits "$d/ca.pem" "$d/cb.pem" --in "$TMP/m1" --out "$d/ag1.pem"
     q $w threshold-aggregate --commits "$d/ca.pem" "$d/cb.pem" --in "$TMP/m2" --out "$d/ag2.pem"
+    q $w threshold-aggregate --commits "$d/ca.pem" "$d/cb.pem" --in "$TMP/m3" --out "$d/ag3.pem"
 }
 
 # respond <lang> <dir> <aggregate> <nonce> <out> [key] -> RC, OUT
-# The message is the aggregate's own (ag1 = m1, ag2 = m2): respond recomputes
-# e = H(R, message) and refuses any other (TODO #462).
+# The message is the aggregate's own (ag1 = m1, ag2 = m2, ag3 = m3): respond
+# recomputes e = H(R, message) and refuses any other (TODO #462).
 respond() {
     local key="${6:-$TMP/ka.pem}" msg="$TMP/m1"
-    case "$3" in *ag2.pem) msg="$TMP/m2" ;; esac
+    case "$3" in *ag2.pem) msg="$TMP/m2" ;; *ag3.pem) msg="$TMP/m3" ;; esac
     OUT=$(${CLI[$1]} threshold-respond --key "$key" --commit "$2/ca.pem" --commit "$2/cb.pem" \
           --aggregate "$3" --nonce "$4" --in "$msg" --out "$5" 2>&1 </dev/null) && RC=0 || RC=$?
 }
@@ -184,27 +188,35 @@ done
 # ── 5. negative control: a reused nonce really does reveal the key ──────────
 d="$TMP/neg"; setup "$d" py
 cp "$d/na.pem" "$d/na_copy.pem"
+cp "$d/na.pem" "$d/na_copy2.pem"
 respond py "$d" "$d/ag1.pem" "$d/na.pem" "$d/p1.pem"
 respond py "$d" "$d/ag2.pem" "$d/na_copy.pem" "$d/p2.pem"
-if [ "$RC" -ne 0 ]; then
-    fail "negative control: the copied nonce was refused, so the control cannot fire: $OUT"
+RC2=$RC
+respond py "$d" "$d/ag3.pem" "$d/na_copy2.pem" "$d/p3.pem"
+if [ "$RC" -ne 0 ] || [ "$RC2" -ne 0 ]; then
+    fail "negative control: a copied nonce was refused, so the control cannot fire: $OUT"
 else
-    VERDICT=$(python3 -I - "$ROOT" "$d" "$TMP/ka.pem" <<'PY'
+    VERDICT=$(python3 -I - "$ROOT" "$d" "$TMP/ka.pem" "$TMP" <<'PY'
 import math, os, sys
 sys.path.insert(0, os.path.join(sys.argv[1], "HerraduraCli"))
 import herradura as H
-d, key = sys.argv[2], sys.argv[3]
+d, key, tmp = sys.argv[2], sys.argv[3], sys.argv[4]
 rd = lambda p: H._read_pem_text(os.path.join(d, p))
-_, _, e1, n = H.decode_hpkst_aggregate(rd("ag1.pem"))
-_, _, e2, _ = H.decode_hpkst_aggregate(rd("ag2.pem"))
-s1, _ = H.decode_hpkst_partial(rd("p1.pem"))
-s2, _ = H.decode_hpkst_partial(rd("p2.pem"))
-pubs = [H.BitArray(n, H.decode_hpkst_commit(rd(c))[1]) for c in ("ca.pem", "cb.pem")]
-_, coeffs = H.hpkst_aggregate_pubkeys(pubs)
+R1s, R2s, pubs, n = H._hpkst_load_commits('control', [os.path.join(d, c) for c in ("ca.pem", "cb.pem")])
+C_agg, coeffs = H.hpkst_aggregate_pubkeys(pubs)
+e, b, s = [], [], []
+for i in (1, 2, 3):
+    e.append(H.decode_hpkst_aggregate(rd(f"ag{i}.pem"))[2])
+    msg = H._hpkst_msg_block(os.path.join(tmp, f"m{i}"), 'hfscx-256', n)
+    b.append(H._hpkst_session_nonce(R1s, R2s, C_agg, msg, n)[0])
+    s.append(H.decode_hpkst_partial(rd(f"p{i}.pem"))[0])
 priv, pub, _ = H._load_hpks_privkey_for_threshold(key)
 mu = coeffs[[p.uint for p in pubs].index(pub)]
 o = (1 << n) - 1
-A, B = mu * (e2 - e1) % o, (s1 - s2) % o
+# s_i = k1 + b_i*k2 - x*mu*e_i; eliminate k1 (differences), then k2.
+D1, D2 = s[0] - s[1], s[0] - s[2]
+A = -mu * ((b[0] - b[2]) * (e[0] - e[1]) - (b[0] - b[1]) * (e[0] - e[2])) % o
+B = ((b[0] - b[2]) * D1 - (b[0] - b[1]) * D2) % o
 g = math.gcd(A, o)
 if A == 0 or B % g:
     print("no-solution")
@@ -216,7 +228,7 @@ else:
 PY
 )
     if [ "$VERDICT" = recovered ]; then
-        pass "negative control FIRES: two partials under one (copied) nonce recover the private key"
+        pass "negative control FIRES: three partials under one (copied) nonce recover the private key"
     else
         fail "negative control did not fire ($VERDICT): the attack the burn prevents was not reproduced"
     fi

@@ -832,6 +832,8 @@ public final class HerraduraNl {
      * the hash (v12.0.0).  0x01-0x03, 0x05, 0x06, 0x10-0x12, 0x20 and 0x21 are taken. */
     static final int HPKS_NL_DS_CHALLENGE = 0x30;
     static final int STERN_DS_HASH        = 0x31;
+    /** HPKS-T MuSig2 nonce coefficient b (TODO #466). */
+    static final int HPKST_DS_NONCE_COEFF = 0x34;
 
     /** HPKS-NL / HPKS-T Schnorr challenge (TODO #348, v12.0.0):
      * e = HFSCX-256-DS(0x30, R || msg), truncated to R's width (its high bits).
@@ -847,6 +849,25 @@ public final class HerraduraNl {
         System.arraycopy(rb, 0, buf, 0, rb.length);
         System.arraycopy(mb, 0, buf, rb.length, mb.length);
         byte[] d = Hfscx256.hashDs(HPKS_NL_DS_CHALLENGE, buf);
+        return BitArray.fromBytes(java.util.Arrays.copyOf(d, n / 8), n);
+    }
+
+    /** HPKS-T's MuSig2 nonce coefficient (TODO #466, v24.0.0):
+     * b = HFSCX-256-DS(0x34, C_agg || R1 || R2 || msg), truncated to the width
+     * (its high bits).  The session nonce is R = R1 * R2^b and signer j answers
+     * with k_j1 + b*k_j2; because b hashes every signer's two commitments, a
+     * co-signer who commits last cannot fix an honest signer's effective nonce,
+     * which the concurrent-session ROS attack on one-nonce two-round Schnorr needs. */
+    public static BitArray hpkstNonceCoeff(BitArray cAgg, BitArray r1, BitArray r2, BitArray msg) {
+        int n = cAgg.size();
+        BitArray[] parts = { cAgg, r1, r2, msg };
+        byte[] buf = new byte[4 * (n / 8)];
+        for (int i = 0; i < parts.length; i++) {
+            if (parts[i].size() != n)
+                throw new BaException(BaException.E_MIXED_WIDTH, "hpkst_nonce_coeff");
+            System.arraycopy(parts[i].toBytes(), 0, buf, i * (n / 8), n / 8);
+        }
+        byte[] d = Hfscx256.hashDs(HPKST_DS_NONCE_COEFF, buf);
         return BitArray.fromBytes(java.util.Arrays.copyOf(d, n / 8), n);
     }
 

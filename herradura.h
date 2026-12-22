@@ -1934,6 +1934,7 @@ static void hfscx_256_ds(uint8_t ds, const uint8_t *data, size_t len,
 /* hfscx_256_ds tags for the two sites TODO #348's second pass moved onto the
  * hash (v12.0.0).  0x01-0x03, 0x05, 0x06, 0x10-0x12, 0x20 and 0x21 are taken. */
 #define HPKS_NL_DS_CHALLENGE 0x30   /* HPKS-NL / HPKS-T Schnorr challenge      */
+#define HPKST_DS_NONCE_COEFF 0x34   /* HPKS-T MuSig2 nonce coefficient b (#466) */
 #define STERN_DS_HASH        0x31   /* Stern-F chain hash (one ds byte follows) */
 
 /* HPKS-NL / HPKS-T Schnorr challenge (TODO #348, v12.0.0):
@@ -1957,6 +1958,33 @@ static void hpks_nl_challenge(BitArray *e, const BitArray *R, const BitArray *ms
     ba_zero_w(&out, R->nbits);
     memcpy(out.b, d, (size_t)nb);
     *e = out;
+}
+
+/* HPKS-T's MuSig2 nonce coefficient (TODO #466, v24.0.0):
+ * b = HFSCX-256-DS(0x34, C_agg || R1 || R2 || msg), truncated to the width (its
+ * high bits).  The session nonce is R = R1 * R2^b and signer j answers with
+ * k_j1 + b*k_j2; because b hashes every signer's two commitments, a co-signer
+ * who commits last cannot fix an honest signer's effective nonce, which the
+ * concurrent-session ROS attack on one-nonce two-round Schnorr needs. */
+static void hpkst_nonce_coeff(BitArray *b, const BitArray *C_agg, const BitArray *R1,
+                              const BitArray *R2, const BitArray *msg)
+{
+    uint8_t buf[4 * BA_MAX_BYTES], d[32];
+    BitArray out;
+    int nb;
+    BaStatus st = ba_same_width(C_agg, R1);
+    if (st == BA_OK) st = ba_same_width(C_agg, R2);
+    if (st == BA_OK) st = ba_same_width(C_agg, msg);
+    if (st != BA_OK) BA_FAIL(st, "hpkst_nonce_coeff");
+    nb = ba_nbytes_unchecked(C_agg);
+    memcpy(buf, C_agg->b, (size_t)nb);
+    memcpy(buf + nb, R1->b, (size_t)nb);
+    memcpy(buf + 2 * nb, R2->b, (size_t)nb);
+    memcpy(buf + 3 * nb, msg->b, (size_t)nb);
+    hfscx_256_ds(HPKST_DS_NONCE_COEFF, buf, (size_t)(4 * nb), NULL, d);
+    ba_zero_w(&out, C_agg->nbits);
+    memcpy(out.b, d, (size_t)nb);
+    *b = out;
 }
 
 /* HMAC-HFSCX-256-DM: HMAC construction over HFSCX-256-DM (§11.9.6).
@@ -6291,11 +6319,12 @@ static void ba_add_mod_ord(BitArray *dst, const BitArray *a, const BitArray *b)
 /* ─────────────────────────────────────────────────────────────────────────────
  * 98 — HPKS-T: Threshold / Aggregate Schnorr over GF(2^n)* (TODO #98)
  *
- * n-of-n MuSig2-style key aggregation with HFSCX-256-DS challenge.
+ * n-of-n MuSig2 (two nonces per signer, TODO #466) with HFSCX-256-DS challenge.
  * μ_j = HFSCX-256(L || C_j_bytes) mod ord  (rogue-key binding)
  * C_agg = Π C_j^{μ_j}
- * Sign:   R = Π R_j;  e = hpks_nl_challenge(R, msg) = HFSCX-256-DS(0x30, R || msg);
- *         s_j = (k_j − a_j·μ_j·e) mod ord;  s = Σ s_j mod ord
+ * Sign:   R1 = Π g^{k_j1};  R2 = Π g^{k_j2};  b = hpkst_nonce_coeff(C_agg, R1, R2, msg);
+ *         R = R1 · R2^b;  e = hpks_nl_challenge(R, msg) = HFSCX-256-DS(0x30, R || msg);
+ *         s_j = (k_j1 + b·k_j2 − a_j·μ_j·e) mod ord;  s = Σ s_j mod ord
  * Verify: g^s · C_agg^e == R  (identical to single-party HPKS-NL verify)
  * ─────────────────────────────────────────────────────────────────────────── */
 
@@ -6361,7 +6390,8 @@ static uint8_t *_hpkst_build_L(const BitArray *pubkeys, size_t n, size_t *llen_o
  * pubkeys[n]: corresponding public keys C_j = g^{a_j}.
  * msg:        message BitArray (HFSCX-256-DS challenge input).
  * Outputs: C_agg, R, s.
- * Caller must supply per-signer random nonces in nonces[n] (fresh BitArrays).
+ * Caller may supply the per-signer random nonces in nonces_in[2n] (fresh
+ * BitArrays; signer j's pair is nonces_in[2j], nonces_in[2j+1], TODO #466).
  * Pass NULL for nonces to generate internally from /dev/urandom. */
 static void hpkst_sign(const BitArray *secrets, const BitArray *pubkeys, size_t n,
                         const BitArray *msg, const BitArray *nonces_in,
@@ -6375,22 +6405,28 @@ static void hpkst_sign(const BitArray *secrets, const BitArray *pubkeys, size_t 
 
     _hpkst_aggregate(pubkeys, n, L_bytes, llen, mu, C_agg_out);
 
-    /* Per-signer nonces */
-    BitArray *nonces = (BitArray *)malloc(n * sizeof(BitArray));
+    /* Per-signer nonce pairs (TODO #466): k_j1 = nonces[2j], k_j2 = nonces[2j+1] */
+    BitArray *nonces = (BitArray *)malloc(2 * n * sizeof(BitArray));
     if (!nonces) { fprintf(stderr, "hpkst_sign: oom\n"); exit(1); }
-    ba_init_array(nonces, (int)n);
-    for (size_t j = 0; j < n; j++) {
+    ba_init_array(nonces, (int)(2 * n));
+    for (size_t j = 0; j < 2 * n; j++) {
         if (nonces_in) nonces[j] = nonces_in[j];
         else           ba_rand(&nonces[j], urnd);
     }
 
-    /* R = Π g^{k_j} */
-    memset(R_out->b, 0, KEYBYTES); R_out->b[KEYBYTES-1] = 1;
+    /* R1 = Π g^{k_j1}, R2 = Π g^{k_j2}, b, R = R1 · R2^b */
+    BitArray R1 = BA_INIT, R2 = BA_INIT, b = BA_INIT, R2b = BA_INIT;
+    R1.b[KEYBYTES-1] = 1; R2.b[KEYBYTES-1] = 1;
     for (size_t j = 0; j < n; j++) {
         BitArray R_j = BA_INIT;
-        gf_pow_ba(&R_j, &GF_GEN_BA, &nonces[j]);
-        gf_mul_ba(R_out, R_out, &R_j);
+        gf_pow_ba(&R_j, &GF_GEN_BA, &nonces[2 * j]);
+        gf_mul_ba(&R1, &R1, &R_j);
+        gf_pow_ba(&R_j, &GF_GEN_BA, &nonces[2 * j + 1]);
+        gf_mul_ba(&R2, &R2, &R_j);
     }
+    hpkst_nonce_coeff(&b, C_agg_out, &R1, &R2, msg);
+    gf_pow_ba(&R2b, &R2, &b);
+    gf_mul_ba(R_out, &R1, &R2b);
 
     /* e = HFSCX-256-DS(0x30, R || msg) (TODO #348; v1(R, msg, n/4) until v11.x) */
     BitArray e = BA_INIT;
@@ -6428,9 +6464,11 @@ static void hpkst_sign(const BitArray *secrets, const BitArray *pubkeys, size_t 
         /* am * e mod ord */
         BitArray ame = BA_INIT;
         _ba_mod_mul_ord(&ame, &am, &e);
-        /* s_j = (k_j - ame) mod ord */
-        BitArray s_j = BA_INIT;
-        _ba_mod_sub_ord(&s_j, &nonces[j], &ame);
+        /* s_j = (k_j1 + b*k_j2 - ame) mod ord (TODO #466) */
+        BitArray bk = BA_INIT, kk = BA_INIT, s_j = BA_INIT;
+        _ba_mod_mul_ord(&bk, &b, &nonces[2 * j + 1]);
+        _ba_mod_add_ord(&kk, &nonces[2 * j], &bk);
+        _ba_mod_sub_ord(&s_j, &kk, &ame);
         /* s_out += s_j mod ord */
         BitArray tmp = BA_INIT;
         _ba_mod_add_ord(&tmp, s_out, &s_j);

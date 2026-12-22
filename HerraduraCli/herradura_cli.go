@@ -6612,8 +6612,8 @@ var derItems = map[string][2]int{
 	"HERRADURA HPKS-XMSS PUBLIC KEY": {2, 2},
 	"HERRADURA HPKS-XMSS SIGNATURE": {5, 5},
 	"HERRADURA HPKST AGGREGATE": {4, 4},
-	"HERRADURA HPKST COMMITMENT": {3, 3},
-	"HERRADURA HPKST NONCE": {2, 2},
+	"HERRADURA HPKST COMMITMENT": {4, 4},
+	"HERRADURA HPKST NONCE": {3, 3},
 	"HERRADURA HPKST PARTIAL": {2, 2},
 	"HERRADURA HPKST SIGNATURE": {4, 4},
 	"HERRADURA HYBRID-RNL-STERN RESPONSE": {9, 9},
@@ -7509,6 +7509,34 @@ func derFieldCheck(label string, v [][]byte, ew []int, lz []uint8) string {
 			return ""
 		}
 	case "HERRADURA HPKST COMMITMENT":
+		if n >= 4 && n <= 4 {
+			if c := int64(2); n > 3 && L(3) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 3, L(3), c)
+			}
+			if c := int64(F(3)/8); n > 0 && L(0) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 0, L(0), c)
+			}
+			if c := int64(F(3)/8); n > 1 && L(1) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 1, L(1), c)
+			}
+			if c := int64(F(3)/8); n > 2 && L(2) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 2, L(2), c)
+			}
+			if n > 3 && lz[3] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 3)
+			}
+			if c := int64(F(3)/8); n > 0 && !(int64(ew[0]) == c || (lz[0] == 2 && int64(ew[0])+1 == c) || (c == 0 && ew[0] == 1 && L(0) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 0, ew[0], c)
+			}
+			if c := int64(F(3)/8); n > 1 && !(int64(ew[1]) == c || (lz[1] == 2 && int64(ew[1])+1 == c) || (c == 0 && ew[1] == 1 && L(1) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 1, ew[1], c)
+			}
+			if c := int64(F(3)/8); n > 2 && !(int64(ew[2]) == c || (lz[2] == 2 && int64(ew[2])+1 == c) || (c == 0 && ew[2] == 1 && L(2) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 2, ew[2], c)
+			}
+			return ""
+		}
+	case "HERRADURA HPKST NONCE":
 		if n >= 3 && n <= 3 {
 			if c := int64(2); n > 2 && L(2) > c {
 				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 2, L(2), c)
@@ -7527,22 +7555,6 @@ func derFieldCheck(label string, v [][]byte, ew []int, lz []uint8) string {
 			}
 			if c := int64(F(2)/8); n > 1 && !(int64(ew[1]) == c || (lz[1] == 2 && int64(ew[1])+1 == c) || (c == 0 && ew[1] == 1 && L(1) == 0)) {
 				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 1, ew[1], c)
-			}
-			return ""
-		}
-	case "HERRADURA HPKST NONCE":
-		if n >= 2 && n <= 2 {
-			if c := int64(2); n > 1 && L(1) > c {
-				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 1, L(1), c)
-			}
-			if c := int64(F(1)/8); n > 0 && L(0) > c {
-				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 0, L(0), c)
-			}
-			if n > 1 && lz[1] == 1 {
-				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 1)
-			}
-			if c := int64(F(1)/8); n > 0 && !(int64(ew[0]) == c || (lz[0] == 2 && int64(ew[0])+1 == c) || (c == 0 && ew[0] == 1 && L(0) == 0)) {
-				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 0, ew[0], c)
 			}
 			return ""
 		}
@@ -8355,31 +8367,34 @@ func loadHpksPrivForThreshold(path string) (*big.Int, *big.Int, int) {
 	return priv, pub, n
 }
 
-// encodeHpkstCommit encodes (R_j, C_j, n) as HPKST COMMITMENT PEM.
-func encodeHpkstCommit(Rj, Cj *big.Int, n int) (string, error) {
+// encodeHpkstCommit encodes (R_j1, R_j2, C_j, n) as HPKST COMMITMENT PEM
+// (two nonces since v24.0.0, TODO #466).
+func encodeHpkstCommit(Rj1, Rj2, Cj *big.Int, n int) (string, error) {
 	nb := n / 8
-	a, e1 := derIntBig(Rj, nb)
+	a, e1 := derIntBig(Rj1, nb)
+	a2, e4 := derIntBig(Rj2, nb)
 	b, e2 := derIntBig(Cj, nb)
 	c, e3 := derIntSmall(n)
-	if e1 != nil || e2 != nil || e3 != nil {
+	if e1 != nil || e2 != nil || e3 != nil || e4 != nil {
 		return "", fmt.Errorf("encodeHpkstCommit: DER error")
 	}
-	seq, err := DerSeqEnc(a, b, c)
+	seq, err := DerSeqEnc(a, a2, b, c)
 	if err != nil {
 		return "", err
 	}
 	return PemWrap(lblHpkstCommit, seq), nil
 }
 
-// encodeHpkstNonce encodes (k_j, n) as HPKST NONCE PEM.
-func encodeHpkstNonce(kj *big.Int, n int) (string, error) {
+// encodeHpkstNonce encodes (k_j1, k_j2, n) as HPKST NONCE PEM (TODO #466).
+func encodeHpkstNonce(kj1, kj2 *big.Int, n int) (string, error) {
 	nb := n / 8
-	a, e1 := derIntBig(kj, nb)
+	a, e1 := derIntBig(kj1, nb)
+	a2, e3 := derIntBig(kj2, nb)
 	b, e2 := derIntSmall(n)
-	if e1 != nil || e2 != nil {
+	if e1 != nil || e2 != nil || e3 != nil {
 		return "", fmt.Errorf("encodeHpkstNonce: DER error")
 	}
-	seq, err := DerSeqEnc(a, b)
+	seq, err := DerSeqEnc(a, a2, b)
 	if err != nil {
 		return "", err
 	}
@@ -8494,13 +8509,16 @@ func cmdThresholdCommit(args []string) {
 		os.Exit(1)
 	}
 	_, pub, n := loadHpksPrivForThreshold(*key)
-	kj        := NewRandBitArray(n)
+	// TODO #466: two nonces per signer (MuSig2), drawn k_j1 then k_j2
+	kj1       := NewRandBitArray(n)
+	kj2       := NewRandBitArray(n)
 	n = gfWidth(n, "threshold-commit")
-	Rj        := GfPow(GfGenBA(n), kj).BigInt()
+	Rj1       := GfPow(GfGenBA(n), kj1).BigInt()
+	Rj2       := GfPow(GfGenBA(n), kj2).BigInt()
 
-	commitPEM, err := encodeHpkstCommit(Rj, pub, n)
+	commitPEM, err := encodeHpkstCommit(Rj1, Rj2, pub, n)
 	if err != nil { die("threshold-commit", err) }
-	noncePEM, err  := encodeHpkstNonce(kj.BigInt(), n)
+	noncePEM, err  := encodeHpkstNonce(kj1.BigInt(), kj2.BigInt(), n)
 	if err != nil { die("threshold-commit", err) }
 	if err := writeString(*commitOut, commitPEM); err != nil { die("threshold-commit", err) }
 	if err := writeString(*nonceOut, noncePEM); err != nil { die("threshold-commit", err) }
@@ -8515,6 +8533,44 @@ func hpkstMsgBlock(cmd, in, digest string, n int) *BitArray {
 	if err != nil { die(cmd, err) }
 	if digest == "hfscx-256" { inBytes = Hfscx256(inBytes, nil) }
 	return NewBitArray(n, new(big.Int).SetBytes(msgPad(inBytes, n/8)))
+}
+
+// hpkstLoadCommits reads the --commits list: each signer's two nonce
+// commitments R_j1, R_j2 and public key C_j (TODO #466).
+func hpkstLoadCommits(cmd string, paths []string, n int) (R1s, R2s, pubs []*big.Int) {
+	R1s = make([]*big.Int, len(paths))
+	R2s = make([]*big.Int, len(paths))
+	pubs = make([]*big.Int, len(paths))
+	for i, cp := range paths {
+		label, ints, cerr := readPEMInts(cp)
+		if cerr != nil { die(cmd, cerr) }
+		if label != lblHpkstCommit || len(ints) < 3 {
+			fmt.Fprintf(os.Stderr, "%s: invalid commitment PEM: %s\n", cmd, cp)
+			os.Exit(1)
+		}
+		if len(ints) > 3 {   // TODO #371: a commitment at another width was read at ours
+			bounded(wireInt(ints[3], "commitment n", cmd), n, n, "commitment n", cmd)
+		}
+		R1s[i] = new(big.Int).SetBytes(fitBytes(ints[0], n/8, "commitment R", cmd))
+		R2s[i] = new(big.Int).SetBytes(fitBytes(ints[1], n/8, "commitment R", cmd))
+		pubs[i] = new(big.Int).SetBytes(fitBytes(ints[2], n/8, "public key", cmd))
+	}
+	return
+}
+
+// hpkstSessionNonce is the HPKS-T session nonce (MuSig2, TODO #466):
+// R1 = prod R_j1, R2 = prod R_j2, b = HpkstNonceCoeff(C_agg, R1, R2, msg),
+// R = R1 * R2^b.  ONE helper for aggregate and respond, so a signer recomputes
+// R exactly as the coordinator did.  Returns (b, R).
+func hpkstSessionNonce(R1s, R2s []*big.Int, cAgg *big.Int, msg *BitArray, n int) (*big.Int, *big.Int) {
+	R1, R2 := big.NewInt(1), big.NewInt(1)
+	for i := range R1s {
+		R1 = GfMul(NewBitArray(n, R1), NewBitArray(n, R1s[i])).BigInt()
+		R2 = GfMul(NewBitArray(n, R2), NewBitArray(n, R2s[i])).BigInt()
+	}
+	b := HpkstNonceCoeff(NewBitArray(n, cAgg), NewBitArray(n, R1), NewBitArray(n, R2), msg).BigInt()
+	R := GfMul(NewBitArray(n, R1), GfPow(NewBitArray(n, R2), NewBitArray(n, b))).BigInt()
+	return b, R
 }
 
 func cmdThresholdAggregate(args []string) {
@@ -8533,28 +8589,13 @@ func cmdThresholdAggregate(args []string) {
 
 	n     := 256
 	msgBa := hpkstMsgBlock("threshold-aggregate", *in, *digest, n)
-	R     := big.NewInt(1)
-	pubs  := make([]*big.Int, len(commitPaths))
-	for i, cp := range commitPaths {
-		label, ints, cerr := readPEMInts(cp)
-		if cerr != nil { die("threshold-aggregate", cerr) }
-		if label != lblHpkstCommit || len(ints) < 2 {
-			fmt.Fprintf(os.Stderr, "threshold-aggregate: invalid commitment PEM: %s\n", cp)
-			os.Exit(1)
-		}
-		if len(ints) > 2 {   // TODO #371: a commitment at another width was read at ours
-			bounded(wireInt(ints[2], "commitment n", "threshold-aggregate"), n, n, "commitment n", "threshold-aggregate")
-		}
-		Rj := new(big.Int).SetBytes(fitBytes(ints[0], n/8, "commitment R", "threshold-aggregate"))
-		R   = GfMul(NewBitArray(n, R), NewBitArray(n, Rj)).BigInt()
-		pubs[i] = new(big.Int).SetBytes(fitBytes(ints[1], n/8, "public key", "threshold-aggregate"))
-	}
+	R1s, R2s, pubs := hpkstLoadCommits("threshold-aggregate", commitPaths, n)
+	Cagg, _ := HpkstAggregatePublickeys(pubs)
+	_, R  := hpkstSessionNonce(R1s, R2s, Cagg, msgBa, n)
 
 	RBa   := NewBitArray(n, R)
 	eBa   := HpksNlChallenge(RBa, msgBa)
 	eBig  := new(big.Int).SetBytes(eBa.Bytes())
-
-	Cagg, _ := HpkstAggregatePublickeys(pubs)
 
 	pemOut, err := encodeHpkstAggregate(R, Cagg, eBig, n)
 	if err != nil { die("threshold-aggregate", err) }
@@ -8673,28 +8714,15 @@ func cmdThresholdRespond(args []string) {
 	// Load nonce PEM through its one strict reader (TODO #461)
 	nonceLabel, nonceInts, err := hpkstNonceRead(*nonce)
 	if err != nil { die("threshold-respond", err) }
-	if nonceLabel != lblHpkstNonce || len(nonceInts) < 1 {
+	if nonceLabel != lblHpkstNonce || len(nonceInts) < 2 {
 		fmt.Fprintln(os.Stderr, "threshold-respond: invalid nonce PEM")
 		os.Exit(1)
 	}
-	kj := new(big.Int).SetBytes(nonceInts[0])
+	kj1 := new(big.Int).SetBytes(nonceInts[0])
+	kj2 := new(big.Int).SetBytes(nonceInts[1])
 
-	// Load R_j and pubkeys from commitments
-	pubs := make([]*big.Int, len(commitPaths))
-	Rjs  := make([]*big.Int, len(commitPaths))
-	for i, cp := range commitPaths {
-		label, ints, cerr := readPEMInts(cp)
-		if cerr != nil { die("threshold-respond", cerr) }
-		if label != lblHpkstCommit || len(ints) < 2 {
-			fmt.Fprintf(os.Stderr, "threshold-respond: invalid commitment PEM: %s\n", cp)
-			os.Exit(1)
-		}
-		if len(ints) > 2 {   // TODO #371: a commitment at another width was read at ours
-			bounded(wireInt(ints[2], "commitment n", "threshold-respond"), n, n, "commitment n", "threshold-respond")
-		}
-		pubs[i] = new(big.Int).SetBytes(ints[1])
-		Rjs[i]  = new(big.Int).SetBytes(ints[0])
-	}
+	// Load R_j1, R_j2 and pubkeys from commitments
+	R1s, R2s, pubs := hpkstLoadCommits("threshold-respond", commitPaths, n)
 
 	// Compute mu_j
 	CaggCalc, coeffs := HpkstAggregatePublickeys(pubs)
@@ -8710,24 +8738,24 @@ func cmdThresholdRespond(args []string) {
 
 	// TODO #462: recompute what this signer is asked to sign and refuse a
 	// mismatch, in this order (each check assumes the ones before it): C_agg
-	// from the --commits members, our commitment's R_j = g^k_j, R = prod R_j,
-	// e = H(R, msg) for --in.  Before #462 the coordinator's e was signed as
-	// given, so a co-signer could not tell which message, R or group it authorised.
+	// from the --commits members, our commitment's R_j1 = g^k_j1 and
+	// R_j2 = g^k_j2, R = R1 * R2^b (MuSig2, TODO #466; b binds C_agg and the
+	// message), e = H(R, msg) for --in.  Before #462 the coordinator's e was
+	// signed as given, so a co-signer could not tell which message, R or group
+	// it authorised.
 	refuse := func(msg string) { fmt.Fprintln(os.Stderr, "threshold-respond: "+msg); os.Exit(1) }
 	if CaggCalc.Cmp(Cagg) != 0 {
 		refuse("the aggregate's C_agg is not the key the --commits members aggregate to")
 	}
-	if GfPow(GfGenBA(n), NewBitArray(n, kj)).BigInt().Cmp(Rjs[ourIdx]) != 0 {
-		refuse("our commitment in --commits does not carry this nonce's R_j = g^k_j")
-	}
-	Rcalc := big.NewInt(1)
-	for _, Rj := range Rjs {
-		Rcalc = GfMul(NewBitArray(n, Rcalc), NewBitArray(n, Rj)).BigInt()
-	}
-	if Rcalc.Cmp(Ragg) != 0 {
-		refuse("the aggregate's R is not the product of the --commits R_j")
+	if GfPow(GfGenBA(n), NewBitArray(n, kj1)).BigInt().Cmp(R1s[ourIdx]) != 0 ||
+		GfPow(GfGenBA(n), NewBitArray(n, kj2)).BigInt().Cmp(R2s[ourIdx]) != 0 {
+		refuse("our commitment in --commits does not carry this nonce's R_j1 = g^k_j1 and R_j2 = g^k_j2")
 	}
 	msgBa := hpkstMsgBlock("threshold-respond", *in, *digest, n)
+	bBig, Rcalc := hpkstSessionNonce(R1s, R2s, CaggCalc, msgBa, n)
+	if Rcalc.Cmp(Ragg) != 0 {
+		refuse("the aggregate's R is not R1 * R2^b for the --commits nonces and the message (--in, --digest)")
+	}
 	eCalc := new(big.Int).SetBytes(HpksNlChallenge(NewBitArray(n, Rcalc), msgBa).Bytes())
 	if eCalc.Cmp(eBig) != 0 {
 		refuse("the aggregate's challenge e is not H(R, message) for --in; " +
@@ -8738,12 +8766,14 @@ func cmdThresholdRespond(args []string) {
 	// before s_j exists, so this file can never answer a second challenge.
 	hpkstNonceBurn(*nonce)
 
-	// s_j = (k_j - priv * mu_j * e) mod ord
+	// s_j = (k_j1 + b * k_j2 - priv * mu_j * e) mod ord (MuSig2, TODO #466)
 	ord := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), uint(n)), big.NewInt(1))
 	ame := new(big.Int).Mul(priv, mu)
 	ame.Mul(ame, eBig)
 	ame.Mod(ame, ord)
-	sj := new(big.Int).Sub(kj, ame)
+	sj := new(big.Int).Mul(bBig, kj2)
+	sj.Add(sj, kj1)
+	sj.Sub(sj, ame)
 	sj.Mod(sj, ord)
 	if sj.Sign() < 0 { sj.Add(sj, ord) }
 

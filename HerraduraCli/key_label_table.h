@@ -146,8 +146,8 @@ static const HkxDerItems HKX_DER_ITEMS[] = {
     {"HERRADURA HPKS-XMSS PUBLIC KEY", 2, 2},
     {"HERRADURA HPKS-XMSS SIGNATURE", 5, 5},
     {"HERRADURA HPKST AGGREGATE", 4, 4},
-    {"HERRADURA HPKST COMMITMENT", 3, 3},
-    {"HERRADURA HPKST NONCE", 2, 2},
+    {"HERRADURA HPKST COMMITMENT", 4, 4},
+    {"HERRADURA HPKST NONCE", 3, 3},
     {"HERRADURA HPKST PARTIAL", 2, 2},
     {"HERRADURA HPKST SIGNATURE", 4, 4},
     {"HERRADURA HYBRID-RNL-STERN RESPONSE", 9, 9},
@@ -740,6 +740,20 @@ static int hkx_der_field_check(const char *label, int n, const uint8_t *const *v
         return 0;
     }
     if (strcmp(label, "HERRADURA HPKST COMMITMENT") == 0) {
+        if (n >= 4 && n <= 4) {
+            if (n > 3) HKX_WIDE(3, 2LL);
+            if (n > 0) HKX_WIDE(0, F(3)/8LL);
+            if (n > 1) HKX_WIDE(1, F(3)/8LL);
+            if (n > 2) HKX_WIDE(2, F(3)/8LL);
+            if (n > 3) HKX_MINIMAL(3);
+            if (n > 0) HKX_EXACT(0, F(3)/8LL);
+            if (n > 1) HKX_EXACT(1, F(3)/8LL);
+            if (n > 2) HKX_EXACT(2, F(3)/8LL);
+            return 0;
+        }
+        return 0;
+    }
+    if (strcmp(label, "HERRADURA HPKST NONCE") == 0) {
         if (n >= 3 && n <= 3) {
             if (n > 2) HKX_WIDE(2, 2LL);
             if (n > 0) HKX_WIDE(0, F(2)/8LL);
@@ -747,16 +761,6 @@ static int hkx_der_field_check(const char *label, int n, const uint8_t *const *v
             if (n > 2) HKX_MINIMAL(2);
             if (n > 0) HKX_EXACT(0, F(2)/8LL);
             if (n > 1) HKX_EXACT(1, F(2)/8LL);
-            return 0;
-        }
-        return 0;
-    }
-    if (strcmp(label, "HERRADURA HPKST NONCE") == 0) {
-        if (n >= 2 && n <= 2) {
-            if (n > 1) HKX_WIDE(1, 2LL);
-            if (n > 0) HKX_WIDE(0, F(1)/8LL);
-            if (n > 1) HKX_MINIMAL(1);
-            if (n > 0) HKX_EXACT(0, F(1)/8LL);
             return 0;
         }
         return 0;

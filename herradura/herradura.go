@@ -1821,6 +1821,7 @@ func Hfscx256DS(ds byte, data []byte, iv []byte) []byte {
 // hash (v12.0.0).  0x01-0x03, 0x05, 0x06, 0x10-0x12, 0x20 and 0x21 are taken.
 const (
 	hpksNlDsChallenge = 0x30 // HPKS-NL / HPKS-T Schnorr challenge
+	hpkstDsNonceCoeff = 0x34 // HPKS-T MuSig2 nonce coefficient b (TODO #466)
 	sternDsHash       = 0x31 // Stern-F chain hash (one ds byte follows)
 )
 
@@ -1837,6 +1838,27 @@ func HpksNlChallenge(R, msg *BitArray) *BitArray {
 	}
 	buf := append(append([]byte{}, R.Bytes()...), msg.Bytes()...)
 	digest := Hfscx256DS(hpksNlDsChallenge, buf, nil)
+	return NewFromBytes(digest[:n/8], 0, n)
+}
+
+// HpkstNonceCoeff is HPKS-T's MuSig2 nonce coefficient (TODO #466, v24.0.0):
+// b = HFSCX-256-DS(0x34, C_agg || R1 || R2 || msg), truncated to the width (its
+// high bits).  The session nonce is R = R1 * R2^b and signer j answers with
+// k_j1 + b*k_j2; because b hashes every signer's two commitments, a co-signer
+// who commits last cannot fix an honest signer's effective nonce, which the
+// concurrent-session ROS attack on one-nonce two-round Schnorr needs.
+func HpkstNonceCoeff(cAgg, R1, R2, msg *BitArray) *BitArray {
+	n := cAgg.Size()
+	for _, v := range []*BitArray{R1, R2, msg} {
+		if v.Size() != n {
+			panic(fmt.Sprintf("HpkstNonceCoeff: E_MIXED_WIDTH (%d vs %d)", n, v.Size()))
+		}
+	}
+	var buf []byte
+	for _, v := range []*BitArray{cAgg, R1, R2, msg} {
+		buf = append(buf, v.Bytes()...)
+	}
+	digest := Hfscx256DS(hpkstDsNonceCoeff, buf, nil)
 	return NewFromBytes(digest[:n/8], 0, n)
 }
 
@@ -5374,11 +5396,12 @@ func RatchetAdvance(state *BitArray) (*BitArray, []byte) {
 // ---------------------------------------------------------------------------
 // 98 — HPKS-T: Threshold / Aggregate Schnorr over GF(2^n)* (TODO #98)
 //
-// n-of-n MuSig2-style key aggregation with HFSCX-256-DS challenge.
+// n-of-n MuSig2 (two nonces per signer, TODO #466) with HFSCX-256-DS challenge.
 // μ_j = HFSCX-256(L || C_j_bytes) mod ord  (rogue-key binding)
 // C_agg = Π C_j^{μ_j}
-// Sign:   R = Π R_j;  e = HpksNlChallenge(R, msg);
-//         s_j = (k_j − a_j·μ_j·e) mod ord;  s = Σ s_j mod ord
+// Sign:   R1 = Π g^{k_j1};  R2 = Π g^{k_j2};  b = HpkstNonceCoeff(C_agg, R1, R2, msg);
+//         R = R1 · R2^b;  e = HpksNlChallenge(R, msg);
+//         s_j = (k_j1 + b·k_j2 − a_j·μ_j·e) mod ord;  s = Σ s_j mod ord
 // Verify: g^s · C_agg^e == R
 // ---------------------------------------------------------------------------
 
@@ -5442,33 +5465,38 @@ func HpkstSign(secrets, pubkeys []*big.Int, msg []byte) (*big.Int, *big.Int, *bi
 	gGen := big.NewInt(3)
 	cAgg, coeffs := HpkstAggregatePublickeys(pubkeys)
 
-	nonces := make([]*big.Int, n)
+	// TODO #466: two nonces per signer (MuSig2): k_j1 = nonces[2j], k_j2 = nonces[2j+1]
+	nonces := make([]*big.Int, 2*n)
 	for j := range nonces {
 		k := make([]byte, 32)
 		rand.Read(k) //nolint:errcheck
 		nonces[j] = new(big.Int).SetBytes(k)
 	}
 
-	// R = Π g^{k_j}
-	R := big.NewInt(1)
+	// R1 = Π g^{k_j1}, R2 = Π g^{k_j2}, b, R = R1 · R2^b
+	R1, R2 := big.NewInt(1), big.NewInt(1)
 	for j := 0; j < n; j++ {
-		Rj := gfPowBig(gGen, nonces[j], hpkstN)
-		R = gfMulBig(R, Rj, hpkstN)
+		R1 = gfMulBig(R1, gfPowBig(gGen, nonces[2*j], hpkstN), hpkstN)
+		R2 = gfMulBig(R2, gfPowBig(gGen, nonces[2*j+1], hpkstN), hpkstN)
 	}
+	msgBa := NewBitArray(256, new(big.Int).SetBytes(msg))
+	bBig := HpkstNonceCoeff(NewBitArray(256, cAgg), NewBitArray(256, R1), NewBitArray(256, R2), msgBa).BigInt()
+	R := gfMulBig(R1, gfPowBig(R2, bBig, hpkstN), hpkstN)
 
 	// e = HpksNlChallenge(R, msg) = HFSCX-256-DS(0x30, R || msg) (TODO #348)
 	RBa := NewBitArray(256, R)
-	msgBa := NewBitArray(256, new(big.Int).SetBytes(msg))
 	eBa := HpksNlChallenge(RBa, msgBa)
 	eBig := new(big.Int).SetBytes(eBa.Bytes())
 
-	// s = Σ (k_j - a_j·μ_j·e) mod ord
+	// s = Σ (k_j1 + b·k_j2 - a_j·μ_j·e) mod ord
 	sAcc := big.NewInt(0)
 	for j := 0; j < n; j++ {
 		ame := new(big.Int).Mul(secrets[j], coeffs[j])
 		ame.Mul(ame, eBig)
 		ame.Mod(ame, hpkstOrd)
-		sj := new(big.Int).Sub(nonces[j], ame)
+		sj := new(big.Int).Mul(bBig, nonces[2*j+1])
+		sj.Add(sj, nonces[2*j])
+		sj.Sub(sj, ame)
 		sj.Mod(sj, hpkstOrd)
 		if sj.Sign() < 0 {
 			sj.Add(sj, hpkstOrd)

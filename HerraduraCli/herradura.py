@@ -103,7 +103,7 @@ from primitives import (
     hpks_wots_keygen, hpks_wots_sign, hpks_wots_verify,
     hpks_xmss_keygen, hpks_xmss_sign, hpks_xmss_verify,
     _WOTS_L, _wots_pk_bytes,
-    hpkst_aggregate_pubkeys, hpkst_sign, hpkst_verify,
+    hpkst_aggregate_pubkeys, hpkst_nonce_coeff, hpkst_sign, hpkst_verify,
     hcred_phi, hcred_user_keygen, hcred_syndrome,
     hcred_prove, hcred_verify, hcred_issue, hcred_cred_verify,
     _HCRED_DEFAULT_N, _HCRED_DEMO_ROUNDS,
@@ -230,8 +230,8 @@ _DER_ITEMS = {
     'HERRADURA HPKS-XMSS PUBLIC KEY': (2, 2),
     'HERRADURA HPKS-XMSS SIGNATURE': (5, 5),
     'HERRADURA HPKST AGGREGATE': (4, 4),
-    'HERRADURA HPKST COMMITMENT': (3, 3),
-    'HERRADURA HPKST NONCE': (2, 2),
+    'HERRADURA HPKST COMMITMENT': (4, 4),
+    'HERRADURA HPKST NONCE': (3, 3),
     'HERRADURA HPKST PARTIAL': (2, 2),
     'HERRADURA HPKST SIGNATURE': (4, 4),
     'HERRADURA HYBRID-RNL-STERN RESPONSE': (9, 9),
@@ -901,6 +901,25 @@ def _der_field_check(label, v, enc):
                 return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 2, enc[2][0], 4)
             return None
     elif label == 'HERRADURA HPKST COMMITMENT':
+        if 4 <= n <= 4:
+            if n > 3 and L[3] > (2):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 3, L[3], 2)
+            if n > 0 and L[0] > (F[3]//8):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 0, L[0], F[3]//8)
+            if n > 1 and L[1] > (F[3]//8):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 1, L[1], F[3]//8)
+            if n > 2 and L[2] > (F[3]//8):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 2, L[2], F[3]//8)
+            if n > 3 and enc[3][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 3)
+            if n > 0 and enc[0][0] != (F[3]//8) and not (enc[0][1] == 2 and enc[0][0] + 1 == (F[3]//8)) and not ((F[3]//8) == 0 and enc[0][0] == 1 and L[0] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 0, enc[0][0], F[3]//8)
+            if n > 1 and enc[1][0] != (F[3]//8) and not (enc[1][1] == 2 and enc[1][0] + 1 == (F[3]//8)) and not ((F[3]//8) == 0 and enc[1][0] == 1 and L[1] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 1, enc[1][0], F[3]//8)
+            if n > 2 and enc[2][0] != (F[3]//8) and not (enc[2][1] == 2 and enc[2][0] + 1 == (F[3]//8)) and not ((F[3]//8) == 0 and enc[2][0] == 1 and L[2] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 2, enc[2][0], F[3]//8)
+            return None
+    elif label == 'HERRADURA HPKST NONCE':
         if 3 <= n <= 3:
             if n > 2 and L[2] > (2):
                 return '%s: field %d is %d bytes (expected at most %d)' % (label, 2, L[2], 2)
@@ -914,17 +933,6 @@ def _der_field_check(label, v, enc):
                 return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 0, enc[0][0], F[2]//8)
             if n > 1 and enc[1][0] != (F[2]//8) and not (enc[1][1] == 2 and enc[1][0] + 1 == (F[2]//8)) and not ((F[2]//8) == 0 and enc[1][0] == 1 and L[1] == 0):
                 return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 1, enc[1][0], F[2]//8)
-            return None
-    elif label == 'HERRADURA HPKST NONCE':
-        if 2 <= n <= 2:
-            if n > 1 and L[1] > (2):
-                return '%s: field %d is %d bytes (expected at most %d)' % (label, 1, L[1], 2)
-            if n > 0 and L[0] > (F[1]//8):
-                return '%s: field %d is %d bytes (expected at most %d)' % (label, 0, L[0], F[1]//8)
-            if n > 1 and enc[1][1] == 1:
-                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 1)
-            if n > 0 and enc[0][0] != (F[1]//8) and not (enc[0][1] == 2 and enc[0][0] + 1 == (F[1]//8)) and not ((F[1]//8) == 0 and enc[0][0] == 1 and L[0] == 0):
-                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 0, enc[0][0], F[1]//8)
             return None
     elif label == 'HERRADURA HPKST AGGREGATE':
         if 4 <= n <= 4:
@@ -4367,13 +4375,16 @@ def _load_hpks_privkey_for_threshold(key_path):
 
 
 def cmd_threshold_commit(args):
-    """Phase 1: generate nonce k_j, write commitment PEM and nonce PEM."""
+    """Phase 1: generate nonces k_j1, k_j2 (MuSig2, TODO #466), write the
+    commitment PEM and the nonce PEM."""
     priv_int, pub_int, nbits = _load_hpks_privkey_for_threshold(args.key)
     poly = GF_POLY.get(nbits, GF_POLY[256])
-    k_j  = BitArray.random(nbits)
-    R_j  = BitArray(nbits, gf_pow(GF_GEN, k_j.uint, poly, nbits))
-    _write_file(args.commit_out, encode_hpkst_commit(R_j.uint, pub_int, nbits).encode())
-    _write_file(args.nonce_out,  encode_hpkst_nonce(k_j.uint, nbits).encode())
+    k_1  = BitArray.random(nbits)
+    k_2  = BitArray.random(nbits)
+    R_1  = gf_pow(GF_GEN, k_1.uint, poly, nbits)
+    R_2  = gf_pow(GF_GEN, k_2.uint, poly, nbits)
+    _write_file(args.commit_out, encode_hpkst_commit(R_1, R_2, pub_int, nbits).encode())
+    _write_file(args.nonce_out,  encode_hpkst_nonce(k_1.uint, k_2.uint, nbits).encode())
 
 
 def _multi_flag(subcmd, plural_name, plural_val, singular_name, singular_val):
@@ -4414,34 +4425,45 @@ def _hpkst_msg_block(in_path, digest, nbits):
     return BitArray(nbits, int.from_bytes(in_bytes[:nbits // 8].ljust(nbits // 8, b'\x00'), 'big'))
 
 
+def _hpkst_load_commits(subcmd, paths):
+    """Load the --commits list: ([R_j1], [R_j2], [C_j BitArray], n)."""
+    R1s, R2s, pubkeys, nbits = [], [], [], None
+    for cp in paths:
+        R_j1, R_j2, C_j, n = decode_hpkst_commit(_read_pem_text(cp))
+        if nbits is None:
+            nbits = n
+        elif nbits != n:
+            sys.exit(f"{subcmd}: commitment n mismatch")
+        R1s.append(R_j1)
+        R2s.append(R_j2)
+        pubkeys.append(BitArray(n, C_j))
+    return R1s, R2s, pubkeys, nbits
+
+
+def _hpkst_session_nonce(R1s, R2s, C_agg, msg, nbits):
+    """The HPKS-T session nonce (MuSig2, TODO #466): R1 = prod R_j1,
+    R2 = prod R_j2, b = hpkst_nonce_coeff(C_agg, R1, R2, msg), R = R1 * R2^b.
+    ONE helper for aggregate and respond, so a signer recomputes R exactly as
+    the coordinator did.  Returns (b, R) as ints."""
+    poly = GF_POLY.get(nbits, GF_POLY[256])
+    R1 = R2 = 1
+    for r1, r2 in zip(R1s, R2s):
+        R1 = gf_mul(R1, r1, poly, nbits)
+        R2 = gf_mul(R2, r2, poly, nbits)
+    b = hpkst_nonce_coeff(C_agg, BitArray(nbits, R1), BitArray(nbits, R2), msg).uint
+    return b, gf_mul(R1, gf_pow(R2, b, poly, nbits), poly, nbits)
+
+
 def cmd_threshold_aggregate(args):
     """Phase 2 (coordinator): read all commitment PEMs + message, write aggregate PEM."""
     commit_paths = _multi_flag('threshold-aggregate', '--commits', args.commits,
                                '--commit', args.commit)
-    R_parts = []
-    pubkeys  = []
-    nbits    = None
-    for cp in commit_paths:
-        text = _read_pem_text(cp)
-        R_j, C_j, n = decode_hpkst_commit(text)
-        if nbits is None:
-            nbits = n
-        elif nbits != n:
-            sys.exit("aggregate: commitment n mismatch")
-        R_parts.append(BitArray(n, R_j))
-        pubkeys.append(BitArray(n, C_j))
-
+    R1s, R2s, pubkeys, nbits = _hpkst_load_commits('aggregate', commit_paths)
     msg   = _hpkst_msg_block(getattr(args, 'in'), args.digest, nbits)
-
-    poly  = GF_POLY.get(nbits, GF_POLY[256])
-    R_val = 1
-    for Rj in R_parts:
-        R_val = gf_mul(R_val, Rj.uint, poly, nbits)
-
+    C_agg, _coeffs = hpkst_aggregate_pubkeys(pubkeys)
+    _b, R_val = _hpkst_session_nonce(R1s, R2s, C_agg, msg, nbits)
     R     = BitArray(nbits, R_val)
     e     = hpks_nl_challenge(R, msg)
-
-    C_agg, _coeffs = hpkst_aggregate_pubkeys(pubkeys)
     _write_file(args.out, encode_hpkst_aggregate(R.uint, C_agg.uint, e.uint, nbits).encode())
 
 
@@ -4452,13 +4474,7 @@ def cmd_threshold_respond(args):
     # Load all commit PEMs to recompute mu_j
     commit_paths = _multi_flag('threshold-respond', '--commits', args.commits,
                                '--commit', args.commit)
-    pubkeys      = []
-    R_parts      = []
-    for cp in commit_paths:
-        text = _read_pem_text(cp)
-        R_j, C_j, n = decode_hpkst_commit(text)
-        pubkeys.append(BitArray(n, C_j))
-        R_parts.append(R_j)
+    R1s, R2s, pubkeys, _n = _hpkst_load_commits('respond', commit_paths)
 
     # Load aggregate PEM
     agg_text       = _read_pem_text(args.aggregate)
@@ -4468,7 +4484,7 @@ def cmd_threshold_respond(args):
 
     # Load nonce PEM through its one strict reader (TODO #461)
     nonce_text     = _hpkst_nonce_read(args.nonce)
-    k_j_val, n3   = decode_hpkst_nonce(nonce_text)
+    k_1, k_2, n3   = decode_hpkst_nonce(nonce_text)
     if n3 != nbits:
         sys.exit("respond: nonce n mismatch with key")
 
@@ -4484,20 +4500,23 @@ def cmd_threshold_respond(args):
 
     # TODO #462: recompute what this signer is asked to sign and refuse a
     # mismatch, in this order (each check assumes the ones before it): C_agg
-    # from the --commits members, our commitment's R_j = g^k_j, R = prod R_j,
-    # e = H(R, msg) for --in.  Before #462 the coordinator's e was signed as
-    # given, so a co-signer could not tell which message, R or group it authorised.
+    # from the --commits members, our commitment's R_j1 = g^k_j1 and
+    # R_j2 = g^k_j2, R = R1 * R2^b (MuSig2, TODO #466; b binds C_agg and the
+    # message), e = H(R, msg) for --in.  Before #462 the coordinator's e was
+    # signed as given, so a co-signer could not tell which message, R or group
+    # it authorised.
     if C_agg_computed.uint != C_agg_val:
         sys.exit("threshold-respond: the aggregate's C_agg is not the key the --commits members aggregate to")
     poly = GF_POLY.get(nbits, GF_POLY[256])
-    if gf_pow(GF_GEN, k_j_val, poly, nbits) != R_parts[idx]:
-        sys.exit("threshold-respond: our commitment in --commits does not carry this nonce's R_j = g^k_j")
-    R_calc = 1
-    for R_j in R_parts:
-        R_calc = gf_mul(R_calc, R_j, poly, nbits)
-    if R_calc != R_val:
-        sys.exit("threshold-respond: the aggregate's R is not the product of the --commits R_j")
+    if (gf_pow(GF_GEN, k_1, poly, nbits) != R1s[idx]
+            or gf_pow(GF_GEN, k_2, poly, nbits) != R2s[idx]):
+        sys.exit("threshold-respond: our commitment in --commits does not carry this nonce's "
+                 "R_j1 = g^k_j1 and R_j2 = g^k_j2")
     msg = _hpkst_msg_block(getattr(args, 'in'), args.digest, nbits)
+    b, R_calc = _hpkst_session_nonce(R1s, R2s, C_agg_computed, msg, nbits)
+    if R_calc != R_val:
+        sys.exit("threshold-respond: the aggregate's R is not R1 * R2^b for the --commits "
+                 "nonces and the message (--in, --digest)")
     if hpks_nl_challenge(BitArray(nbits, R_calc), msg).uint != e_val:
         sys.exit("threshold-respond: the aggregate's challenge e is not H(R, message) for --in; "
                  "it signs a different message (or --digest differs)")
@@ -4507,8 +4526,7 @@ def cmd_threshold_respond(args):
     _hpkst_nonce_burn(args.nonce)
 
     ord_n = (1 << nbits) - 1
-    e_ba  = BitArray(nbits, e_val)
-    s_j   = (k_j_val - priv_int * mu_j * e_val) % ord_n
+    s_j   = (k_1 + b * k_2 - priv_int * mu_j * e_val) % ord_n   # MuSig2 (TODO #466)
     _write_file(args.out, encode_hpkst_partial(s_j, nbits).encode())
 
 
