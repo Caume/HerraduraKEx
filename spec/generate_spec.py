@@ -1053,6 +1053,8 @@ FLAG_VARIANT_PROTOCOLS = {
 # in generate() fails on a *new* unfiled subcommand.
 UNFILED_CLI_SURFACE = {
     "pkey": "Utility, not a protocol: derives a public key from any private-key PEM.",
+    "shell": "Utility, not a protocol: the interactive shell (TODO #467), which runs "
+             "the other subcommands and has no construction of its own.",
     # rand/fpe/twk were here from TODO #238 until TODO #241 analysed and filed
     # them. `pkey` is the only genuine remainder: it is a key-format utility with
     # no protocol of its own, not an unanalysed construction.
@@ -1196,6 +1198,12 @@ CLI_SUBCOMMAND_PARITY = {
         "`verify --algo hpks-t`, C dispatches `verify` and delegates internally to "
         "cmd_threshold_verify, and Go additionally exposes it as its own top-level "
         "subcommand. Same operation, same PEM, one extra entry point."),
+    "shell": (
+        ("python",), "acknowledged",
+        "TODO #467: the interactive shell lands in the Python CLI first, as the "
+        "reference, while its UX settles; C, Go and Java follow in their own TODOs. "
+        "It adds no artifact, flag or wire format: every action it takes is one "
+        "ordinary main(argv) call, so a CLI without it loses no interoperability."),
 }
 
 VALID_PARITY_STATUS = ("acknowledged", "defect")

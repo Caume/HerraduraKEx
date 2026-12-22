@@ -2,6 +2,77 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [24.1.0] - 2026-12-21
+
+### Added — TODO #467: an interactive shell for the Python CLI
+
+The CLI gains an interactive layer modelled on the agentic coding CLIs, on top of the
+OpenSSL-style one-shot surface, which is unchanged.
+
+- **Entry:** `herradura.py shell`, `herradura.py -i`, or a bare `herradura.py` when stdin
+  AND stdout are terminals.  Off a terminal `shell` is refused, and a bare call keeps
+  printing usage and exiting 2 (MIGRATING.md section 67).
+- **One code path:** every action is one `main(argv)` call.  `main` now takes an
+  optional argv for this; a shell action and the one-shot command are the same code.
+  When the shell fills anything in, it prints the one-shot form (`↳ herradura ...`).
+- **Session defaults:** `/algo TAG` fills `--algo`.  `/use key|pubkey FILE` fills
+  `--key`/`--our` or `--pubkey`/`--their`, only where the generated key-label table
+  (`_KEY_SITES`) accepts that key for the subcommand and algorithm.
+- **Guided mode:** a required flag left out is asked for.  `--algo` comes first, with
+  the parser's choices numbered; key slots list only the files whose PEM label fits.
+  A private key or plaintext that would print to the terminal by default is asked for
+  an `--out` file first.
+- **Completion:** Tab completes subcommands, flags, `--algo` tags and paths, from the
+  live `build_parser()`.
+- **Feedback:** a spinner with elapsed time on slow operations.  It is taken down by
+  the command's first output and by any secret prompt.  Verdict lines take the success
+  or error colour with their text unchanged, and a failing command reports `✗ exit N`
+  and returns to the prompt.
+- **Safety:** the shell asks before `threshold-respond` consumes a nonce, before a
+  WOTS/XMSS `sign` uses one-time state, and before overwriting an existing output.
+- **History:** `~/.herradura_history` (or `$HERRADURA_HISTORY`), created 0600 and
+  narrowed to it if wider.  A line carrying a typed `--passphrase`/`--password` value
+  is never recorded, and the `↳` echo shows `--FLAG-file -` in its place.
+- **Look:** blue-favouring colours in three tiers (truecolor, 256 or 16, from
+  `COLORTERM`/`TERM`), with red and amber kept for errors and warnings.  `NO_COLOR`,
+  `TERM=dumb` or a non-terminal turns colour off.  The startup logo is the block-letter
+  HERRADURA wordmark with a horseshoe mark, on a navy-to-sky gradient; with no colour,
+  or below 45 columns, it becomes a one-line banner.
+- **Slash commands:** `/help [subcommand]`, `/algo`, `/use`, `/keys`, `/explain`
+  (the spec's status and security notes for a tag or subcommand), `/cd`, `/history`,
+  `/clear`, `/exit`.
+- **No new dependency:** stdlib `readline` when present (plain `input()` otherwise),
+  `getpass`, ANSI escapes.
+
+### Added — one-shot secret prompts (TODO #467)
+
+`genpkey --passphrase`, `pkey --passphrase`, `pake-register --password` and
+`pake-demo --password`, given WITHOUT a value, prompt on the terminal with echo off.
+Where the secret is being set (genpkey, pake-register) they ask twice and refuse two
+entries that differ; `pake-register`'s existing prompt for an omitted `--password`
+asks twice too.  Off a terminal they are refused by name and nothing is read from
+stdin; `--FLAG-file -` remains the way to pipe a secret in.
+
+### Tests and checks
+
+- New `CliTest/test_shell.sh` (46 checks), run in the Python CLI job.  It drives the
+  real shell under a pty and covers:
+  - byte-identical outputs to the one-shot commands;
+  - guided offers and completion;
+  - secrets in history and the `↳` echo, with a non-secret line from the same
+    session as the control;
+  - history file mode;
+  - the bare launch from a terminal, a pipe and a redirect;
+  - each colour tier, `NO_COLOR` and the logo fallback;
+  - one-time-state and overwrite confirmations, each with an accepting control;
+  - the one-shot prompts.
+
+  The test fails as it should with the history filter, the masking, echo-off or
+  `NO_COLOR` disabled in turn.
+- `spec/generate_spec.py`: `shell` is filed in `CLI_SUBCOMMAND_PARITY` (Python only,
+  acknowledged: the other CLIs follow in TODOs #468–#470) and in
+  `UNFILED_CLI_SURFACE` (a utility, not a protocol).
+
 ## [24.0.0] - 2026-12-21
 
 ### Security (BREAKING wire format) — TODO #466: HPKS-T commits to two nonces per signer (MuSig2)

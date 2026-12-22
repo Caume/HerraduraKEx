@@ -428,7 +428,8 @@ jobs:
                    CliTest/test_encrypted_pem.sh CliTest/test_hybrid_kex.sh CliTest/test_keygen.sh \
                    CliTest/test_oprf.sh CliTest/test_pake.sh \
                    CliTest/test_sign.sh CliTest/test_signfile.sh CliTest/test_threshold_sign.sh \
-                   CliTest/test_vectors.sh CliTest/test_zkp_nl.sh CliTest/test_zkp_rnl.sh; do
+                   CliTest/test_vectors.sh CliTest/test_zkp_nl.sh CliTest/test_zkp_rnl.sh \
+                   CliTest/test_shell.sh; do
             echo "=== $f ==="
             bash "$f"
           done
@@ -506,7 +507,7 @@ jobs:
                     test_empty_secrets.sh test_numeric_flags.sh test_single_block_enc.sh test_arg_hygiene.sh \
                     test_key_params.sh test_file_modes.sh test_secret_files.sh test_width_matrix.sh \
                     test_rnl_responder_ephemeral.sh test_threshold_nonce_burn.sh \
-                    test_threshold_respond_checks.sh"
+                    test_threshold_respond_checks.sh test_shell.sh"
           cd CliTest
           missing=0
           for f in *.sh; do

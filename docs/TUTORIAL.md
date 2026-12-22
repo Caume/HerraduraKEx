@@ -200,6 +200,43 @@ python3 docs/examples/python/hello_herradura.py
 
 See [`docs/examples/python/hello_herradura.py`](examples/python/hello_herradura.py).
 
+### Interactive shell (Python CLI)
+
+Run the Python CLI with no arguments on a terminal, or as `herradura.py shell`, for an
+interactive shell (TODO #467).  Lines are ordinary subcommands; the shell adds session
+defaults, guided prompts for flags left out, Tab completion, and a spinner for slow
+operations:
+
+```
+$ python3 HerraduraCli/herradura.py
+herradura › /algo hpks
+herradura [hpks] › genpkey
+  --out — this writes a private key; give a file, or - to print it here
+  --out (empty cancels): alice.pem
+  ↳ herradura genpkey --algo hpks --out alice.pem
+herradura [hpks] › pkey --in alice.pem --pubout --out alice.pub
+herradura [hpks] › /use key alice.pem
+herradura [hpks] › /use pubkey alice.pub
+herradura [hpks] › sign --in msg.txt --out msg.sig
+  ↳ herradura sign --in msg.txt --out msg.sig --algo hpks --key alice.pem
+herradura [hpks] › verify --in msg.txt --sig msg.sig
+  ↳ herradura verify --in msg.txt --sig msg.sig --algo hpks --pubkey alice.pub
+Signature OK
+```
+
+Each action is one ordinary CLI invocation, and the `↳` line is its one-shot form, so
+anything done in the shell can be scripted.  `/help` lists the shell commands
+(`/algo`, `/use`, `/keys`, `/explain`, `/cd`, `/history`, `/clear`, `/exit`), and
+`/help SUBCOMMAND` shows a subcommand's flags.  Before an action consumes one-time state
+(a threshold nonce, a WOTS/XMSS leaf) or overwrites a file, the shell asks first.
+
+Secrets: a `--passphrase` or `--password` given without a value is prompted for with
+echo off, in the shell and in one-shot use alike (twice when the secret is being set).
+A line that carries a typed secret is kept out of the history file
+(`~/.herradura_history`, mode 0600, or `$HERRADURA_HISTORY`), and the `↳` line shows
+`--passphrase-file -` in its place.  Colours follow the terminal (truecolor, 256 or
+16); `NO_COLOR` turns them off.  The C, Go and Java CLIs do not have the shell yet.
+
 ---
 
 ## Classical protocols

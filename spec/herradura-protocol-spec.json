@@ -1206,6 +1206,14 @@
     "PEM_ZKP_RNL_PROOF": "HERRADURA ZKP-RNL PROOF"
   },
   "cli_subcommands": {
+    "shell": {
+      "implementations": [
+        "python"
+      ],
+      "has_algo_flag": false,
+      "protocol": null,
+      "unfiled_reason": "Utility, not a protocol: the interactive shell (TODO #467), which runs the other subcommands and has no construction of its own."
+    },
     "genpkey": {
       "implementations": [
         "c",
@@ -2399,6 +2407,7 @@
         "python": true
       }
     },
+    "shell": {},
     "sign": {
       "--algo": {
         "c": true,
@@ -2701,6 +2710,21 @@
   "cli_surface_gaps": [
     {
       "kind": "subcommand",
+      "subcommand": "shell",
+      "flag": null,
+      "present_in": [
+        "python"
+      ],
+      "missing_from": [
+        "c",
+        "go",
+        "java"
+      ],
+      "status": "acknowledged",
+      "reason": "TODO #467: the interactive shell lands in the Python CLI first, as the reference, while its UX settles; C, Go and Java follow in their own TODOs. It adds no artifact, flag or wire format: every action it takes is one ordinary main(argv) call, so a CLI without it loses no interoperability."
+    },
+    {
+      "kind": "subcommand",
       "subcommand": "threshold-verify",
       "flag": null,
       "present_in": [
@@ -2762,6 +2786,10 @@
   ],
   "cli_flag_value_gaps": [],
   "unfiled_cli_surface": [
+    {
+      "subcommand": "shell",
+      "reason": "Utility, not a protocol: the interactive shell (TODO #467), which runs the other subcommands and has no construction of its own."
+    },
     {
       "subcommand": "pkey",
       "reason": "Utility, not a protocol: derives a public key from any private-key PEM."
