@@ -14,7 +14,7 @@ import java.util.List;
  * {@code nl_fscx_v1(A, B) = y} for public {@code (B, y)}, without
  * revealing {@code A}.
  *
- * Byte-for-byte port of "Herradura cryptographic suite.py"'s
+ * Byte-for-byte port of "src/python/herradura_suite.py"'s
  * {@code _zkp_nl_rol}/{@code _zkp_nl_h}/{@code _zkp_nl_prg_bit}/
  * {@code _zkp_nl_evaluate_circuit}/{@code zkp_nl_prove}/
  * {@code zkp_nl_verify} — SecurityProofs-7.md Sec.11.10.3.

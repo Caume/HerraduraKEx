@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_width_matrix.sh — TODO #383: every operation at every listed width.
+# tests/cli/test_width_matrix.sh — TODO #383: every operation at every listed width.
 #
 # genpkey's parameter-set table (spec/generate_spec.py key_parameter_sets, TODO
 # #379) lists, per algorithm and width, the CLIs that run it.  test_key_params.sh
@@ -54,20 +54,20 @@
 # 2, like an unbuilt run.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
-. "$ROOT/CliTest/lib_build.sh"
-. "$ROOT/CliTest/lib_dfr.sh"
+. "$ROOT/tests/cli/lib_build.sh"
+. "$ROOT/tests/cli/lib_dfr.sh"
 hkx_require_built c go java
 
 declare -A CLI=(
-    [py]="python3 $ROOT/HerraduraCli/herradura.py"
-    [c]="$ROOT/HerraduraCli/herradura_cli"
-    [go]="$ROOT/HerraduraCli/herradura_cli_go"
-    [java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    [py]="python3 $ROOT/src/python/herradura_cli.py"
+    [c]="$ROOT/bin/herradura_c"
+    [go]="$ROOT/bin/herradura_go"
+    [java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 )
 LANGS=(py c go java)
-bash "$ROOT/bindings/java/build.sh" >/dev/null 2>&1
+bash "$ROOT/scripts/build_java.sh" >/dev/null 2>&1
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -207,7 +207,7 @@ while read -r a n dflt ports; do
                 if [ -s "$D/k3.pem" ] && cmp -s "$D/k3.pem" "$D/k2.pem"; then pass; else fail "$L: kex --kdf disagrees"; fi
                 if python3 - "$ROOT" "$D/k1.pem" "$D/k3.pem" "$n" <<'EOF'
 import base64, os, sys
-sys.path.insert(0, os.path.join(sys.argv[1], "HerraduraCli"))
+sys.path.insert(0, os.path.join(sys.argv[1], "src/python"))
 from primitives import hfscx_256
 def ints(p):
     der = base64.b64decode("".join(l for l in open(p).read().split("\n") if l and not l.startswith("-----")))
@@ -466,7 +466,7 @@ done
 # suite's _oprf_hash_to_field called.
 oprf_ref() { python3 - "$ROOT" "$1" "$2" <<'EOF'
 import base64, os, sys
-sys.path.insert(0, os.path.join(sys.argv[1], "HerraduraCli"))
+sys.path.insert(0, os.path.join(sys.argv[1], "src/python"))
 import primitives as P
 der = base64.b64decode("".join(l for l in open(sys.argv[2]).read().split("\n") if l and not l.startswith("-----")))
 out, i = [], 2

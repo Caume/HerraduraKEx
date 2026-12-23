@@ -1,15 +1,15 @@
-/* HerraduraCli/herradura_codec.h — Base64, PEM, and minimal DER codec
+/* src/c/herradura_codec.h — Base64, PEM, and minimal DER codec
  *
  * Header-only (all functions static).  No external dependencies.
  * Include <assert.h> and define HERRADURA_CODEC_SELFTEST before including
  * this header to compile the self-test function.
  *
  * PEM labels produced here are byte-for-byte identical to those in
- * HerraduraCli/codec.py; Python-generated PEM files can be read by this
+ * src/python/codec.py; Python-generated PEM files can be read by this
  * codec and vice versa.
  *
- * The driver is HerraduraCli/codec_selftest.c (TODO #401): build_c.sh builds it
- * as HerraduraCli/codec_selftest_c and CI's native-c and sanitizers jobs run it.
+ * The driver is src/c/codec_selftest.c (TODO #401): scripts/build_c.sh builds it
+ * as bin/codec_selftest_c and CI's native-c and sanitizers jobs run it.
  */
 
 #ifndef HERRADURA_CODEC_H
@@ -27,7 +27,7 @@
 #endif
 
 /* ─────────────────────────────────────────────────────────────────────────────
- * PEM label constants — must match Python HerraduraCli/herradura.py exactly
+ * PEM label constants — must match Python src/python/herradura_cli.py exactly
  * ───────────────────────────────────────────────────────────────────────────── */
 
 #define PEM_HKEX_GF_PRIV    "HERRADURA HKEX-GF PRIVATE KEY"

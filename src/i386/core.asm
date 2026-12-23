@@ -2,7 +2,7 @@
 ;  NASM i386 Assembly, KEYBITS = 32, I_VALUE = 8, R_VALUE = 24.
 ;  Every primitive and protocol routine of the 32-bit i386 target, its data,
 ;  the print_str [FAIL] gate, demo_start and demo_finish.  It has no entry
-;  point of its own: each demos/i386/<algorithm>.asm includes it
+;  point of its own: each src/i386/<algorithm>.asm includes it
 ;  (%include "core.asm"), defines _start and runs ONE algorithm end to end.
 ;  Was "Herradura cryptographic suite.asm" (one program running every demo)
 ;  until TODO #425; its version history is in CHANGELOG.md.
@@ -18,7 +18,7 @@
 ;  Copyright (C) 2024-2026 Omar Alejandro Herrera Reyna
 ;  MIT License / GPL v3.0 -- choose either.
 ;
-;  Build: ./build_asm_i386.sh     Run: ./run_asm_i386.sh suite
+;  Build: ./scripts/build_asm_i386.sh     Run: ./scripts/run_asm_i386.sh suite
 
 %define SYS_EXIT   1
 %define SYS_WRITE  4
@@ -1375,7 +1375,7 @@ nl_fscx_delta_v2:
 ; this target, so this is a plain 0/1 predicate, uncalled from the
 ; nl_fscx_v2/revolve_v2 hot path -- same as C/Go/Python, which only
 ; call it from their CLI keygen. Exercised only by a visible
-; test-harness assertion (Herradura_tests.asm, item 4), like C's [45].
+; test-harness assertion (herradura_tests.asm, item 4), like C's [45].
 ; ============================================================
 nl_v2_key_is_valid:
     call nl_fscx_delta_v2   ; eax = delta(B)

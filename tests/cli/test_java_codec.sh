@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# CliTest/test_java_codec.sh — TODO #197: cross-check the Java PEM/DER codec
+# tests/cli/test_java_codec.sh — TODO #197: cross-check the Java PEM/DER codec
 # against Python-CLI-produced key files (both directions). Without a JDK it
 # exits 2 (lib_build.sh, TODO #370), like every other test_java_*.sh.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CLI_PY="python3 $ROOT/HerraduraCli/herradura.py"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+CLI_PY="python3 $ROOT/src/python/herradura_cli.py"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 
 # TODO #370: no JDK is a run that did not happen, not a pass (exit 2;
 # HKX_ALLOW_SKIP=1 to override).
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 hkx_require_built java
 
-bash "$ROOT/bindings/java/build.sh" >/dev/null
+bash "$ROOT/scripts/build_java.sh" >/dev/null
 
 check() {
     local label="$1" cond="$2"
@@ -27,7 +27,7 @@ check() {
 }
 
 # ── Java round-trip self-test (Codec-only, no cross-language files) ────────
-if java -cp "$ROOT/bindings/java" herradurakex.CodecTest > "$TMP/java_roundtrip.out" 2>&1; then
+if java -cp "$ROOT/bin/java" herradurakex.CodecTest > "$TMP/java_roundtrip.out" 2>&1; then
     check "java codec round-trip" 0
 else
     cat "$TMP/java_roundtrip.out"
@@ -39,7 +39,7 @@ $CLI_PY genpkey --algo hkex-gf --out "$TMP/py_priv.pem"
 $CLI_PY pkey --in "$TMP/py_priv.pem" --pubout --out "$TMP/py_pub.pem"
 
 py_priv_hex=$(python3 -c "
-import sys; sys.path.insert(0, '$ROOT/HerraduraCli')
+import sys; sys.path.insert(0, '$ROOT/src/python')
 from codec import pem_unwrap, der_parse_seq
 label, der = pem_unwrap(open('$TMP/py_priv.pem').read())
 priv, pub, nbits = der_parse_seq(der)
@@ -47,7 +47,7 @@ print(f'{priv:x}')
 print(f'{pub:x}')
 print(nbits)
 ")
-java_priv_hex=$(java -cp "$ROOT/bindings/java" herradurakex.CodecTest decode-priv "$TMP/py_priv.pem")
+java_priv_hex=$(java -cp "$ROOT/bin/java" herradurakex.CodecTest decode-priv "$TMP/py_priv.pem")
 
 if [ "$py_priv_hex" = "$java_priv_hex" ]; then
     check "python-produced private key decoded by Java" 0
@@ -58,14 +58,14 @@ else
 fi
 
 py_pub_hex=$(python3 -c "
-import sys; sys.path.insert(0, '$ROOT/HerraduraCli')
+import sys; sys.path.insert(0, '$ROOT/src/python')
 from codec import pem_unwrap, der_parse_seq
 label, der = pem_unwrap(open('$TMP/py_pub.pem').read())
 pub, nbits = der_parse_seq(der)
 print(f'{pub:x}')
 print(nbits)
 ")
-java_pub_hex=$(java -cp "$ROOT/bindings/java" herradurakex.CodecTest decode-pub "$TMP/py_pub.pem")
+java_pub_hex=$(java -cp "$ROOT/bin/java" herradurakex.CodecTest decode-pub "$TMP/py_pub.pem")
 
 if [ "$py_pub_hex" = "$java_pub_hex" ]; then
     check "python-produced public key decoded by Java" 0
@@ -82,17 +82,17 @@ priv_val=$(python3 -c "import random; print(f'{random.getrandbits(256):x}')")
 pub_val=$(python3 - "$priv_val" <<PYEOF
 import sys, importlib.util
 priv = int(sys.argv[1], 16)
-spec = importlib.util.spec_from_file_location("suite", "$ROOT/Herradura cryptographic suite.py")
+spec = importlib.util.spec_from_file_location("suite", "$ROOT/src/python/herradura_suite.py")
 suite = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(suite)
 print(f'{suite.gf_pow(suite.GF_GEN, priv, suite.GF_POLY[256], 256):x}')
 PYEOF
 )
 
-java -cp "$ROOT/bindings/java" herradurakex.CodecTest encode-priv "$priv_val" "$pub_val" "$TMP/java_priv.pem"
+java -cp "$ROOT/bin/java" herradurakex.CodecTest encode-priv "$priv_val" "$pub_val" "$TMP/java_priv.pem"
 
 py_decoded=$(python3 -c "
-import sys; sys.path.insert(0, '$ROOT/HerraduraCli')
+import sys; sys.path.insert(0, '$ROOT/src/python')
 from codec import pem_unwrap, der_parse_seq
 label, der = pem_unwrap(open('$TMP/java_priv.pem').read())
 priv, pub, nbits = der_parse_seq(der)
@@ -157,8 +157,8 @@ print(f"{key:x}", nbits)
 '
 
 for v in "${SESSION_VECTORS[@]}"; do
-    python3 -c "$PY_ENCODE_SESSION" "$ROOT/HerraduraCli/herradura.py" "$v" > "$TMP/py_session.pem"
-    java -cp "$ROOT/bindings/java" herradurakex.CodecTest encode-session "$v" 256 "$TMP/java_session.pem"
+    python3 -c "$PY_ENCODE_SESSION" "$ROOT/src/python/herradura_cli.py" "$v" > "$TMP/py_session.pem"
+    java -cp "$ROOT/bin/java" herradurakex.CodecTest encode-session "$v" 256 "$TMP/java_session.pem"
 
     if cmp -s "$TMP/py_session.pem" "$TMP/java_session.pem"; then
         check "session-key PEM byte-identical python/java (0x${v:0:8})" 0
@@ -169,7 +169,7 @@ for v in "${SESSION_VECTORS[@]}"; do
     fi
 
     # The value must still survive a Java-encode -> Python-decode round trip.
-    py_rt=$(python3 -c "$PY_DECODE_SESSION" "$ROOT/HerraduraCli" "$TMP/java_session.pem")
+    py_rt=$(python3 -c "$PY_DECODE_SESSION" "$ROOT/src/python" "$TMP/java_session.pem")
     expect_rt=$(python3 -c 'import sys; print(f"{int(sys.argv[1], 16):x}", 256)' "$v")
     if [ "$py_rt" = "$expect_rt" ]; then
         check "java session key decodes unchanged in python (0x${v:0:8})" 0

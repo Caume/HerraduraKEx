@@ -6,48 +6,16 @@ __pycache__/
 /dist/
 *.egg-info/
 
-# Compiled build outputs.  Nothing built from source is tracked (TODO #229):
-# the four artifacts that used to be — the two CLIs and the two _arm binaries —
-# were untracked in v3.0.2, because a committed binary is whatever toolchain the
-# last committer happened to run rather than a reproducible build, and because
-# re-committing a 3.5 MB Go binary on every rebuild had grown .git to 164 MB.
-# No CI job consumed them: arm-i386 runs build_arm.sh from source, and the
-# native-* jobs build their own CLIs.
+# Compiled build outputs.  Nothing built from source is tracked (TODO #229): a
+# committed binary is whatever toolchain the last committer ran rather than a
+# reproducible build, and re-committing a 3.5 MB Go binary on every rebuild had
+# grown .git to 164 MB.
 #
-# build_c.sh / build_go.sh
-/Herradura cryptographic suite_c
-/Herradura cryptographic suite_go
-CryptosuiteTests/Herradura_tests_c
-CryptosuiteTests/Herradura_tests_go
-HerraduraCli/herradura_cli
-HerraduraCli/herradura_cli_go
-HerraduraCli/codec_selftest_c
-
-# build_arm.sh — ARM Thumb-2 binaries (run under qemu-arm); one per demo (TODO #425)
-/demos/arm/*_arm
-CryptosuiteTests/Herradura_tests_arm
-
-# build_asm_i386.sh — NASM i386 binaries; one per demo (TODO #425)
-/demos/i386/*_i386
-CryptosuiteTests/Herradura_tests_i386
-
-# build_arduino.sh — ATmega2560 firmware (run under simavr).  Missed by TODO
-# #229 because the AVR target was not being rebuilt at the time; same rule.
-/demos/arduino/*/*_avr.elf
-CryptosuiteTests/Herradura_tests_avr.elf
-
-# build_c_sanitize.sh (TODO #188) — ASan+UBSan build artifacts, not tracked
-/Herradura cryptographic suite_asan
-CryptosuiteTests/Herradura_tests_asan
-HerraduraCli/herradura_cli_asan
-HerraduraCli/codec_selftest_asan
-
-# KAT/verify_kat_c.c is compiled on demand by CliTest/test_kat_vectors.sh
-# (TODO #266); the header it consumes IS tracked, the binary is not.
-/KAT/verify_kat_c
-
-# TODO #324: bindings/ffi/build.sh output, and now built by ci.yml's native-c job
-# as well.  The compiled CLIs are already untracked for the same reason (TODO
-# #229); this one had no rule, so a poisoned or local build left a 71 KB binary
-# staged for commit.
-bindings/ffi/*.so
+# TODO #472: every build script writes under bin/ and nowhere else, so this one
+# rule replaces the per-binary list that used to sit here.  The two launchers are
+# source, not build output, and stay tracked.  tools/check_layout.py fails a build
+# script that writes anywhere else, and CI fails a build that leaves an untracked
+# file outside bin/.
+/bin/*
+!/bin/herradura_py
+!/bin/herradura_java

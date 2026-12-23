@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# CliTest/test_cred.sh — Python CLI HCRED cred-issue / cred-prove / cred-verify tests
+# tests/cli/test_cred.sh — Python CLI HCRED cred-issue / cred-prove / cred-verify tests
 set -euo pipefail
 
-CLI="python3 $(dirname "$0")/../HerraduraCli/herradura.py"
+CLI="python3 $(dirname "$0")/../../src/python/herradura_cli.py"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

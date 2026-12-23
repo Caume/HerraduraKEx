@@ -1,4 +1,4 @@
-/*  KAT/verify_bitarray_c.c — the C consumer for KAT/bitarray.json (TODO #314).
+/*  tests/kat/verify_bitarray_c.c — the C consumer for KAT/bitarray.json (TODO #314).
  *
  *  BITARRAY.md is the specification; KAT/generate_bitarray_kat.py carries the
  *  reference implementation and pins its output; this runs the SHIPPED C
@@ -15,15 +15,15 @@
  *  TODO #266).  `--check` asserts the header and the JSON agree, so the two
  *  cannot drift.
  *
- *  Compiled on demand by CliTest/test_kat_vectors.sh, not tracked (TODO #229).
+ *  Compiled on demand by tests/cli/test_kat_vectors.sh, not tracked (TODO #229).
  */
 
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
-#include "../herradura.h"
-#include "bitarray_vector.h"
+#include "../../src/c/herradura.h"
+#include "../../KAT/bitarray_vector.h"
 
 static int pass_n = 0, fail_n = 0;
 

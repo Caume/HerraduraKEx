@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_v3_family.sh — TODO #255: the five NL-FSCX v3 consumers at the
+# tests/cli/test_v3_family.sh — TODO #255: the five NL-FSCX v3 consumers at the
 # CLI, across every implementation that ships each one.
 #
 #   hske-nla3      C, Go, Python, Java   (--algo)
@@ -10,7 +10,7 @@
 #   twk --v3       C, Go, Python, Java   (flag)
 #
 # Java columns above degrade to a NOTE rather than failing outright if
-# bindings/java is not compiled (HAVE_JAVA below) -- see native-interop's
+# src/java is not compiled (HAVE_JAVA below) -- see native-interop's
 # coverage-guard step, which still requires this script be claimed by
 # exactly one native-* job regardless.
 #
@@ -34,23 +34,23 @@
 #   4. round-trips, including across implementations.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 . "$(dirname "$0")/lib_build.sh"
 
-CLI_PY="python3 $ROOT/HerraduraCli/herradura.py"
-CLI_C="$ROOT/HerraduraCli/herradura_cli"
-CLI_GO="$ROOT/HerraduraCli/herradura_cli_go"
-CLI_JAVA="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+CLI_PY="python3 $ROOT/src/python/herradura_cli.py"
+CLI_C="$ROOT/bin/herradura_c"
+CLI_GO="$ROOT/bin/herradura_go"
+CLI_JAVA="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 
 hkx_require_built c go
 
 HAVE_JAVA=1
-if ! [ -f "$ROOT/bindings/java/herradurakex/HerraduraCli.class" ]; then
+if ! [ -f "$ROOT/bin/java/herradurakex/HerraduraCli.class" ]; then
     HAVE_JAVA=0
-    echo "NOTE: bindings/java not compiled — skipping the Java columns."
-    echo "      (run bindings/java/build.sh; native-java builds it in CI)"
+    echo "NOTE: the Java classes (bin/java) are not built — skipping the Java columns."
+    echo "      (run scripts/build_java.sh; native-java builds it in CI)"
 fi
 
 TMP=$(mktemp -d)
@@ -245,7 +245,7 @@ diff_ "twk without --v3 does not undo twk --v3" "$TMP/pt.bin" "$TMP/twk_wrongver
 # check, not about a malformed file.
 python3 - "$ROOT" "$TMP/zero_sk.pem" <<'PY'
 import sys, os
-sys.path.insert(0, os.path.join(sys.argv[1], "HerraduraCli"))
+sys.path.insert(0, os.path.join(sys.argv[1], "src/python"))
 from codec import der_seq, der_int, pem_wrap
 # Minimal, as every writer encodes a session key: since TODO #373 a padded
 # der_int(0, 32) is refused as non-minimal before the key check is reached.

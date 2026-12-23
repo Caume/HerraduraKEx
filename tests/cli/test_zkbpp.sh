@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_zkbpp.sh — ZKB++ (nl-zkbpp) interop tests (TODO #122 Batch 2)
+# tests/cli/test_zkbpp.sh — ZKB++ (nl-zkbpp) interop tests (TODO #122 Batch 2)
 #
 # Checks:
 #  1. Python genpkey + sign nl-zkbpp + Python verify
@@ -16,12 +16,12 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-PY="python3 ${ROOT}/HerraduraCli/herradura.py"
-C="${ROOT}/HerraduraCli/herradura_cli"
-GO="${ROOT}/HerraduraCli/herradura_cli_go"
-MSG="${ROOT}/CliTest/test_input.txt"
+PY="python3 ${ROOT}/src/python/herradura_cli.py"
+C="${ROOT}/bin/herradura_c"
+GO="${ROOT}/bin/herradura_go"
+MSG="${ROOT}/tests/cli/test_input.txt"
 
 PASS=0
 FAIL=0

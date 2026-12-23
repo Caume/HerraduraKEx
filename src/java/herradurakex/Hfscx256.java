@@ -13,13 +13,13 @@ import java.util.Arrays;
  * These are strictly NL/PQC-family building blocks (out of {@link Herradura}'s
  * classical-quartet-only scope), but the CLI's {@code dgst} and
  * {@code encfile}/{@code decfile} subcommands need them for parity with
- * {@code HerraduraCli/herradura.py}/{@code herradura_cli.c}/
+ * {@code src/python/herradura_cli.py}/{@code herradura_cli.c}/
  * {@code herradura_cli.go} — this file exists only to give
  * {@link HerraduraCli} that parity, not as a general NL-FSCX port (that is
  * TODO #199's scope).
  *
- * Byte-for-byte port of "Herradura cryptographic suite.py"'s nl_fscx_v1,
- * nl_fscx_revolve_v1, hfscx_256, and HerraduraCli/herradura.py's
+ * Byte-for-byte port of "src/python/herradura_suite.py"'s nl_fscx_v1,
+ * nl_fscx_revolve_v1, hfscx_256, and src/python/herradura_cli.py's
  * cmd_encfile/cmd_decfile (the .hkx container format).
  */
 public final class Hfscx256 {
@@ -77,7 +77,7 @@ public final class Hfscx256 {
     static final int V1_MODE_STEPS = 3 * N / 4; // 192
 
     /** Bare hash (iv == null) or keyed MAC (iv = key XOR IV_CONST, per the
-     * suite's convention — see "Herradura cryptographic suite.py"'s hfscx_256
+     * suite's convention — see "src/python/herradura_suite.py"'s hfscx_256
      * docstring). Returns 32 bytes. */
     public static byte[] hash(byte[] data, BitArray iv) {
         BitArray initState = (iv == null) ? IV_CONST : iv;
@@ -106,7 +106,7 @@ public final class Hfscx256 {
         // TODO #369: on four big-endian longs (compress) rather than through
         // BitArray -- bit-exact with nlFscxRevolveV1(block, state, 192)
         // .xor(block); the HFSCX-256 KAT vectors and
-        // CliTest/test_digest_matrix.sh hold it to the other ports.
+        // tests/cli/test_digest_matrix.sh hold it to the other ports.
         long[] st = load(state.toBytes(), 0);
         for (int off = 0; off < padded.length; off += BLOCK) {
             compress(st, padded, off);
@@ -220,7 +220,7 @@ public final class Hfscx256 {
 
     // -----------------------------------------------------------------
     // HSKE-NL-A1 (.hkx container): CTR-mode encryption + HFSCX-256-MAC,
-    // matching HerraduraCli/herradura.py's cmd_encfile/cmd_decfile
+    // matching src/python/herradura_cli.py's cmd_encfile/cmd_decfile
     // -----------------------------------------------------------------
 
     private static final byte[] HKX_MAGIC = { 'H', 'K', 'X', '1' };

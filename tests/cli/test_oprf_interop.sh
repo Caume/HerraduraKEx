@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# CliTest/test_oprf_interop.sh — Cross-language OPRF interoperability tests (TODO #80 Batch 6)
+# tests/cli/test_oprf_interop.sh — Cross-language OPRF interoperability tests (TODO #80 Batch 6)
 # Tests all 6 key×blind×eval×unblind language combinations across Python, C, Go.
 set -euo pipefail
 
-PY="python3 HerraduraCli/herradura.py"
-CC="./HerraduraCli/herradura_cli"
-GO="./HerraduraCli/herradura_cli_go"
+PY="python3 src/python/herradura_cli.py"
+CC="./bin/herradura_c"
+GO="./bin/herradura_go"
 PASS=0; FAIL=0
 
 check() {

@@ -7,7 +7,7 @@ import java.security.SecureRandom;
  * TODO #201: pure-Java port of the 2HashDH Oblivious PRF over GF(2^n)*, at
  * n = 32, 64, 128 or 256 since TODO #385 (every method takes n).
  *
- * Byte-for-byte port of "Herradura cryptographic suite.py"'s oprf_keygen /
+ * Byte-for-byte port of "src/python/herradura_suite.py"'s oprf_keygen /
  * oprf_blind / oprf_eval / oprf_unblind / oprf_direct (TODO #80).
  *
  * F(k, x) = gf_pow(H(x), k), where H = HFSCX-256 hash-to-field. Oblivious

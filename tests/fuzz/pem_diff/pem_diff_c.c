@@ -1,5 +1,5 @@
-/* Fuzz/pem_diff/pem_diff_c.c — the C reader's side of the PEM reader
- * differential (TODO #403; CliTest/test_pem_reader_diff.sh drives it).
+/* tests/fuzz/pem_diff/pem_diff_c.c — the C reader's side of the PEM reader
+ * differential (TODO #403; tests/cli/test_pem_reader_diff.sh drives it).
  *
  * stdin: one case per line, the file's bytes in hex.  stdout: one line per
  * case, "OK <label hex> <der hex>" or "ERR <message hex>", where the message is
@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../../HerraduraCli/herradura_codec.h"
+#include "../../../src/c/herradura_codec.h"
 
 static void hex_out(const uint8_t *p, size_t n)
 {

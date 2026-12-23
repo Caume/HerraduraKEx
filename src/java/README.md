@@ -8,7 +8,7 @@ KEM), OPRF, the stateful hash-based signatures HPKS-WOTS-F/HPKS-XMSS-F,
 HCRED (the hybrid Ring-LWR + Stern-F credential), and aPAKE — at n=256
 bits (n=32 for aPAKE's ZKBoo gadget, see `ZkpNl.java` below), for
 JVM-based integrations. Values are represented as `java.math.BigInteger`
-(always non-negative), mirroring `"Herradura cryptographic suite.py"`'s
+(always non-negative), mirroring `"src/python/herradura_suite.py"`'s
 `BitArray`/`fscx`/`gf_*`/`nl_fscx_*`/`_rnl_*` functions rather than
 `herradura.h`'s constant-time C implementation: `BigInteger` gives no
 constant-time guarantee regardless of how the bit tricks are written, so
@@ -32,7 +32,7 @@ scope for this binding.
   `KAT/classical_quartet.json` (TODO #190) using this package and
   confirms byte-identical results — cross-language proof of correctness
   independent of both the Python reference and the Go verifier
-  (`KAT/verify_kat.go`).
+  (`tests/kat/verify_kat_go.go`).
 - `herradurakex/SelfTest.java` — end-to-end round-trip smoke test with
   fresh random keys each run (HKEX-GF agreement, HSKE round-trip, HPKS
   sign/verify + tamper rejection, HPKE round-trip).  Carries Java's
@@ -70,14 +70,14 @@ scope for this binding.
 - `herradurakex/Codec.java` (TODO #197) — PEM/DER codec for the classical
   quartet's wire format: Base64 (76-char lines), PEM wrap/unwrap, and a
   minimal DER (INTEGER 0x02 / SEQUENCE 0x30) subset, byte-for-byte
-  compatible with `HerraduraCli/codec.py` / `herradura_codec.h` /
-  `herradura/codec.go` (including the long-form length encoding,
+  compatible with `src/python/codec.py` / `herradura_codec.h` /
+  `src/go/herradura/codec.go` (including the long-form length encoding,
   0x81-0x84, TODO #190). Provides encode/decode helpers for classical
   private/public keys, HPKE ciphertexts, HPKS signatures, HSKE session
   keys, and digests.
 - `herradurakex/CodecTest.java` — round-trip test for `Codec` (also
   doubles as a CLI-ish `decode-priv`/`decode-pub`/`encode-priv` tool used
-  by `CliTest/test_java_codec.sh` for cross-language checks).
+  by `tests/cli/test_java_codec.sh` for cross-language checks).
 - `herradurakex/Hfscx256.java` (TODO #198) — NL-FSCX v1 and the
   HFSCX-256-DM hash built on it, plus the HSKE-NL-A1 `.hkx` file
   container, originally ported only far enough to give `HerraduraCli`'s
@@ -136,7 +136,7 @@ scope for this binding.
   not a real 2-party network protocol, matching the Python reference).
   Research-grade: no formal UC/SIM-BMP proof.
 - `herradurakex/HerraduraCli.java` (TODO #198-#203) — a CLI mirroring
-  `HerraduraCli/herradura.py`/`herradura_cli.c`/`herradura_cli.go`'s
+  `src/python/herradura_cli.py`/`herradura_cli.c`/`herradura_cli.go`'s
   subcommand interface (`genpkey`, `pkey`, `kex`, `enc`, `dec`, `sign`,
   `verify`, `dgst`, `encfile`, `decfile`, `oprf-blind`, `oprf-eval`,
   `oprf-unblind`, `cred-issue`, `cred-prove`, `cred-verify`,
@@ -166,32 +166,32 @@ scope for this binding.
 ## Build and run
 
 ```bash
-bash bindings/java/build.sh
+bash scripts/build_java.sh
 
-java -cp bindings/java herradurakex.KatVerify KAT/classical_quartet.json
-java -cp bindings/java herradurakex.SelfTest
-java -cp bindings/java herradurakex.CodecTest
+java -cp bin/java herradurakex.KatVerify KAT/classical_quartet.json
+java -cp bin/java herradurakex.SelfTest
+java -cp bin/java herradurakex.CodecTest
 
 # Benchmarks (TODO #333) — [36], the deployed QC-MDPC KEM, with a control
-java -cp bindings/java herradurakex.Bench
-java -cp bindings/java herradurakex.Bench -t 0.25     # CI's reduced cap
-java -cp bindings/java herradurakex.Bench -r 2        # cap timed ops per row
-HTEST_TIME=2.0 java -cp bindings/java herradurakex.Bench   # env equivalent
+java -cp bin/java herradurakex.Bench
+java -cp bin/java herradurakex.Bench -t 0.25     # CI's reduced cap
+java -cp bin/java herradurakex.Bench -r 2        # cap timed ops per row
+HTEST_TIME=2.0 java -cp bin/java herradurakex.Bench   # env equivalent
 
 # CLI (TODO #198)
-java -cp bindings/java herradurakex.HerraduraCli genpkey --algo hkex-gf --out alice.pem
-java -cp bindings/java herradurakex.HerraduraCli pkey --in alice.pem --pubout --out alice_pub.pem
+java -cp bin/java herradurakex.HerraduraCli genpkey --algo hkex-gf --out alice.pem
+java -cp bin/java herradurakex.HerraduraCli pkey --in alice.pem --pubout --out alice_pub.pem
 ```
 
 `Bench` is run by its own `native-java` CI step at `-t 0.25`, not by any
-`CliTest/` script: it asserts `[36]`'s control and nothing else, and the
+`tests/cli/` script: it asserts `[36]`'s control and nothing else, and the
 rates it prints are host-specific by nature.
 
-These are also run by `CliTest/test_java_bindings.sh` /
-`CliTest/test_java_codec.sh` / `CliTest/test_java_keygen.sh` /
-`CliTest/test_java_interop.sh` / `CliTest/test_java_nl_interop.sh` /
-`CliTest/test_java_stern_interop.sh` / `CliTest/test_java_oprf_wots_interop.sh` /
-`CliTest/test_java_hcred_interop.sh` / `CliTest/test_java_pake_interop.sh`
+These are also run by `tests/cli/test_java_bindings.sh` /
+`tests/cli/test_java_codec.sh` / `tests/cli/test_java_keygen.sh` /
+`tests/cli/test_java_interop.sh` / `tests/cli/test_java_nl_interop.sh` /
+`tests/cli/test_java_stern_interop.sh` / `tests/cli/test_java_oprf_wots_interop.sh` /
+`tests/cli/test_java_hcred_interop.sh` / `tests/cli/test_java_pake_interop.sh`
 (the last seven cross-check the CLI against the Python CLI in both
 directions — `test_java_nl_interop.sh` covers the NL/PQC quartet, TODO
 #199; `test_java_stern_interop.sh` covers HPKS-Stern-F/HPKE-Stern-F/
@@ -239,7 +239,7 @@ byte[] bytes = value.toByteArray(); // may have a leading 0x00 sign byte or be s
 `herradurakex.Codec` implements PEM/DER key, ciphertext, signature, and
 proof/credential read/write for the whole ported surface, so JVM
 consumers can exchange files directly with the Python/C/Go CLIs
-(`CliTest/test_java_codec.sh` cross-checks the classical quartet in both
+(`tests/cli/test_java_codec.sh` cross-checks the classical quartet in both
 directions). `herradurakex.HerraduraCli` is a full CLI on top of that —
 the interop test scripts listed above cross-check it against the Python
 CLI in both directions for every subcommand, including HKEX-RNL's

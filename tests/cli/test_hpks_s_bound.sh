@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_hpks_s_bound.sh — TODO #423: an HPKS / HPKS-NL scalar s lies below
+# tests/cli/test_hpks_s_bound.sh — TODO #423: an HPKS / HPKS-NL scalar s lies below
 # ord(g), in every signer's output and in every verifier's acceptance.
 #
 # g = 3 generates the whole of GF(2^n)* at n = 64 and 256 but only a subgroup of
@@ -25,7 +25,7 @@
 # Claimed by ci.yml's cross-lang-compat job.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -34,11 +34,11 @@ pass() { echo "PASS $1"; PASS=$((PASS+1)); }
 fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x HerraduraCli/herradura_cli ] && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x HerraduraCli/herradura_cli_go ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
-if command -v javac >/dev/null 2>&1 && bash bindings/java/build.sh >/dev/null; then
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x bin/herradura_c ] && CLI[c]="$ROOT/bin/herradura_c"
+[ -x bin/herradura_go ] && CLI[go]="$ROOT/bin/herradura_go"
+if command -v javac >/dev/null 2>&1 && bash scripts/build_java.sh >/dev/null; then
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 else echo "NOTE: Java CLI not built (javac absent or the build failed)"; fi
 LANGS=()
 for l in c go py java; do [ -n "${CLI[$l]:-}" ] && LANGS+=("$l"); done
@@ -54,8 +54,8 @@ K=16   # signer cell: an unreduced signer survives with prob (1/3)^16 ~ 2e-8 at 
 
 cat > "$TMP/s.py" <<'EOF'
 import importlib.util, math, os, sys
-R = os.environ['HKX_ROOT']; sys.path.insert(0, os.path.join(R, 'HerraduraCli'))
-spec = importlib.util.spec_from_file_location('cli', os.path.join(R, 'HerraduraCli', 'herradura.py'))
+R = os.environ['HKX_ROOT']; sys.path.insert(0, os.path.join(R, 'src/python'))
+spec = importlib.util.spec_from_file_location('cli', os.path.join(R, 'src', 'python', 'herradura_cli.py'))
 cli = importlib.util.module_from_spec(spec); spec.loader.exec_module(cli)
 S = cli._suite_mod
 FACT = {32: [3, 5, 17, 257, 65537], 64: [3, 5, 17, 257, 641, 65537, 6700417],

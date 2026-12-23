@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# CliTest/test_c_pake.sh — C CLI aPAKE integration tests (TODO #80 Batch 4-C)
+# tests/cli/test_c_pake.sh — C CLI aPAKE integration tests (TODO #80 Batch 4-C)
 set -euo pipefail
 
-CLI="./HerraduraCli/herradura_cli"
+CLI="./bin/herradura_c"
 PASS=0; FAIL=0
 
 check() {

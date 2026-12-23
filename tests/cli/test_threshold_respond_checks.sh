@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_threshold_respond_checks.sh -- TODO #462: threshold-respond signs
+# tests/cli/test_threshold_respond_checks.sh -- TODO #462: threshold-respond signs
 # only what it can recompute, in all four CLIs.
 #
 # Until #462 threshold-respond took no message.  It read e from the aggregate
@@ -33,24 +33,24 @@
 #      CLI refusing everything).
 #   C. per CLI, the honest flow with --digest none and with the default verifies.
 #
-# Needs the C and Go CLIs built (./build_c.sh, ./build_go.sh); Java runs when a
+# Needs the C and Go CLIs built (./scripts/build_c.sh, ./scripts/build_go.sh); Java runs when a
 # JDK is installed and is reported n/a otherwise.
 set -euo pipefail
 
 SCRIPT_DIR="$(dirname "$0")"
-ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 . "$SCRIPT_DIR/lib_build.sh"
 hkx_require_built c go
 
 declare -A CLI=(
-    [py]="python3 $ROOT/HerraduraCli/herradura.py"
-    [c]="$ROOT/HerraduraCli/herradura_cli"
-    [go]="$ROOT/HerraduraCli/herradura_cli_go"
+    [py]="python3 $ROOT/src/python/herradura_cli.py"
+    [c]="$ROOT/bin/herradura_c"
+    [go]="$ROOT/bin/herradura_go"
 )
 LANGS=(py c go)
 if command -v javac >/dev/null 2>&1; then
-    bash "$ROOT/bindings/java/build.sh" >/dev/null 2>&1
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    bash "$ROOT/scripts/build_java.sh" >/dev/null 2>&1
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
     LANGS+=(java)
 else
     echo "n/a: javac not found -- Java's rows did not run"
@@ -82,10 +82,10 @@ for k in ka kb; do q $C pkey --in "$TMP/$k.pem" --pubout --out "$TMP/${k}_pub.pe
 #   nob  R = R1 * R2 over the commitments given after the message (the
 #        one-nonce product, no b), with e recomputed for it
 forge() {
-    python3 -I - "$ROOT/HerraduraCli" "$@" <<'PY'
+    python3 -I - "$ROOT/src/python" "$@" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
-import herradura as H
+import herradura_cli as H
 src, mode, dst = sys.argv[2], sys.argv[3], sys.argv[4]
 R, C_agg, e, n = H.decode_hpkst_aggregate(H._read_pem_text(src))
 if mode == "e":
@@ -113,10 +113,10 @@ PY
 # taken from <other>, another nonce of the same key -- so the respond check must
 # compare BOTH halves to refuse it.
 halfswap() {
-    python3 -I - "$ROOT/HerraduraCli" "$@" <<'PY'
+    python3 -I - "$ROOT/src/python" "$@" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
-import herradura as H
+import herradura_cli as H
 ours, other, which, dst = sys.argv[2:6]
 a1, a2, C, n = H.decode_hpkst_commit(H._read_pem_text(ours))
 b1, b2, _C, _n = H.decode_hpkst_commit(H._read_pem_text(other))

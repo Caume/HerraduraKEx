@@ -1,6 +1,6 @@
 //go:build ignore
 
-/*  KAT/verify_bitarray_go.go — the Go consumer for KAT/bitarray.json (TODO #314).
+/*  tests/kat/verify_bitarray_go.go — the Go consumer for KAT/bitarray.json (TODO #314).
 
     BITARRAY.md is the specification; KAT/generate_bitarray_kat.py carries the
     reference implementation and pins its output; this runs the SHIPPED Go
@@ -15,11 +15,11 @@
     reported rather than gated (§7, and CLAUDE.md's Testing section, which
     allows no failing test).
 
-    Unlike KAT/verify_bitarray_c.c this reads the JSON directly: encoding/json
+    Unlike tests/kat/verify_bitarray_c.c this reads the JSON directly: encoding/json
     is in Go's standard library, so the generated C view exists for C's benefit
     only and Go has no reason to consume a transposition of a file it can read.
 
-    Run by CliTest/test_kat_vectors.sh; compiled on demand, not tracked
+    Run by tests/cli/test_kat_vectors.sh; compiled on demand, not tracked
     (TODO #229).
 */
 package main

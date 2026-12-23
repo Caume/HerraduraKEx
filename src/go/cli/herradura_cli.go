@@ -1,29 +1,29 @@
-// HerraduraCli/herradura_cli.go — Go CLI for the Herradura Cryptographic Suite
+// src/go/cli/herradura_cli.go — Go CLI for the Herradura Cryptographic Suite
 //
 // Usage:
-//   herradura_cli_go genpkey  --algo hkex-gf  --bits 256 --out alice.pem
-//   herradura_cli_go pkey     --in alice.pem   --pubout  --out alice_pub.pem
-//   herradura_cli_go kex      --algo hkex-gf   --our alice.pem --their bob_pub.pem --out sk.pem
-//   herradura_cli_go enc      --algo hske      --key sk.pem --in msg.bin --out ct.pem
-//   herradura_cli_go dec      --algo hske      --key sk.pem --in ct.pem  --out plain.bin
-//   herradura_cli_go enc      --algo hske-duplex --key sk.pem --in msg.bin --ad hdr --out ct.pem
-//   herradura_cli_go dec      --algo hske-duplex --key sk.pem --in ct.pem  --ad hdr --out plain.bin
-//   herradura_cli_go sign     --algo hpks      --key priv.pem --in msg.bin --out sig.pem
-//   herradura_cli_go verify   --algo hpks      --pubkey pub.pem --in msg.bin --sig sig.pem
-//   herradura_cli_go dgst     --in file.bin                       # hex to stdout
-//   herradura_cli_go dgst     --algo hfscx-256 --in file.bin --out d.pem
-//   herradura_cli_go rand     --seed seed.bin --bytes 64 --hex     # deterministic bytes
+//   herradura_go genpkey  --algo hkex-gf  --bits 256 --out alice.pem
+//   herradura_go pkey     --in alice.pem   --pubout  --out alice_pub.pem
+//   herradura_go kex      --algo hkex-gf   --our alice.pem --their bob_pub.pem --out sk.pem
+//   herradura_go enc      --algo hske      --key sk.pem --in msg.bin --out ct.pem
+//   herradura_go dec      --algo hske      --key sk.pem --in ct.pem  --out plain.bin
+//   herradura_go enc      --algo hske-duplex --key sk.pem --in msg.bin --ad hdr --out ct.pem
+//   herradura_go dec      --algo hske-duplex --key sk.pem --in ct.pem  --ad hdr --out plain.bin
+//   herradura_go sign     --algo hpks      --key priv.pem --in msg.bin --out sig.pem
+//   herradura_go verify   --algo hpks      --pubkey pub.pem --in msg.bin --sig sig.pem
+//   herradura_go dgst     --in file.bin                       # hex to stdout
+//   herradura_go dgst     --algo hfscx-256 --in file.bin --out d.pem
+//   herradura_go rand     --seed seed.bin --bytes 64 --hex     # deterministic bytes
 //
 // HKEX-RNL (2-round):
-//   herradura_cli_go kex --algo hkex-rnl --their alice_pub.pem --out resp.pem
+//   herradura_go kex --algo hkex-rnl --their alice_pub.pem --out resp.pem
 //     (responder: NO --our, and one is refused -- TODO #456.  Its RNL private key
 //      is sampled for this handshake and discarded with it.)
-//   herradura_cli_go kex --algo hkex-rnl --our alice.pem --their resp.pem    --out sk.pem
+//   herradura_go kex --algo hkex-rnl --our alice.pem --their resp.pem    --out sk.pem
 //
 // hybrid-rnl-stern (2-round; TODO #167, port of TODO #162):
-//   herradura_cli_go kex --algo hybrid-rnl-stern --their alice_pub.pem \
+//   herradura_go kex --algo hybrid-rnl-stern --their alice_pub.pem \
 //       --their-kem alice_kem_pub.pem --out resp.pem
-//   herradura_cli_go kex --algo hybrid-rnl-stern --our alice.pem --their resp.pem \
+//   herradura_go kex --algo hybrid-rnl-stern --our alice.pem --their resp.pem \
 //       --our-kem alice_kem.pem --out sk.pem
 package main
 
@@ -6542,9 +6542,9 @@ func digestValue(cmd string, digest *string) {
 // carry.  Only the notes are hand-written, so the list cannot drift from
 // dispatch again (TODO #339).
 func usage(w io.Writer) {
-	fmt.Fprint(w, "Usage: herradura_cli_go <command> [options]\n")
-	fmt.Fprint(w, "       herradura_cli_go shell   (or no arguments, on a terminal: the\n"+
-		"                                 interactive shell, TODO #469)\n\n")
+	// One header form in the C, Go and Java CLIs, naming the program (TODO #472).
+	fmt.Fprint(w, "Usage: herradura_go <command> [options]\n")
+	fmt.Fprint(w, "       herradura_go shell   (or no arguments, on a terminal: the interactive shell)\n\n")
 	fmt.Fprint(w, helpSynopsis)
 	fmt.Fprint(w, `
 Notes:

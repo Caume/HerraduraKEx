@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_wots.sh — HPKS-WOTS-F one-time signature CLI, cross-language interop (TODO #120)
+# tests/cli/test_wots.sh — HPKS-WOTS-F one-time signature CLI, cross-language interop (TODO #120)
 # Covers: keygen/pubout/sign/verify round-trip, 9-way cross-CLI interop,
 # one-time reuse refusal, and tamper rejection.
 # Also covers HPKS-XMSS-F (TODO #208): 9-way C/Go/Python interop, multi-leaf
@@ -8,16 +8,16 @@
 set -euo pipefail
 
 DIR=$(dirname "$0")
-PY="python3 $DIR/../HerraduraCli/herradura.py"
-C="$DIR/../HerraduraCli/herradura_cli"
-GO="$DIR/../HerraduraCli/herradura_cli_go"
+PY="python3 $DIR/../../src/python/herradura_cli.py"
+C="$DIR/../../bin/herradura_c"
+GO="$DIR/../../bin/herradura_go"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 
 # TODO #229: the compiled CLIs are no longer tracked in git, so this guard is
 # live.  It exits non-zero rather than 0 — a skipped run asserted nothing and
-# must not read as a pass.  See CliTest/lib_build.sh.
+# must not read as a pass.  See tests/cli/lib_build.sh.
 . "$(dirname "$0")/lib_build.sh"
 hkx_require_built c go
 

@@ -1,8 +1,8 @@
-/*  demos/arm/fpe.s -- FPE (ARM Thumb-2, KEYBITS=32; TODO #425)
+/*  src/arm/fpe.s -- FPE (ARM Thumb-2, KEYBITS=32; TODO #425)
     One algorithm end to end: its sample inputs, every intermediate, and its
     verdict through the shared [FAIL] gate.  The routines and data are in
-    core.s, included rather than linked.  Build: ./build_arm.sh;
-    run: ./run_arm.sh suite.
+    core.s, included rather than linked.  Build: ./scripts/build_arm.sh;
+    run: ./scripts/run_arm.sh suite.
 */
     .include "core.s"
 

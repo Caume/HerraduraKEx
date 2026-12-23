@@ -1288,13 +1288,13 @@ func benchZkpNl() {
 // SCOPE: THREE OF THE SIX HARNESSES, AND THE REASON DIFFERS BETWEEN THE TWO
 // GROUPS, said rather than inferred from silence -- TODO #323 found this axis
 // reading four of six harnesses with no sentence about the other two.
-// Herradura_tests.{s,asm,ino} carry no QC-MDPC at all, so there is nothing to
+// herradura_tests.{s,asm,ino} carry no QC-MDPC at all, so there is nothing to
 // time.  JAVA ships the KEM (SelfTest.java's [14]) and HAD NO BENCHMARK LAYER
 // of any kind -- no timing helper, no rate formatter, no throughput row for any
 // protocol -- so its gap was one LAYER wide where this one was one ROW wide, and
 // Java's first benchmark was a decision about where benchmarks live in that port
 // rather than a KEM question.  Filed as TODO #333 (#312) and CLOSED at v9.5.23:
-// that row is [36] in bindings/java/herradurakex/Bench.java, in Java's own
+// that row is [36] in src/java/herradurakex/Bench.java, in Java's own
 // numbering, so this sentence is past tense because of it.
 func benchQcMdpcKem() {
 	fmt.Println("[54] HPKE-Stern-KEM keygen/encap/decap throughput  [CODE-BASED PQC]")
@@ -1854,7 +1854,7 @@ func main() {
 	flagT      := flag.Float64("t", 0, "alias for -time")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr,
-			"Usage: Herradura_tests [-rounds N] [-time T]\n"+
+			"Usage: herradura_tests_go [-rounds N] [-time T]\n"+
 				"  -rounds, -r N   max iterations per security test\n"+
 				"  -time,   -t T   benchmark duration and per-test time cap (seconds)\n"+
 				"  Env: HTEST_ROUNDS=N  HTEST_TIME=T\n")
@@ -2062,7 +2062,7 @@ func testHcred() {
 // Security test [45]: weak-key & malformed-input rejection.  Appended
 // after [44] to avoid renumbering (same number in C/Go/Python; TODO #131).
 // Exercises the guarded protocol-level API (GfPubIsValid/HkexGfAgree/
-// HpksVerify/HpkeEncrypt/HpkeDecrypt) added to herradura/herradura.go by
+// HpksVerify/HpkeEncrypt/HpkeDecrypt) added to src/go/herradura/herradura.go by
 // TODO #144, rather than local test-only duplicates.
 // [46] fpe/twk domain separation (TODO #242). The two primitives shared an
 // unseparated HFSCX-256(key || tweak) subkey derivation until v4.0.0, so a
@@ -2502,7 +2502,7 @@ func testHcredKkw() {
 // multiplicity above 5 -- the screen TODO #235 Part 1 added to make the entire
 // measured DFR tail unreachable from keygen.  Until TODO #261 it was UNTESTED IN
 // ALL FOUR LANGUAGES: it is called only from QcMdpcKeygen, so nothing in
-// CryptosuiteTests/, SelfTest.java or CliTest/ ever exercised it, and a screen
+// tests/suite/, SelfTest.java or tests/cli/ ever exercised it, and a screen
 // that accepted everything would have passed the entire repo -- the same
 // four-way absence #261 found for RnlValidateMBlind before it became test [49].
 //

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# CliTest/test_go_encrypt.sh — Go CLI: enc/dec round-trips for all encryption algorithms
+# tests/cli/test_go_encrypt.sh — Go CLI: enc/dec round-trips for all encryption algorithms
 set -euo pipefail
 
-CLI="$(dirname "$0")/../HerraduraCli/herradura_cli_go"
+CLI="$(dirname "$0")/../../bin/herradura_go"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

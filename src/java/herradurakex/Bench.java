@@ -8,7 +8,7 @@ import java.util.Arrays;
  * TODO #333: the Java port's benchmark layer, and its first row — the
  * deployed QC-MDPC KEM, {@code [36]}.
  *
- * <p>BEFORE THIS FILE, {@code bindings/java/} CONTAINED NO TIMING CODE OF ANY
+ * <p>BEFORE THIS FILE, {@code src/java/} CONTAINED NO TIMING CODE OF ANY
  * KIND.  Not a batch helper, not a rate formatter, not one throughput row for
  * any protocol: a grep across the whole port for {@code bench},
  * {@code throughput}, {@code ops/sec} or {@code nanoTime} returned zero
@@ -119,7 +119,7 @@ import java.util.Arrays;
  * job, to answer a question already answered; the layer is here, so a twelfth
  * row is now a one-method change rather than a decision.
  *
- * <p>Usage: {@code java -cp bindings/java herradurakex.Bench [-r N] [-t S]},
+ * <p>Usage: {@code java -cp bin/java herradurakex.Bench [-r N] [-t S]},
  * with {@code HTEST_ROUNDS}/{@code HTEST_TIME} as env equivalents, exactly as
  * the C/Go/Python harnesses document them.
  */
@@ -310,7 +310,7 @@ public final class Bench {
     }
 
     private static void usage() {
-        System.out.println("Usage: java -cp bindings/java herradurakex.Bench "
+        System.out.println("Usage: java -cp bin/java herradurakex.Bench "
                 + "[-r N | --rounds N] [-t S | --time S]");
         System.out.println("  -r/--rounds N  cap timed ops per row at N (0 = no cap)");
         System.out.println("  -t/--time S    benchmark duration per row, seconds");

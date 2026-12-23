@@ -359,7 +359,7 @@ Generator $g = 3$ (polynomial $x + 1$) for all field sizes.
 
 ### 10.4 Experimental Confirmation (v1.4.0 Test Results)
 
-All results from `Herradura_tests.py`, `Herradura_tests.go`, `Herradura_tests.c`:
+All results from `herradura_tests.py`, `herradura_tests.go`, `herradura_tests.c`:
 
 | Test | Result |
 |------|--------|

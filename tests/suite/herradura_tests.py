@@ -21,7 +21,7 @@
     v1.8.0: KDF domain constant (TODO #38) — _RNL_KDF_DC_256 applied to all HSKE-NL-A1 and HKEX-RNL seed sites.
     v1.7.3: NumPy NTT acceleration — ~10× speedup on _rnl_poly_mul (TODO #40).
     v1.5.24: HFSCX-256 hash primitive (TODO #26 Phase 1) — KAT, determinism, collision sanity.
-    v1.5.23: HerraduraCli OpenSSL-style CLI (TODO #25); CliTest shell test suite.
+    v1.5.23: HerraduraCli OpenSSL-style CLI (TODO #25); tests/cli shell test suite.
     v1.5.20: multi-size standardization — GF/RNL/Stern-F tests at 32,64,128,256 bits.
     v1.5.18: HPKS-Stern-F [17] + HPKE-Stern-F [18] + bench [26] (code-based PQC).
     v1.5.13: HSKE-NL-A1 seed fix — seed=ROL(base,n/8) breaks counter=0 step-1 degeneracy.
@@ -32,7 +32,7 @@
     v1.5.5: fixed version banner (was stuck at v1.5.3).
     v1.5.4: NTT-based negacyclic polynomial multiplication (O(n log n), ~6× speedup at n=32).
     v1.5.3: HKEX-RNL secret sampler upgraded to CBD(eta=1); zero-mean distribution.
-    v1.5.2: proposed multi-size key-length tests for Herradura_tests.c (matching Python).
+    v1.5.2: proposed multi-size key-length tests for herradura_tests.c (matching Python).
     v1.5.1: added --rounds/-r and --time/-t CLI options (also HTEST_ROUNDS / HTEST_TIME env).
     v1.5.0: added PQC extension tests [10-16] and benchmarks [22-25].
             benchmarks renumbered [17-21] (were [10-14] in v1.4.0) (now [22]-[33]).
@@ -1983,8 +1983,8 @@ def test_hpks_stern_ring_correctness():
     print(f"[20] HPKS-Ring: one Stern proof over the ring, k={RING_K}, N={N_SDF}, rounds={SDF_RING_ROUNDS}  [CODE-BASED RING SIG]")
     try:
         import importlib.util as _ilu
-        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          "Herradura cryptographic suite.py")
+        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                          "src/python/herradura_suite.py")
         _sp = _ilu.spec_from_file_location("_hsuite_ring", _p)
         _m = _ilu.module_from_spec(_sp); _sp.loader.exec_module(_m)
     except Exception:                             # pragma: no cover
@@ -3362,8 +3362,8 @@ def test_nl_fscx_v3():
     drift = "n/a (suite not importable)"
     try:
         import importlib.util as _ilu
-        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          "Herradura cryptographic suite.py")
+        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                          "src/python/herradura_suite.py")
         _sp = _ilu.spec_from_file_location("_hsuite_v3", _p)
         _m = _ilu.module_from_spec(_sp)
         _sp.loader.exec_module(_m)
@@ -3459,8 +3459,8 @@ def test_nl_fscx_v3_consumers():
     drift = "n/a (suite not importable)"
     try:
         import importlib.util as _ilu
-        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          "Herradura cryptographic suite.py")
+        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                          "src/python/herradura_suite.py")
         _sp = _ilu.spec_from_file_location("_hsuite_v3c", _p)
         _m = _ilu.module_from_spec(_sp)
         _sp.loader.exec_module(_m)
@@ -3496,7 +3496,7 @@ def test_nl_fscx_v3_consumers():
 # suite did not have it at all -- only a private copy inside the CLI.  Every
 # rejection case is preceded by the accept-control (a), because a guard that
 # rejects everything, or a suite that fails to import, would otherwise score a
-# perfect pass on (b)-(e).  Same discipline as CliTest/lib_malformed.sh.
+# perfect pass on (b)-(e).  Same discipline as tests/cli/lib_malformed.sh.
 # As [46]/[47]/[48] do, this harness's own copy is cross-checked against the
 # shipped suite, since this file is standalone by design.
 # ---------------------------------------------------------------------------
@@ -3572,8 +3572,8 @@ def test_rnl_m_blind_guard():
     drift = "n/a (suite not importable)"
     try:
         import importlib.util as _ilu
-        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          "Herradura cryptographic suite.py")
+        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                          "src/python/herradura_suite.py")
         _sp = _ilu.spec_from_file_location("_hsuite_mbg", _p)
         _m = _ilu.module_from_spec(_sp)
         _sp.loader.exec_module(_m)
@@ -3629,8 +3629,8 @@ def test_hcred_kkw():
     suite = None
     try:
         import importlib.util as _ilu
-        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          "Herradura cryptographic suite.py")
+        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                          "src/python/herradura_suite.py")
         _sp = _ilu.spec_from_file_location("_hsuite_kkw", _p)
         suite = _ilu.module_from_spec(_sp)
         _sp.loader.exec_module(suite)
@@ -3710,8 +3710,8 @@ def test_hcred_kkw():
 # distance spectrum has a multiplicity above QCMDPC_MAX_MULT = 5 -- the screen
 # TODO #235 Part 1 added to make the entire measured DFR tail unreachable from
 # keygen.  Until TODO #261 it was UNTESTED IN ALL FOUR LANGUAGES: it is called
-# only from qcmdpc_keygen, so nothing in CryptosuiteTests/, SelfTest.java or
-# CliTest/ ever exercised it, and a screen that accepted everything would have
+# only from qcmdpc_keygen, so nothing in tests/suite/, SelfTest.java or
+# tests/cli/ ever exercised it, and a screen that accepted everything would have
 # passed the entire repo -- the same four-way absence #261 found for
 # rnl_validate_m_blind before it became test [49].
 #
@@ -3766,8 +3766,8 @@ def _qc_suite_const(name, fallback):
     loaded at all; the cross-check below is what catches a stale one."""
     try:
         import importlib.util as _ilu
-        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          'Herradura cryptographic suite.py')
+        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                          'src/python/herradura_suite.py')
         _spec = _ilu.spec_from_file_location('_qcsuite', _p)
         _m = _ilu.module_from_spec(_spec)
         _spec.loader.exec_module(_m)
@@ -3864,8 +3864,8 @@ def test_qcmdpc_weak_key_screen():
     drift = "n/a (suite not importable)"
     try:
         import importlib.util as _ilu
-        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          "Herradura cryptographic suite.py")
+        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                          "src/python/herradura_suite.py")
         _sp = _ilu.spec_from_file_location("_hsuite_qcs", _p)
         _m = _ilu.module_from_spec(_sp)
         _sp.loader.exec_module(_m)
@@ -3920,8 +3920,8 @@ def test_fpe_twk_domain_separation():
         import importlib.util as _il, os as _os
         _sp = _il.spec_from_file_location(
             'herradura_suite',
-            _os.path.join(_os.path.dirname(__file__), '..',
-                          'Herradura cryptographic suite.py'))
+            _os.path.join(_os.path.dirname(__file__), '..', '..',
+                          'src/python/herradura_suite.py'))
         _m = _il.module_from_spec(_sp); _sp.loader.exec_module(_m)
         _k = b'\x5a' * 32
         ok_f = (fpe_encrypt_test(BitArray(_KEYBITS, 1), _k, b'z').uint
@@ -4259,13 +4259,13 @@ def bench_qcmdpc_kem():
     SCOPE: THREE OF THE SIX HARNESSES, AND THE REASON DIFFERS BETWEEN THE TWO
     GROUPS, said rather than inferred from silence -- TODO #323 found this axis
     reading four of six harnesses with no sentence about the other two.
-    Herradura_tests.{s,asm,ino} carry no QC-MDPC at all, so there is nothing to
+    herradura_tests.{s,asm,ino} carry no QC-MDPC at all, so there is nothing to
     time.  JAVA ships the KEM (SelfTest.java's [14]) and HAD NO BENCHMARK LAYER
     of any kind -- no timing helper, no rate formatter, no throughput row for
     any protocol -- so its gap was one LAYER wide where this one was one ROW
     wide, and Java's first benchmark was a decision about where benchmarks live
     in that port rather than a KEM question.  Filed as TODO #333 (#312) and
-    CLOSED at v9.5.23: that row is `[36]` in bindings/java/herradurakex/
+    CLOSED at v9.5.23: that row is `[36]` in src/java/herradurakex/
     Bench.java, in Java's own numbering, and this sentence is past tense
     because of it.
     """
@@ -4273,8 +4273,8 @@ def bench_qcmdpc_kem():
     suite = None
     try:
         import importlib.util as _ilu
-        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          "Herradura cryptographic suite.py")
+        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                          "src/python/herradura_suite.py")
         _sp = _ilu.spec_from_file_location("_hsuite_kem", _p)
         suite = _ilu.module_from_spec(_sp)
         _sp.loader.exec_module(suite)
@@ -4405,8 +4405,8 @@ def test_qcprf_seed_expansion():
     suite = None
     try:
         import importlib.util as _ilu
-        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          "Herradura cryptographic suite.py")
+        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                          "src/python/herradura_suite.py")
         _sp = _ilu.spec_from_file_location("_hsuite_qcprf", _p)
         suite = _ilu.module_from_spec(_sp)
         _sp.loader.exec_module(suite)
@@ -4569,8 +4569,8 @@ def test_rnl_kem():
     print("[55] HPKE-RNL-KEM round trip + implicit rejection + wrong key  [PQC]")
     try:
         import importlib.util as _ilu
-        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          "Herradura cryptographic suite.py")
+        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                          "src/python/herradura_suite.py")
         _sp = _ilu.spec_from_file_location("_hsuite_rkem", _p)
         suite = _ilu.module_from_spec(_sp)
         _sp.loader.exec_module(suite)
@@ -4626,8 +4626,8 @@ def test_hske_otp():
     print("[56] HSKE-OTP odd step split: full-rank key map + one-time caveat  [SECURITY]")
     try:
         import importlib.util as _ilu
-        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          "Herradura cryptographic suite.py")
+        _p = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                          "src/python/herradura_suite.py")
         _sp = _ilu.spec_from_file_location("_hsuite_otp", _p)
         suite = _ilu.module_from_spec(_sp)
         _sp.loader.exec_module(suite)

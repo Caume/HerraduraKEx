@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # HerraduraKEx — Arduino (AVR) build script
-# Compiles the demo sketches (demos/arduino/<name>/<name>.ino, one per
+# Compiles the demo sketches (src/arduino/<name>/<name>.ino, one per
 # algorithm, over the Herradura32 library; TODO #425) and the test harness to
 # ATmega2560 ELF binaries by linking against the Arduino core library.
 #
@@ -12,20 +12,21 @@
 #   avr-gcc + avr-libc + Arduino core headers
 #     sudo apt-get install -y gcc-avr avr-libc arduino-core
 #
-# Dependencies (run — see run_arduino.sh):
+# Dependencies (run — see scripts/run_arduino.sh):
 #   simavr
 #     sudo apt-get install -y simavr
 #
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."   # the repo root: scripts/ is one level down (TODO #472)
 
 VERSION="$(sed -nE '1s/.*\(v([0-9]+\.[0-9]+\.[0-9]+)\).*/\1/p' README.md)"  # README title is the one version source
 : "${VERSION:=unknown}"
 
-DEMO_DIR="demos/arduino"
+DEMO_DIR="src/arduino"
+DEMO_BIN_DIR="bin/demos"
 DEMO_LIB="${DEMO_DIR}/libraries/Herradura32/src"
-TESTS_INO="CryptosuiteTests/Herradura_tests.ino"
-TESTS_ELF="CryptosuiteTests/Herradura_tests_avr.elf"
+TESTS_INO="tests/suite/herradura_tests.ino"
+TESTS_ELF="bin/herradura_tests_avr.elf"
 
 MCU="atmega2560"
 F_CPU="16000000UL"
@@ -136,12 +137,13 @@ ram_guard() {
 }
 
 # ── build the demos and the tests ─────────────────────────────────────────────
+mkdir -p "${DEMO_BIN_DIR}"   # every build output goes under bin/ (TODO #472)
 N_DEMOS=0
 for INO in "${DEMO_DIR}"/*/*.ino; do
     NAME="$(basename "${INO}" .ino)"
     [ "$(basename "$(dirname "${INO}")")" = "${NAME}" ] || {
         echo "ERROR: ${INO}: an Arduino sketch must sit in a directory of its own name"; exit 1; }
-    build_ino "${INO}" "${DEMO_DIR}/${NAME}/${NAME}_avr.elf" "demo ${NAME}"
+    build_ino "${INO}" "${DEMO_BIN_DIR}/${NAME}_avr.elf" "demo ${NAME}"
     N_DEMOS=$((N_DEMOS + 1))
 done
 (( N_DEMOS > 0 )) || { echo "ERROR: no demo sketches under ${DEMO_DIR}"; exit 1; }
@@ -149,5 +151,5 @@ echo ""
 build_ino "${TESTS_INO}" "${TESTS_ELF}" "tests"
 
 echo ""
-echo "Build complete. Run with: ./run_arduino.sh"
+echo "Build complete. Run with: ./scripts/run_arduino.sh"
 echo "  (requires simavr — sudo apt-get install -y simavr)"

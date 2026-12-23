@@ -21,7 +21,7 @@ import java.util.Map;
  * forgery a naive two-branch composition would allow (SecurityProofs-7.md
  * Sec.11.10.9/11.10.10).
  *
- * Byte-for-byte port of "Herradura cryptographic suite.py"'s hcred_phi /
+ * Byte-for-byte port of "src/python/herradura_suite.py"'s hcred_phi /
  * hcred_user_keygen / hcred_syndrome / _hcred_params / _HcredTape /
  * _hcred_mpc_round / _hcred_outputs / _hcred_commit / _hcred_stmt_hash /
  * _hcred_challenges / _hcred_witness / hcred_prove / hcred_verify /
@@ -608,7 +608,7 @@ public final class Hcred {
 
     // -----------------------------------------------------------------
     // HCRED-KKW: preprocessing-model MPCitH transcript (TODO #128 Batch 3 /
-    // ported under TODO #261, translated from herradura/herradura.go's
+    // ported under TODO #261, translated from src/go/herradura/herradura.go's
     // HcredProveKkw/HcredVerifyKkw -- itself a port of Python's
     // hcred_prove_kkw/hcred_verify_kkw).  Same statement/circuit as
     // prove/verify above, encoded with the KKW (Katz-Kolesnikov-Wang 2018)

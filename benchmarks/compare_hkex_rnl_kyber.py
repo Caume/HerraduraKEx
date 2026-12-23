@@ -23,15 +23,15 @@ THE OPERATIONS DO NOT LINE UP ONE-TO-ONE, so the table maps them by role:
     whole exchange       the C program's measured full handshake
 
 WIRE SIZES are what each side sends.  For HKEX-RNL they are read from the
-DER fields of files the C CLI actually writes (HerraduraCli/herradura_cli,
-build with build_c.sh): the initiator's public key carries C, m_blind and a
+DER fields of files the C CLI actually writes (bin/herradura_c,
+build with scripts/build_c.sh): the initiator's public key carries C, m_blind and a
 nonce; the responder sends C_B, the hint and its nonce.  The RESPONSE PEM
 also stores the responder's own session key and two length fields, which
 are local and never sent, so they are not counted.  Bit-packed minima (C at
 12 bits a coefficient, m_blind at 17) are printed beside the shipped figures.
 
 Run:
-    ./build_c.sh                                    # once (for the wire sizes)
+    ./scripts/build_c.sh                                    # once (for the wire sizes)
     LD_LIBRARY_PATH=$HOME/.local/lib python3 benchmarks/compare_hkex_rnl_kyber.py
 
 Recorded figures are in docs/BENCHMARKS.md; they are host-specific and do
@@ -52,7 +52,7 @@ _ROOT = os.path.dirname(_HERE)
 sys.path.insert(0, _HERE)
 from compare_stern_f_dilithium import try_load_liboqs  # noqa: E402
 
-CLI = os.path.join(_ROOT, "HerraduraCli", "herradura_cli")
+CLI = os.path.join(_ROOT, "bin", "herradura_c")
 RNL_BENCH_C = os.path.join(_HERE, "rnl_deployed_ring_cost.c")
 MLKEM_ALGS = (b"ML-KEM-512", b"ML-KEM-768", b"ML-KEM-1024")
 BENCH_SECS = 1.0
@@ -291,7 +291,7 @@ def main():
     print(f"{'HKEX-RNL n=1024 (C)':30s}" + "".join(f"{rnl[c]:10.3f}" for c in cols) + w)
     print(f"{'  bit-packed minimum':30s}{'':40s}{packed[0]:9d}{packed[1]:9d}")
     if not wire:
-        print("  NOTE: HerraduraCli/herradura_cli not built -- run ./build_c.sh for "
+        print("  NOTE: bin/herradura_c not built -- run ./scripts/build_c.sh for "
               "the shipped wire sizes.")
 
     lib = try_load_liboqs()

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# CliTest/test_oprf.sh — Python CLI OPRF integration tests (TODO #80)
+# tests/cli/test_oprf.sh — Python CLI OPRF integration tests (TODO #80)
 set -euo pipefail
 
-CLI="python3 HerraduraCli/herradura.py"
+CLI="python3 src/python/herradura_cli.py"
 PASS=0; FAIL=0
 
 check() {

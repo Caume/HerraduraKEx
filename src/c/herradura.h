@@ -133,7 +133,7 @@ static const char *ba_status_name(BaStatus s)
 
 /* No operation here has a silent failure mode (BITARRAY.md 5).  The fallible
    surface is ba_try_*, which RETURNS a BaStatus and never aborts — that is what
-   KAT/verify_bitarray_c.c exercises, since a conformance vector pins the error
+   tests/kat/verify_bitarray_c.c exercises, since a conformance vector pins the error
    CODE and must be able to observe it.  The ba_* names keep their existing void
    signatures and call the ba_try_* form, reporting through BA_FAIL: at the
    protocol layer every one of these conditions is a BUG (a mixed width, an
@@ -1608,7 +1608,7 @@ static void ba_rnl_kdf_seed(BitArray *dst, const BitArray *k)
  *
  * The remainder of the specified surface: conversion, general shifts, and the
  * width-indexed GF(2^n) pair.  Placed here because they need ba_rol_k and the
- * KDF constant above; KAT/verify_bitarray_c.c exercises all of it.
+ * KDF constant above; tests/kat/verify_bitarray_c.c exercises all of it.
  * ───────────────────────────────────────────────────────────────────────────── */
 
 static BaStatus ba_try_from_bytes(BitArray *dst, const uint8_t *src,
@@ -1905,7 +1905,7 @@ static void hfscx_256(const uint8_t *data, size_t len,
      * TODO #369: on four uint64 words (_hfscx256_compress) rather than
      * through BitArray -- bit-exact with nl_fscx_revolve_v1_ba(&state, &block,
      * &state, V1_MODE_STEPS) then ba_xor(&state, &state, &block); the HFSCX-256
-     * KAT vectors and CliTest/test_digest_matrix.sh hold it to the other ports. */
+     * KAT vectors and tests/cli/test_digest_matrix.sh hold it to the other ports. */
     (void)block;
     {
         uint64_t st[4];
@@ -7604,8 +7604,8 @@ static void hcred_proof_free(HcredProof *proof)
  *
  * Same circuit and statement as hcred_prove/hcred_verify, encoded with the
  * KKW (Katz-Kolesnikov-Wang 2018) N-party preprocessing paradigm instead of
- * ZKBoo-(2,3).  See "Herradura cryptographic suite.py"'s hcred_prove_kkw /
- * herradura/herradura.go's HcredProveKkw for the protocol write-up; this is
+ * ZKBoo-(2,3).  See "src/python/herradura_suite.py"'s hcred_prove_kkw /
+ * src/go/herradura/herradura.go's HcredProveKkw for the protocol write-up; this is
  * a direct port of the Go implementation (itself a port of Python), fixed
  * at n = HCRED_N = 256 like the rest of this file's HCRED code.
  *
@@ -9662,7 +9662,7 @@ static int qcmdpc_bgf_decode(QcPoly *e0_out, QcPoly *e1_out,
    function of the private key and the ciphertext.  The caller cannot tell the two
    apart, which is what removes the GJS reaction oracle TODO #218 §5 measured.  A
    DFR event surfaces as a shared secret the peer disagrees with, not as a
-   failure signal — see CliTest/lib_dfr.sh.
+   failure signal — see tests/cli/lib_dfr.sh.
 
    Rigidity check.  Decoder success is the re-encryption identity on c0:
    qcmdpc_bgf_decode returns 1 only when e0·h0 + e1·h1 == c0·h0, and h0 is

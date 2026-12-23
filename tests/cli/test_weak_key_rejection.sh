@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# CliTest/test_weak_key_rejection.sh — TODO #141: hand-craft PEM files whose
+# tests/cli/test_weak_key_rejection.sh — TODO #141: hand-craft PEM files whose
 # public-key field is the GF(2^n)* identity (1) or zero (0), feed them to
 # `kex`/`enc`/`verify`, and assert a clean non-zero exit rather than a crash
 # or a false "Signature OK" / successful encryption.
 set -euo pipefail
 
-CLI="$(dirname "$0")/../HerraduraCli/herradura_cli"
+CLI="$(dirname "$0")/../../bin/herradura_c"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
@@ -116,12 +116,12 @@ done
 # overflow, and a plain build's exit status does not report one.
 # ═════════════════════════════════════════════════════════════════════════════
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-. "$ROOT/CliTest/lib_malformed.sh"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$ROOT/tests/cli/lib_malformed.sh"
 HKX_MAL_ROOT="$ROOT"
 HKX_MAL_DIR="$TMP"
 # No `ulimit -v` here.  The sanitizers job runs this script against
-# herradura_cli_asan, and ASan reserves a very large shadow-memory region up
+# herradura_c_asan, and ASan reserves a very large shadow-memory region up
 # front: an address-space cap tight enough to be useful stops the binary from
 # starting at all.  A CLI that never starts exits non-zero, which a rejection
 # test would score as a PASS — the same trap the JVM sprang in the matrix

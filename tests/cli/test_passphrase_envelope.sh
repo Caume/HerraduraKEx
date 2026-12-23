@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_passphrase_envelope.sh — TODO #268: the passphrase-encrypted
+# tests/cli/test_passphrase_envelope.sh — TODO #268: the passphrase-encrypted
 # private-key envelope, across all four CLIs.
 #
 # `HERRADURA ENCRYPTED PRIVATE KEY` was Python-only from v1.9.134 (TODO #166),
@@ -26,7 +26,7 @@
 set -euo pipefail
 
 DIR=$(dirname "$0")
-ROOT=$(cd "$DIR/.." && pwd)
+ROOT=$(cd "$DIR/../.." && pwd)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
@@ -37,12 +37,12 @@ fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 hkx_require_built c go
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+CLI[c]="$ROOT/bin/herradura_c"
+CLI[go]="$ROOT/bin/herradura_go"
 LANGS="py c go"
-if command -v javac >/dev/null 2>&1 && bash "$ROOT/bindings/java/build.sh" >/dev/null 2>&1; then
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+if command -v javac >/dev/null 2>&1 && bash "$ROOT/scripts/build_java.sh" >/dev/null 2>&1; then
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
     LANGS="$LANGS java"
 else
     echo "NOTE: java CLI absent (javac not installed) — 7 of 16 pairs skipped"
@@ -170,7 +170,7 @@ done
 python3 - "$ROOT" "$TMP" <<'PYEOF'
 import base64, importlib.util, sys
 root, tmp = sys.argv[1], sys.argv[2]
-spec = importlib.util.spec_from_file_location("codec", root + "/HerraduraCli/codec.py")
+spec = importlib.util.spec_from_file_location("codec", root + "/src/python/codec.py")
 c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
 src = root + "/KAT/pem/enc_priv_zero_tag.pem"
 der = base64.b64decode("".join(l.strip() for l in open(src) if not l.startswith("-----")))
@@ -216,7 +216,7 @@ ${CLI[c]} genpkey --algo hkex-gf --out "$TMP/plain8.pem"
 python3 - "$ROOT" "$TMP" <<'PYEOF'
 import importlib.util, sys
 root, tmp = sys.argv[1], sys.argv[2]
-spec = importlib.util.spec_from_file_location("codec", root + "/HerraduraCli/codec.py")
+spec = importlib.util.spec_from_file_location("codec", root + "/src/python/codec.py")
 c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
 label, der = c.pem_unwrap(open(tmp + "/e8.pem").read())
 salt, it, nonce, ct, tag, ptl = c.der_parse_seq(der)
@@ -313,7 +313,7 @@ done
 # explicit count, no CLI warns, and every CLI writes exactly what it was given
 # -- the accept-control that shows the reader below can see a count at all.
 env_iters() {   # envelope PEM -> its PBKDF2 iteration count
-    python3 -I - "$1" "$ROOT/HerraduraCli" <<'PYEOF'
+    python3 -I - "$1" "$ROOT/src/python" <<'PYEOF'
 import base64, sys
 sys.path.insert(0, sys.argv[2])
 import codec

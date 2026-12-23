@@ -40,28 +40,28 @@ more by #238).
 The generator (`generate_spec.py`) pulls the following **directly from source** by
 regex, so these fields cannot silently drift from what the CLIs actually implement:
 
-- Algo tag -> PEM private/public key label: `HerraduraCli/herradura.py`'s `_PRIV_ALGOS`
+- Algo tag -> PEM private/public key label: `src/python/herradura_cli.py`'s `_PRIV_ALGOS`
   dict (the most complete of the four CLIs — it's the only one that defines
   `hpks-xmss` and `hcred`).
-- Every `PEM_*` wire-format label: `HerraduraCli/herradura_codec.h`.
+- Every `PEM_*` wire-format label: `src/c/herradura_codec.h`.
 - Per-subcommand `--algo` choices (enc/dec/sign/verify/kex/encfile/decfile/dgst):
-  `HerraduraCli/herradura.py`'s argparse `choices=[...]` lists.
+  `src/python/herradura_cli.py`'s argparse `choices=[...]` lists.
 - Protocol parameter constants (`KEYBITS`, `SDF_*`, `ZKP_NL_*`, `WOTS_*`, `RNL_N`):
   `herradura.h` `#define`s, resolved numerically where the expression is a simple
   ratio of already-known constants (e.g. `SDF_N_ROWS = KEYBITS / 2` -> `128`).
 
 - Which of the C/Go/Python/Java CLIs dispatch which algo tag: every string literal in
-  `HerraduraCli/herradura_cli.c`, `herradura_cli.go` and
-  `bindings/java/herradurakex/HerraduraCli.java`, intersected with the tag
+  `src/c/herradura_cli.c`, `herradura_cli.go` and
+  `src/java/herradurakex/HerraduraCli.java`, intersected with the tag
   universe above (comments stripped). The Java column arrived in TODO #261: the
-  table had been three-wide in a four-language repo since `bindings/java/` landed,
+  table had been three-wide in a four-language repo since `src/java/` landed,
   so Java's coverage — 24 of the 29 tags — and its five gaps were invisible here
   by construction. Those five now appear in `cross_implementation_gaps` with a
   recorded reason each, which is what #261's acceptance criterion asks for
   ("all four cells filled, or ACKNOWLEDGED with a recorded reason, never a
   silent absence"). Dispatch code, not `--help` text: the C and Go banners
   under-documented working tags until TODO #339, which now GENERATES the C, Go and
-  Java `--help` synopses from these rows (into `HerraduraCli/cli_flag_table.h`,
+  Java `--help` synopses from these rows (into `src/c/cli_flag_table.h`,
   `CliFlagTable.java`, and a marked region of `herradura_cli.go`). This was a curated `CLI_SUPPORT` table until TODO #238
   found it wrong in two places: it called `hpks-xmss` Python-only when all four
   implementations have shipped it since TODO #201/#208, and said `hcred` was missing from
@@ -166,9 +166,9 @@ accepts, with their PEM labels. It is policy, not extraction, so it lives as
 shared on purpose: GF (`hkex-gf`, `hpks`, `hpks-nl`, `hpke`, `hpke-nl`) and Stern
 (`hpks-stern`, `hpke-stern`). Public-key slots list PUBLIC labels only, except role
 `either` (HCRED's two, whose loaders take the private key too). The generator
-emits the table into `HerraduraCli/key_label_table.h`, `KeyLabelTable.java` and marked
-regions of `herradura_cli.go` and `herradura.py`; `--check` fails if any of the four
-is stale. `CliTest/test_key_label_matrix.sh` runs every row in every CLI, and fails if
+emits the table into `src/c/key_label_table.h`, `KeyLabelTable.java` and marked
+regions of `herradura_cli.go` and `herradura_cli.py`; `--check` fails if any of the four
+is stale. `tests/cli/test_key_label_matrix.sh` runs every row in every CLI, and fails if
 its templates and these rows differ.
 
 ## DER item counts (TODO #367)
@@ -184,7 +184,7 @@ the Go CLI and raised a traceback in Python. Two labels serve several algorithms
 count. One label has a range: the HKEX-RNL keys and response may omit the contributory
 nonce, which then reads as zero (a documented backward-compatibility rule). The raw,
 non-DER labels (ZKP-NL, ZKP-RNL, HCRED keys and proofs) have their own length checks
-(TODO #275) and no row here. `CliTest/test_der_items_matrix.sh` covers every row in
+(TODO #275) and no row here. `tests/cli/test_der_items_matrix.sh` covers every row in
 every CLI, and fails if its templates and these rows differ.
 
 ## Protocols without an `--algo` tag

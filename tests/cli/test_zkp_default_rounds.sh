@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_zkp_default_rounds.sh — TODO #142: mechanically confirm each CLI's
+# tests/cli/test_zkp_default_rounds.sh — TODO #142: mechanically confirm each CLI's
 # nl-zkboo/nl-zkbpp `sign` defaults to 219 rounds (128-bit ZKBoo soundness) when
 # --rounds is omitted, rather than a demo-strength round count. A prior audit found
 # the Go CLI silently defaulted to 4 rounds (~20% forgery probability) with no way
@@ -7,15 +7,15 @@
 # mechanically instead of requiring another manual audit.
 #
 # The ZKP-NL proof PEM wire format is shared byte-for-byte across all three CLIs
-# (see HerraduraCli/codec.py:265 encode_zkp_nl_proof, herradura_cli.c:247, and
+# (see src/python/codec.py:265 encode_zkp_nl_proof, herradura_cli.c:247, and
 # herradura_cli.go's encodeZkpNlProof): 4 bytes big-endian n, then 4 bytes
 # big-endian round count R, then R proof rounds. Round count is decoded directly
 # from those 8 header bytes rather than fully parsing the proof.
 set -euo pipefail
 
-CLI_PY="python3 $(dirname "$0")/../HerraduraCli/herradura.py"
-CLI_C="$(dirname "$0")/../HerraduraCli/herradura_cli"
-CLI_GO="$(dirname "$0")/../HerraduraCli/herradura_cli_go"
+CLI_PY="python3 $(dirname "$0")/../../src/python/herradura_cli.py"
+CLI_C="$(dirname "$0")/../../bin/herradura_c"
+CLI_GO="$(dirname "$0")/../../bin/herradura_go"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
@@ -27,7 +27,7 @@ decode_rounds() {
     local path="$1" decoder="$2"
     python3 -c "
 import sys
-sys.path.insert(0, '$(dirname "$0")/../HerraduraCli')
+sys.path.insert(0, '$(dirname "$0")/../../src/python')
 from codec import $decoder
 with open('$path') as f:
     rounds, _n = $decoder(f.read())

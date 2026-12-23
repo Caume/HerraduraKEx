@@ -127,6 +127,6 @@ func main() {
 	})
 
 	fmt.Printf("\n  A handshake is 4 RnlPolyMul calls plus the sampling; " +
-		"Herradura_tests.go's\n  rnlSizes stops at 256, the RETIRED ring " +
+		"herradura_tests.go's\n  rnlSizes stops at 256, the RETIRED ring " +
 		"(TODO #223, #225).\n")
 }

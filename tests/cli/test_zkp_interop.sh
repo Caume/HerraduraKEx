@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# CliTest/test_zkp_interop.sh — Cross-language ZKP interop: Python↔C↔Go sign/verify
+# tests/cli/test_zkp_interop.sh — Cross-language ZKP interop: Python↔C↔Go sign/verify
 # ZKP-RNL: Python sign → C verify; C sign → Go verify; Go sign → Python verify
 # ZKP-NL:  Python sign → Python verify (proof format is large; cross-lang verify same)
 set -euo pipefail
 
-CLI_PY="python3 $(dirname "$0")/../HerraduraCli/herradura.py"
-CLI_C="$(dirname "$0")/../HerraduraCli/herradura_cli"
-CLI_GO="$(dirname "$0")/../HerraduraCli/herradura_cli_go"
+CLI_PY="python3 $(dirname "$0")/../../src/python/herradura_cli.py"
+CLI_C="$(dirname "$0")/../../bin/herradura_c"
+CLI_GO="$(dirname "$0")/../../bin/herradura_go"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

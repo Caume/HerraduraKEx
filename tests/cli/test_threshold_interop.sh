@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# CliTest/test_threshold_interop.sh — cross-language HPKS-T interop tests
+# tests/cli/test_threshold_interop.sh — cross-language HPKS-T interop tests
 # Tests that Python, C, Go, and Java CLIs produce interoperable threshold
-# signatures. Requires: HerraduraCli/herradura_cli (C) and
-# HerraduraCli/herradura_cli_go (Go); Java is optional (TODO #260) and
+# signatures. Requires: bin/herradura_c (C) and
+# bin/herradura_go (Go); Java is optional (TODO #260) and
 # degrades to a NOTE — skipping only Java's rows — if no JDK is installed.
 set -euo pipefail
 
 SCRIPT_DIR="$(dirname "$0")"
-ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-PY="python3 $SCRIPT_DIR/../HerraduraCli/herradura.py"
-C="$SCRIPT_DIR/../HerraduraCli/herradura_cli"
-GO="$SCRIPT_DIR/../HerraduraCli/herradura_cli_go"
+ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+PY="python3 $SCRIPT_DIR/../../src/python/herradura_cli.py"
+C="$SCRIPT_DIR/../../bin/herradura_c"
+GO="$SCRIPT_DIR/../../bin/herradura_go"
 
 # TODO #370: a missing C or Go CLI used to print SKIP and exit 0 -- a green
 # run that asserted nothing.  lib_build.sh exits 2 instead (HKX_ALLOW_SKIP=1
@@ -20,8 +20,8 @@ hkx_require_built c go
 
 HAVE_JAVA=1
 if command -v javac >/dev/null 2>&1; then
-  bash "$ROOT/bindings/java/build.sh" >/dev/null 2>&1
-  JAVA="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+  bash "$ROOT/scripts/build_java.sh" >/dev/null 2>&1
+  JAVA="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 else
   HAVE_JAVA=0
   echo "NOTE: javac not found — skipping Java's threshold-* rows"

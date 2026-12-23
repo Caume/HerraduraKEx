@@ -741,7 +741,7 @@ def section7(S, Q, dep, quick):
   BIKE's own sizes, and smaller than most of what this suite already emits.
 
   The decode time WAS the blocker.  Multi-second decapsulation would have put
-  the Python CLI outside every CliTest script's patience and outside any
+  the Python CLI outside every tests/cli script's patience and outside any
   plausible use, and it was not intrinsic: the same instance under the
   bit-sliced representation §5 uses -- counters as bitplanes over big integers,
   carry-save updated -- decodes in {fast_ms:.0f} ms in the same interpreter.
@@ -943,7 +943,7 @@ def section9(cal, worst_dep, match_mult, fast_ms, prf_cap):
                            nothing cross-checks (§6).
     test [51]              pinned supports are all at d = 15; four languages.
     KAT/                   any pinned Stern-KEM artifact.
-    CliTest/lib_dfr.sh     its retries become dead code at the new DFR.  That
+    tests/cli/lib_dfr.sh     its retries become dead code at the new DFR.  That
                            is the desired end state, but ci.yml's guard then
                            mandates sourcing a policy that can never fire, and
                            should be re-justified rather than left asserting
@@ -970,7 +970,7 @@ def main():
     args = ap.parse_args()
     print(__doc__.split('\n', 1)[1].split('  §1')[0].strip())
 
-    S = load('suite', os.path.join(_ROOT, 'Herradura cryptographic suite.py'))
+    S = load('suite', os.path.join(_ROOT, 'src/python/herradura_suite.py'))
     Q = load('dfr', os.path.join(_HERE, 'qcmdpc_dfr_weak_keys.py'))
     dep = (S._QCMDPC_R, S._QCMDPC_D, S._QCMDPC_T)
 

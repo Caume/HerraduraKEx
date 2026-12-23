@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_rnl_sp800227_kdf.sh — HKEX-RNL's --kdf sp800227 context binding
+# tests/cli/test_rnl_sp800227_kdf.sh — HKEX-RNL's --kdf sp800227 context binding
 # (TODO #165), as a four-CLI matrix since TODO #442 ported it to C, Go and Java.
 #
 #   K' = HFSCX-256-DS(0x06, K || C_A || m_A || C_B || hint_used ||
@@ -21,19 +21,19 @@
 # Claimed by ci.yml's cross-lang-compat job (all four CLIs built).
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x "$ROOT/HerraduraCli/herradura_cli" ]    && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x "$ROOT/HerraduraCli/herradura_cli_go" ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x "$ROOT/bin/herradura_c" ]    && CLI[c]="$ROOT/bin/herradura_c"
+[ -x "$ROOT/bin/herradura_go" ] && CLI[go]="$ROOT/bin/herradura_go"
 if command -v javac >/dev/null 2>&1; then
-    bash bindings/java/build.sh >/dev/null 2>&1
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    bash scripts/build_java.sh >/dev/null 2>&1
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 fi
 
 LANGS=()
@@ -42,7 +42,7 @@ for l in py c go java; do
 done
 echo "Languages under test: ${LANGS[*]}"
 
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 for l in c go; do
     [ -n "${CLI[$l]:-}" ] || echo "NOTE: $l CLI absent — $(hkx_why "$l")"
 done

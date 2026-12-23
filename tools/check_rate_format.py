@@ -3,7 +3,7 @@
 
 FOUR OF THEM SINCE TODO #333, which is the gap the KNOWN LIMIT below used to
 record without filing: there were three in a four-port repo, because
-bindings/java had no benchmark layer at all -- not a batch helper, not a rate
+src/java had no benchmark layer at all -- not a batch helper, not a rate
 formatter, not one throughput row for any protocol.  Java's Bench.fmtRate now
 exists and is in the axis.
 
@@ -15,7 +15,7 @@ for true rates of 0.36 to 8.57 ops/sec.  Not imprecise but FALSE: it reads as ze
 throughput.  Half the rows (23 of 46) were losing precision.
 
 Nothing caught it because NO CHECKER PARSES BENCHMARK OUTPUT -- verified,
-`grep -rln 'ops/sec' spec/ tools/ CliTest/ .github/` is empty -- and this file does
+`grep -rln 'ops/sec' spec/ tools/ tests/cli/ .github/` is empty -- and this file does
 not change that: running benchmarks in CI is TODO #289's runtime problem, and a cost
 figure is host-specific by nature.  What it closes is the case that occurred, and it
 closes it STATICALLY: every formatter must carry the same thresholds and the
@@ -43,18 +43,18 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # (port, file, regex locating the formatter body)
 FORMATTERS = [
-    ("c", "CryptosuiteTests/Herradura_tests.c",
+    ("c", "tests/suite/herradura_tests.c",
      r"static void print_rate\s*\([^)]*\)\s*\{(.*?)\n\}"),
-    ("go", "CryptosuiteTests/Herradura_tests.go",
+    ("go", "tests/suite/herradura_tests.go",
      r"func fmtRate\s*\([^)]*\)\s*string\s*\{(.*?)\n\}"),
-    ("python", "CryptosuiteTests/Herradura_tests.py",
+    ("python", "tests/suite/herradura_tests.py",
      r"rate = ops / elapsed(.*?)print\(f\""),
     # Java's method body closes on an INDENTED brace, so the C/Go terminator
     # (a newline then `}` at column 0) does not reach it: a pattern that
     # silently ran to end of file would read every later `ops/sec` in the
     # class as part of the formatter, and over-matching is the LENIENT
     # direction for a branch census (#295).
-    ("java", "bindings/java/herradurakex/Bench.java",
+    ("java", "src/java/herradurakex/Bench.java",
      r"static String fmtRate\s*\([^)]*\)\s*\{(.*?)\n    \}"),
 ]
 
@@ -127,14 +127,14 @@ def main():
                 f"benchmark rate must render the same way in every port")
 
     # Java's formatter is IN the axis since TODO #333, so this clause is
-    # INVERTED rather than deleted.  It used to assert that bindings/java had
+    # INVERTED rather than deleted.  It used to assert that src/java had
     # no formatter at all; it now asserts that the only one there is the one
     # FORMATTERS names.  Both halves are load-bearing: a second renderer in
     # another class is unchecked, which is how the third diverged, and the
     # POSITIVE half stops a pure absence rule from passing once the thing it
     # describes is deleted (#234's vacuous pass; #326's "a string-presence
     # rule cannot tell a claim from its retraction").
-    java = ROOT / "bindings/java"
+    java = ROOT / "src/java"
     named = {ROOT / rel for _port, rel, _rx in FORMATTERS}
     if java.exists():
         hits = [f for f in java.rglob("*.java")
@@ -142,12 +142,12 @@ def main():
         extra = sorted(h for h in hits if h not in named)
         if extra:
             errors.append(
-                f"bindings/java has grown a SECOND benchmark rate formatter "
+                f"src/java has grown a SECOND benchmark rate formatter "
                 f"({', '.join(h.name for h in extra)}) — add it to FORMATTERS, "
                 f"because an unchecked renderer is how the third diverged")
         if not hits:
             errors.append(
-                "bindings/java renders no rate at all — Bench.java's "
+                "src/java renders no rate at all — Bench.java's "
                 "formatter is gone, and an absence rule that passes once the "
                 "thing it describes is deleted is TODO #234's vacuous pass")
 

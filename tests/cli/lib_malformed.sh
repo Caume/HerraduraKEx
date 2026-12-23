@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/lib_malformed.sh — shared malformed-PEM cases for TODO #239 / #240.
+# tests/cli/lib_malformed.sh — shared malformed-PEM cases for TODO #239 / #240.
 #
 # Every case here rewrites ONE DER INTEGER item of an otherwise-genuine PEM to a
 # value that used to size an allocation unchecked, and requires the CLI under
@@ -44,7 +44,7 @@ PYEOF
 # TODO #276 moved QCMDPC_D from 15 to 71.
 hkx_mal_qc_d_over() {
     python3 -c 'import importlib.util, os, sys
-p = os.path.join(sys.argv[1], "Herradura cryptographic suite.py")
+p = os.path.join(sys.argv[1], "src/python/herradura_suite.py")
 sp = importlib.util.spec_from_file_location("suite", p)
 m = importlib.util.module_from_spec(sp)
 sp.loader.exec_module(m)
@@ -54,8 +54,8 @@ print(m._QCMDPC_D + 1)' "$HKX_MAL_ROOT"
 # hkx_mal_fixtures <dir> — genuine artifacts every language can read.
 hkx_mal_fixtures() {
     local d="$1"
-    local PY="python3 $HKX_MAL_ROOT/HerraduraCli/herradura.py"
-    HKX_MAL_CODEC_DIR="$HKX_MAL_ROOT/HerraduraCli"
+    local PY="python3 $HKX_MAL_ROOT/src/python/herradura_cli.py"
+    HKX_MAL_CODEC_DIR="$HKX_MAL_ROOT/src/python"
 
     echo "ring message" > "$d/rmsg.txt"
     $PY genpkey --algo hpks-stern --out "$d/rm1.pem" 2>/dev/null
@@ -303,8 +303,8 @@ PYEOF
 # once with the Python CLI and shared across languages, as the DER table does.
 hkx_mal_fixtures_packed() {
     local d="$1"
-    local PY="python3 $HKX_MAL_ROOT/HerraduraCli/herradura.py"
-    HKX_MAL_CODEC_DIR="$HKX_MAL_ROOT/HerraduraCli"
+    local PY="python3 $HKX_MAL_ROOT/src/python/herradura_cli.py"
+    HKX_MAL_CODEC_DIR="$HKX_MAL_ROOT/src/python"
 
     echo "zkp message" > "$d/zmsg.txt"
 

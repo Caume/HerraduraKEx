@@ -9,7 +9,7 @@ import java.security.SecureRandom;
  * width (32, 64, 128 or 256 since TODO #384); N, I_STEPS, R_STEPS, GF_GEN and
  * MASK are the n = 256 defaults the fixed-width callers use.
  *
- * Mirrors "Herradura cryptographic suite.py"'s BitArray/fscx/gf_* functions
+ * Mirrors "src/python/herradura_suite.py"'s BitArray/fscx/gf_* functions
  * and the guarded protocol API (hkex_gf_agree/hpks_verify/hpke_encrypt/
  * hpke_decrypt, TODO #144). Same scope as bindings/ffi (TODO #137): the
  * classical quartet only — NL/PQC and Stern-F protocols are out of scope.

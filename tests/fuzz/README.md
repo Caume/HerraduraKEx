@@ -8,7 +8,7 @@ tooling (parser bugs, not algebra, are what usually get CVEs).
 Run everything with a short time budget per target:
 
 ```bash
-./Fuzz/run_fuzz.sh 30   # 30 seconds per target; omit for the default (30s)
+./tests/fuzz/run_fuzz.sh 30   # 30 seconds per target; omit for the default (30s)
 ```
 
 The Go targets run a fixed number of inputs, `SECONDS × 60,000` (set it directly with
@@ -33,28 +33,28 @@ The Go targets run a fixed number of inputs, `SECONDS × 60,000` (set it directl
   COUNT` writes seeded PEM-shaped inputs (blocks built to straddle each SPEC.md §10.1
   rule, and byte-level mutations of `KAT/pem/*.pem`), and one driver per reader
   (`pem_diff_c.c`, `go/main.go`, `pem_diff_py.py`, `PemDiff.java`) answers each with its
-  label and DER or its refusal text.  `CliTest/test_pem_reader_diff.sh` builds the
+  label and DER or its refusal text.  `tests/cli/test_pem_reader_diff.sh` builds the
   drivers, runs them and fails on any disagreement; it runs in CI's `cross-lang-compat`
   job.  The only one of these targets that covers Java's reader.
 - **`der_diff/`** (TODO #404) — the same differential for the DER SEQUENCE-of-INTEGERs
   parser: `gen_cases.py SEED COUNT` writes SEQUENCEs built to straddle the length, tag,
   sign and trailing-byte rules, and byte edits of the DER in every KAT PEM; one driver
   per parser (`der_diff_c.c`, `go/main.go`, `der_diff_py.py`, `herradurakex/DerDiff.java`)
-  runs its CLI's generic DER steps.  `CliTest/test_der_reader_diff.sh` fails on a
+  runs its CLI's generic DER steps.  `tests/cli/test_der_reader_diff.sh` fails on a
   different verdict, different values or encodings, a different refusal text (SPEC.md
   section 10.2, TODO #405), or any crash.
 - **`raw_body_diff/`** (TODO #406) — the same for the eight raw-body PEMs (ZKP-NL,
   ZKP-RNL, HCRED), which have no DER and, in C, no reader outside the subcommands:
   `gen_cases.py SEED FIXDIR OUTDIR COUNT HCPROOF_COUNT` writes seeded mutations of one
   fixture of each (header and per-round length fields at edge values, truncation,
-  trailing bytes, byte edits), and `CliTest/test_raw_body_diff.sh` reads every one
+  trailing bytes, byte edits), and `tests/cli/test_raw_body_diff.sh` reads every one
   through the four real CLIs, failing on any crash or any case they answer differently
-  (SPEC.md section 10.3).  `HKX_RAWDIFF_C_BIN=HerraduraCli/herradura_cli_asan` runs the
+  (SPEC.md section 10.3).  `HKX_RAWDIFF_C_BIN=bin/herradura_c_asan` runs the
   C side under ASan.
-- **`herradura/codec_fuzz_test.go`** (`FuzzPemUnwrap`, `FuzzDerParseSeq`) — the Go codec
-  equivalents in `herradura/codec.go`. Run directly with `go test -fuzz=<name>` from
+- **`src/go/herradura/codec_fuzz_test.go`** (`FuzzPemUnwrap`, `FuzzDerParseSeq`) — the Go codec
+  equivalents in `src/go/herradura/codec.go`. Run directly with `go test -fuzz=<name>` from
   the repo root, or via `run_fuzz.sh`.
-- **`fuzz_codec_py.py`** — Hypothesis properties for `HerraduraCli/codec.py`'s
+- **`fuzz_codec_py.py`** — Hypothesis properties for `src/python/codec.py`'s
   `der_parse_seq` and `pem_unwrap`: parsing arbitrary bytes/text must return normally
   or raise `ValueError`, never anything else (`IndexError`, etc.).
 - **`fuzz_cli_args.py`** — randomizes subcommands, flags, and malformed input files
@@ -71,7 +71,7 @@ The Go targets run a fixed number of inputs, `SECONDS × 60,000` (set it directl
 1. **`b64_decode`/`pem_unwrap` (C, `herradura_codec.h`) had no output-capacity bound.**
    The function signature and its callers' doc comments already claimed an input
    capacity contract, but the decode loop just wrote as many bytes as it decoded.
-   `HerraduraCli/herradura_cli.c`'s `zkp_pem_peek_label` passed a fixed 4096-byte stack
+   `src/c/herradura_cli.c`'s `zkp_pem_peek_label` passed a fixed 4096-byte stack
    buffer expecting that contract to be honored — a crafted PEM file with a large
    enough base64 body caused a stack buffer overflow. Fixed by adding an explicit
    `out_cap`/`der_cap` parameter that both functions now enforce (returning -1 rather
@@ -80,10 +80,10 @@ The Go targets run a fixed number of inputs, `SECONDS × 60,000` (set it directl
    length against the actual buffer size**, letting a 2-byte input (`30 40`, "SEQUENCE,
    64-byte body") drive an out-of-bounds read. Fixed with bounds checks on both the
    SEQUENCE body and each nested INTEGER length.
-3. **`DerParseSeq` (Go, `herradura/codec.go`) had the equivalent gap** on the per-INTEGER
+3. **`DerParseSeq` (Go, `src/go/herradura/codec.go`) had the equivalent gap** on the per-INTEGER
    length (the top-level SEQUENCE bound was already checked): a crafted DER blob
    caused a slice-bounds-out-of-range panic. Fixed with the same length check as (2).
-4. **`der_parse_seq`/`pem_unwrap` (Python, `HerraduraCli/codec.py`) could raise
+4. **`der_parse_seq`/`pem_unwrap` (Python, `src/python/codec.py`) could raise
    `IndexError` instead of `ValueError`** on truncated length fields or empty PEM text —
    not memory-unsafe (Python), but an inconsistent error-handling contract across the
    three implementations. Hardened to always raise `ValueError` on malformed input.
@@ -99,7 +99,7 @@ suite ran 60,000 examples with zero unexpected exceptions, and the CLI argv fuzz
 
 ## Run history
 
-**2026-08-12 (TODO #187) — `./Fuzz/run_fuzz.sh 300` (5 minutes/target, ~35 minutes total),
+**2026-08-12 (TODO #187) — `./tests/fuzz/run_fuzz.sh 300` (5 minutes/target, ~35 minutes total),
 liboqs/toolchain versions: clang 21.1.8, go1.26.0, hypothesis 6.151.5, aarch64 dev host.**
 Zero crashes, zero ASan/UBSan reports, zero leaks across every target:
 

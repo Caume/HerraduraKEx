@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_zkp_hybrid_family.sh — TODO #261: the five algo tags the Java CLI
+# tests/cli/test_zkp_hybrid_family.sh — TODO #261: the five algo tags the Java CLI
 # was missing until v6.0.0, exercised as a full FOUR-WAY matrix.
 #
 #   hpks-zkp-nl        genpkey/pkey        C, Go, Python, Java
@@ -34,25 +34,25 @@
 #      half.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 . "$(dirname "$0")/lib_build.sh"
 . "$(dirname "$0")/lib_dfr.sh"
 
-CLI_PY="python3 $ROOT/HerraduraCli/herradura.py"
-CLI_C="$ROOT/HerraduraCli/herradura_cli"
-CLI_GO="$ROOT/HerraduraCli/herradura_cli_go"
-CLI_JAVA="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+CLI_PY="python3 $ROOT/src/python/herradura_cli.py"
+CLI_C="$ROOT/bin/herradura_c"
+CLI_GO="$ROOT/bin/herradura_go"
+CLI_JAVA="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 
 hkx_require_built c go
 
 LANGS="c go py"
-if [ -f "$ROOT/bindings/java/herradurakex/HerraduraCli.class" ]; then
+if [ -f "$ROOT/bin/java/herradurakex/HerraduraCli.class" ]; then
     LANGS="c go py java"
 else
-    echo "NOTE: bindings/java not compiled — skipping the Java column."
-    echo "      (run bindings/java/build.sh; native-java builds it in CI)"
+    echo "NOTE: the Java classes (bin/java) are not built — skipping the Java column."
+    echo "      (run scripts/build_java.sh; native-java builds it in CI)"
 fi
 
 TMP=$(mktemp -d)
@@ -76,7 +76,7 @@ cli_for() {
 key_of() {
     python3 - "$1" <<'PY'
 import sys
-sys.path.insert(0, "HerraduraCli")
+sys.path.insert(0, "src/python")
 from codec import der_parse_seq, pem_unwrap
 print(der_parse_seq(pem_unwrap(open(sys.argv[1]).read())[1])[0])
 PY
@@ -264,7 +264,7 @@ echo "── n = 64: the width where the four caps disagreed ──"
 zkp_width_of() {
     python3 - "$1" <<'PY'
 import sys
-sys.path.insert(0, "HerraduraCli")
+sys.path.insert(0, "src/python")
 from codec import pem_unwrap
 label, raw = pem_unwrap(open(sys.argv[1]).read())
 assert label == 'HERRADURA ZKP-NL PRIVATE KEY', label

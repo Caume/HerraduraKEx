@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hypothesis-based fuzz tests for HerraduraCli/codec.py (TODO #130).
+"""Hypothesis-based fuzz tests for src/python/codec.py (TODO #130).
 
 atheris (the more typical Python fuzzing library, wrapping libFuzzer) has no
 prebuilt wheel and no working build path for this project's Python version on
@@ -13,13 +13,13 @@ The property under test throughout: parsing arbitrary bytes/text must never
 raise anything other than ValueError (or return successfully) -- an
 uncaught IndexError, TypeError, etc. indicates a missing bounds/type check.
 
-Usage: python3 Fuzz/fuzz_codec_py.py
+Usage: python3 tests/fuzz/fuzz_codec_py.py
        (or: cd Fuzz && python3 -m pytest fuzz_codec_py.py -q, if pytest is available)
 """
 import sys
 import os
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "HerraduraCli"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src/python"))
 
 from hypothesis import given, settings, strategies as st, HealthCheck
 import codec

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_key_label_matrix.sh — TODO #366: every CLI refuses a key whose PEM
+# tests/cli/test_key_label_matrix.sh — TODO #366: every CLI refuses a key whose PEM
 # label the operation does not accept, per spec's `key_label_acceptance` table.
 #
 # WHY THIS FILE EXISTS.  Until v15.0.0 no CLI compared a key's label with the
@@ -33,7 +33,7 @@
 # Claimed by ci.yml's cross-lang-compat job (all four CLIs built).
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 TMP=$(mktemp -d)
@@ -41,12 +41,12 @@ trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x "$ROOT/HerraduraCli/herradura_cli" ]    && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x "$ROOT/HerraduraCli/herradura_cli_go" ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x "$ROOT/bin/herradura_c" ]    && CLI[c]="$ROOT/bin/herradura_c"
+[ -x "$ROOT/bin/herradura_go" ] && CLI[go]="$ROOT/bin/herradura_go"
 if command -v javac >/dev/null 2>&1; then
-    bash bindings/java/build.sh >/dev/null 2>&1
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    bash scripts/build_java.sh >/dev/null 2>&1
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 fi
 LANGS=()
 for l in py c go java; do
@@ -54,7 +54,7 @@ for l in py c go java; do
 done
 echo "Languages under test: ${LANGS[*]}"
 
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 for l in c go; do
     [ -n "${CLI[$l]:-}" ] || echo "NOTE: $l CLI absent — $(hkx_why "$l")"
 done
@@ -62,7 +62,7 @@ done
 # Fixtures come from the C CLI (fast, n = 256 everywhere).
 if [ -z "${CLI[c]:-}" ]; then
     echo "FAIL test_key_label_matrix: needs the C CLI for its fixtures, so nothing" \
-         "was asserted (run ./build_c.sh)." >&2
+         "was asserted (run ./scripts/build_c.sh)." >&2
     [ "${HKX_ALLOW_SKIP:-0}" = "1" ] && exit 0
     exit 2
 fi

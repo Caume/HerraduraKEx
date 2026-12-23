@@ -23,7 +23,7 @@ import sys
 import warnings
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_SUITE_PATH = os.path.join(_ROOT, "Herradura cryptographic suite.py")
+_SUITE_PATH = os.path.join(_ROOT, "src/python/herradura_suite.py")
 _OUT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "classical_quartet.json")
 
 spec = importlib.util.spec_from_file_location("herradura_suite", _SUITE_PATH)
@@ -260,7 +260,7 @@ def gen_hkex_rnl(n: int, tag: str) -> dict:
 def generate_rnl() -> dict:
     return {
         "$schema": "HerraduraKEx HKEX-RNL KAT vectors (TODO #226)",
-        "suite_reference": "Herradura cryptographic suite.py",
+        "suite_reference": "src/python/herradura_suite.py",
         "note": ("Ring dimension and raw reconciliation width are separate "
                  "quantities (TODO #223): the deployed ring is 1024 while "
                  "reconciliation extracts 256 bits.  The n=64 set exercises the "
@@ -378,7 +378,7 @@ def gen_fpe_twk_v3() -> dict:
 def generate_v3() -> dict:
     return {
         "$schema": "HerraduraKEx NL-FSCX v3 KAT vectors (TODO #255)",
-        "suite_reference": "Herradura cryptographic suite.py",
+        "suite_reference": "src/python/herradura_suite.py",
         "note": ("R3_VALUE = 5n/8 = 160 is DERIVED, not inherited from v2's 3n/4, "
                  "and I3_VALUE = 5n/16 = 80 is the duplex sponge count, likewise "
                  "derived (SecurityProofs-8.md 11.34.8).  The chi row partition is "
@@ -396,7 +396,7 @@ def generate_v3() -> dict:
 def generate() -> dict:
     return {
         "$schema": "HerraduraKEx classical-quartet KAT vectors (TODO #190)",
-        "suite_reference": "Herradura cryptographic suite.py",
+        "suite_reference": "src/python/herradura_suite.py",
         "hkex_gf": gen_hkex_gf(),
         "hske": gen_hske(),
         "hpks": gen_hpks(),
@@ -581,7 +581,7 @@ def capture_kkw() -> dict:
     generator here whose output legitimately differs run to run."""
     return {
         "$schema": "HerraduraKEx HCRED-KKW KAT vectors (TODO #266)",
-        "suite_reference": "Herradura cryptographic suite.py",
+        "suite_reference": "src/python/herradura_suite.py",
         "note": ("VERIFY-SIDE vectors: hcred_prove_kkw is not deterministic "
                  "(one os.urandom root per emulation), so these transcripts are "
                  "PINNED rather than regenerated, and every language must "
@@ -1440,7 +1440,7 @@ def gen_operation_replay() -> dict:
     # is (64, 343, 27); hcred_kkw.json demos at (4, 8, 4).  This row runs at
     # (4, 4, 2), the smallest triple that still exercises everything the item is
     # about, because an n=256 prove is ~40 s in Python and generate_kat.py
-    # --check pays it on every run of CliTest/test_kat_vectors.sh.  What "still
+    # --check pays it on every run of tests/cli/test_kat_vectors.sh.  What "still
     # exercises everything" means is asserted below rather than hoped for:
     # M > tau so the cut-and-choose leaves unopened emulations, and the two
     # opened emulations must land on BOTH sides of the aux-reveal condition --
@@ -2245,7 +2245,7 @@ def emit_operation_header(vec: dict) -> str:
     if missing:
         raise SystemExit(
             "operation replay: no C arrays are emitted for %s -- add a block to "
-            "emit_operation_header and a consumer to KAT/verify_kat_c.c, or the "
+            "emit_operation_header and a consumer to tests/kat/verify_kat_c.c, or the "
             "C port is not following the vector the other three are"
             % ", ".join(missing))
 

@@ -203,7 +203,7 @@ def section_1():
     rule("§1  Soundness: the shipped round, a brute force, and the controls")
 
     spec = importlib.util.spec_from_file_location(
-        "_suite", os.path.join(ROOT, "Herradura cryptographic suite.py"))
+        "_suite", os.path.join(ROOT, "src/python/herradura_suite.py"))
     S = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(S)
     n = 16

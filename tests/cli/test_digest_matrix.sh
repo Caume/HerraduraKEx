@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_digest_matrix.sh — TODO #269: the `--digest hfscx-256` pre-hash,
+# tests/cli/test_digest_matrix.sh — TODO #269: the `--digest hfscx-256` pre-hash,
 # as a 4-language (C/Go/Python/Java) signer x verifier matrix.
 #
 # WHY THIS FILE EXISTS.  Java's CLI had no `--digest` at all until v6.1.2, while
@@ -30,7 +30,7 @@
 # Claimed by ci.yml's cross-lang-compat job (all four CLIs built).
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 TMP=$(mktemp -d)
@@ -38,12 +38,12 @@ trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x "$ROOT/HerraduraCli/herradura_cli" ]    && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x "$ROOT/HerraduraCli/herradura_cli_go" ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x "$ROOT/bin/herradura_c" ]    && CLI[c]="$ROOT/bin/herradura_c"
+[ -x "$ROOT/bin/herradura_go" ] && CLI[go]="$ROOT/bin/herradura_go"
 if command -v javac >/dev/null 2>&1; then
-    bash bindings/java/build.sh >/dev/null 2>&1
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    bash scripts/build_java.sh >/dev/null 2>&1
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 fi
 
 LANGS=()
@@ -55,7 +55,7 @@ echo "Languages under test: ${LANGS[*]}"
 # TODO #229: name every absence out loud.  This script's whole subject is a gap
 # between languages, so a run missing the language that HAD the gap would print
 # a wall of PASS lines and assert nothing about it.
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 for l in c go; do
     [ -n "${CLI[$l]:-}" ] || echo "NOTE: $l CLI absent — $(hkx_why "$l")"
 done

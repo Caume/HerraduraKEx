@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_cross_lang_matrix.sh — TODO #207: a genuine 4-language
+# tests/cli/test_cross_lang_matrix.sh — TODO #207: a genuine 4-language
 # (C/Go/Python/Java) cryptographic compatibility matrix.
 #
 # Existing interop coverage is pairwise-against-Python: test_c_interop.sh
@@ -15,16 +15,16 @@
 # HPKE-Stern-KEM), HCRED, and HPKS-XMSS-F (TODO #208; h=3 for speed).
 # C and Go additionally cover more of the --algo surface (rnl-sigma,
 # hybrid-rnl-stern, nl-zkboo/zkbpp, hpks-zkp-nl) that Java's CLI does not
-# expose at all (see CLAUDE.md's bindings/java/ entry); that surface is
+# expose at all (see CLAUDE.md's src/java/ entry); that surface is
 # intentionally out of scope here — it is not a 4-way concern and is
 # already covered by native-interop's C<->Go/Python scripts.  hpks-ring,
 # hpks-t and hske-duplex/hske-duplex3 WERE in that list until TODO #260
 # ported them to Java too (v5.3.6-v5.3.9); none of the three fit this
 # file's producer/consumer shape, so each has its own dedicated 4-way
 # script instead: hpks-t's multi-phase protocol is
-# CliTest/test_threshold_interop.sh, hske-duplex (v2) is
-# CliTest/test_duplex.sh, and hske-duplex3 is CliTest/test_v3_family.sh.
-# hpks-ring's 4-way coverage is CliTest/test_ring.sh (TODO #415).
+# tests/cli/test_threshold_interop.sh, hske-duplex (v2) is
+# tests/cli/test_duplex.sh, and hske-duplex3 is tests/cli/test_v3_family.sh.
+# hpks-ring's 4-way coverage is tests/cli/test_ring.sh (TODO #415).
 #
 # OPRF and aPAKE are inherently role-asymmetric (blind/eval/unblind,
 # register/login) multi-party protocols rather than simple
@@ -34,7 +34,7 @@
 # test_java_oprf_wots_interop.sh / test_java_pake_interop.sh scope.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 TMP=$(mktemp -d)
@@ -43,18 +43,18 @@ PASS=0; FAIL=0; SKIP=0
 
 # ── Which CLIs are available in this environment ────────────────────────────
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x "$ROOT/HerraduraCli/herradura_cli" ]    && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x "$ROOT/HerraduraCli/herradura_cli_go" ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x "$ROOT/bin/herradura_c" ]    && CLI[c]="$ROOT/bin/herradura_c"
+[ -x "$ROOT/bin/herradura_go" ] && CLI[go]="$ROOT/bin/herradura_go"
 if command -v javac >/dev/null 2>&1; then
     # TODO #370: a failed build used to abort here under `set -e` with no line
     # saying so; say what broke instead.
-    if ! bash bindings/java/build.sh >"$TMP/java_build.out" 2>&1; then
-        echo "FAIL test_cross_lang_matrix: bindings/java/build.sh failed:" >&2
+    if ! bash scripts/build_java.sh >"$TMP/java_build.out" 2>&1; then
+        echo "FAIL test_cross_lang_matrix: scripts/build_java.sh failed:" >&2
         sed 's/^/       | /' "$TMP/java_build.out" | tail -20 >&2
         exit 1
     fi
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 fi
 
 LANGS=()
@@ -65,7 +65,7 @@ echo "Languages under test: ${LANGS[*]}"
 # TODO #229: say out loud which languages are absent and why.  This script is a
 # 4-way compatibility matrix; degrading to 2 languages still prints a wall of
 # PASS lines, so an unannounced absence reads as full coverage when it is not.
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 for l in c go; do
     [ -n "${CLI[$l]:-}" ] || echo "NOTE: $l CLI absent — $(hkx_why "$l")"
 done
@@ -160,7 +160,7 @@ matrix_symmetric hske "$SK"
 matrix_symmetric hske-nla1 "$SK"
 matrix_symmetric hske-nla2 "$SK"
 # NL-FSCX v3 (TODO #255).  All four CLIs ship hske-nla3.  hske-duplex3 (all
-# four CLIs since TODO #260's v5.3.8) is covered by CliTest/test_v3_family.sh
+# four CLIs since TODO #260's v5.3.8) is covered by tests/cli/test_v3_family.sh
 # rather than here -- this matrix runs one algo list across every LANG and
 # has no per-algo language subset, so a script with its own arbitrary-length
 # ciphertext framing and --ad flag doesn't fit matrix_symmetric's shape.
@@ -287,7 +287,7 @@ echo "=== HKEX-RNL keygen/kex matrix ==="
 rnl_session_key() {
     python3 - "$1" <<'PYEOF'
 import sys
-sys.path.insert(0, "HerraduraCli")
+sys.path.insert(0, "src/python")
 import codec
 _, der = codec.pem_unwrap(open(sys.argv[1]).read())
 print(codec.der_parse_seq(der)[0])
@@ -391,10 +391,10 @@ echo "=== oprf role-rotation matrix ==="
 oprf_direct_hex() {
     python3 - "$1" "$2" <<'PYEOF'
 import sys
-sys.path.insert(0, "HerraduraCli")
-from herradura import _load_oprf_key
+sys.path.insert(0, "src/python")
+from herradura_cli import _load_oprf_key
 import importlib.util
-spec = importlib.util.spec_from_file_location("suite", "Herradura cryptographic suite.py")
+spec = importlib.util.spec_from_file_location("suite", "src/python/herradura_suite.py")
 suite = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(suite)
 k, nbits = _load_oprf_key(sys.argv[1])
@@ -429,8 +429,8 @@ pake_can_decode() {
         py)
             python3 - "$rec" >/dev/null 2>&1 <<PYEOF
 import sys
-sys.path.insert(0, "HerraduraCli")
-from herradura import _load_pake_record
+sys.path.insert(0, "src/python")
+from herradura_cli import _load_pake_record
 _load_pake_record(sys.argv[1])
 PYEOF
             ;;
@@ -444,8 +444,8 @@ public class DecPake {
     }
 }
 JEOF
-            javac -cp "$ROOT/bindings/java" -d "$TMP" "$TMP/DecPake.java" >/dev/null 2>&1 \
-                && java -cp "$ROOT/bindings/java:$TMP" DecPake "$rec" >/dev/null 2>&1
+            javac -cp "$ROOT/bin/java" -d "$TMP" "$TMP/DecPake.java" >/dev/null 2>&1 \
+                && java -cp "$ROOT/bin/java:$TMP" DecPake "$rec" >/dev/null 2>&1
             ;;
         c|go)
             # Neither native CLI exposes a standalone decode-only entry point;
@@ -459,7 +459,7 @@ for who in "${LANGS[@]}"; do
     # NEITHER the C nor the Go CLI's pake-register/pake-demo takes a
     # --username flag (the username isn't part of the wire-format record in
     # any language — "not stored in the PEM for simplicity", per
-    # herradura.py — so this is a CLI-surface gap, not a compatibility one);
+    # herradura_cli.py — so this is a CLI-surface gap, not a compatibility one);
     # omit it for both.  This comment said "the Go CLI" until v6.5.2: C
     # lacked the flag too and merely IGNORED it, so passing it there looked
     # like it worked.  TODO #274 made an unrecognised flag an error, which is
@@ -491,14 +491,14 @@ done
 #    fixed vector file in the same run, not just in their separate jobs ───
 echo "=== KAT/classical_quartet.json cross-check ==="
 if command -v go >/dev/null 2>&1; then
-    if (cd "$ROOT" && go run KAT/verify_kat.go) >/dev/null 2>&1; then
-        pass "KAT: Go verify_kat.go cross-check"
+    if (cd "$ROOT" && mkdir -p bin && (cd tests/kat && go build -o ../../bin/verify_kat_go verify_kat_go.go) && ./bin/verify_kat_go) >/dev/null 2>&1; then
+        pass "KAT: Go verify_kat_go.go cross-check"
     else
-        fail "KAT: Go verify_kat.go cross-check"
+        fail "KAT: Go verify_kat_go.go cross-check"
     fi
 fi
 if [ -n "${CLI[java]:-}" ]; then
-    if java -cp "$ROOT/bindings/java" herradurakex.KatVerify "$ROOT/KAT/classical_quartet.json" >/dev/null 2>&1; then
+    if java -cp "$ROOT/bin/java" herradurakex.KatVerify "$ROOT/KAT/classical_quartet.json" >/dev/null 2>&1; then
         pass "KAT: Java KatVerify cross-check"
     else
         fail "KAT: Java KatVerify cross-check"

@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# CliTest/test_java_stern_interop.sh — TODO #200: Java <-> Python CLI
+# tests/cli/test_java_stern_interop.sh — TODO #200: Java <-> Python CLI
 # interop for HPKS-Stern-F, HPKE-Stern-F (demo), and HPKE-Stern-KEM (real
 # QC-MDPC/BGF Niederreiter KEM), mirroring test_java_interop.sh's pattern:
 # Python-generated keys/signatures/ciphertexts consumed by the Java CLI
 # and vice versa.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 # TODO #370: no JDK is a run that did not happen, not a pass (exit 2;
 # HKX_ALLOW_SKIP=1 to override).
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 hkx_require_built java
 
-bash bindings/java/build.sh >/dev/null
+bash scripts/build_java.sh >/dev/null
 
-CLI_JAVA="java -cp bindings/java herradurakex.HerraduraCli"
-CLI_PY="python3 $ROOT/HerraduraCli/herradura.py"
+CLI_JAVA="java -cp bin/java herradurakex.HerraduraCli"
+CLI_PY="python3 $ROOT/src/python/herradura_cli.py"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
@@ -136,13 +136,13 @@ kem_roundtrip "hpke-stern-kem: Python enc -> Java dec" \
 # checked against one contract rather than each against itself.
 #
 # BOTH r AND THE BOUND ARE READ FROM THE SUITE, never written here (TODO #276) —
-# see CliTest/test_stern_kem.sh's note: a hardcoded r=523 folds a 12323-bit
+# see tests/cli/test_stern_kem.sh's note: a hardcoded r=523 folds a 12323-bit
 # support's distances onto each other and reports multiplicity 20 for a key whose
 # true multiplicity is 4.
 read -r java_mult java_bound <<EOF
-$(cd "$ROOT/HerraduraCli" && python3 -c '
+$(cd "$ROOT/src/python" && python3 -c '
 import importlib.util
-spec = importlib.util.spec_from_file_location("hcli", "herradura.py")
+spec = importlib.util.spec_from_file_location("hcli", "herradura_cli.py")
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 import primitives as P

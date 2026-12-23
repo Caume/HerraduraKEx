@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# CliTest/test_threshold_sign.sh — HPKS-T threshold signing tests (Python CLI)
+# tests/cli/test_threshold_sign.sh — HPKS-T threshold signing tests (Python CLI)
 # Tests 3-of-3 threshold Schnorr sign+verify via Python CLI.
 set -euo pipefail
 
-HERRADURA="python3 $(dirname "$0")/../HerraduraCli/herradura.py"
+HERRADURA="python3 $(dirname "$0")/../../src/python/herradura_cli.py"
 TMPDIR=$(mktemp -d)
 trap 'rm -rf "$TMPDIR"' EXIT
 

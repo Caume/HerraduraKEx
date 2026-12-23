@@ -5,7 +5,7 @@
 // byte-identical results — proof that the vectors aren't merely
 // self-consistent within one implementation.
 //
-// Usage: go run KAT/verify_kat.go
+// Usage: go run tests/kat/verify_kat_go.go
 package main
 
 import (

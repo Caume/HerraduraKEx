@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_empty_secrets.sh — TODO #376: an empty or missing secret is
+# tests/cli/test_empty_secrets.sh — TODO #376: an empty or missing secret is
 # refused by name in every CLI, never silently replaced.
 #
 # Until #376:
@@ -21,22 +21,22 @@
 #   3. refusals, by name, with no output written and no traceback.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 hkx_require_built c go java
 
 PASS=0; FAIL=0
 pass() { PASS=$((PASS+1)); }
 fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
-bash "$ROOT/bindings/java/build.sh" >/dev/null 2>&1 || { echo "FAIL Java build" >&2; exit 1; }
+bash "$ROOT/scripts/build_java.sh" >/dev/null 2>&1 || { echo "FAIL Java build" >&2; exit 1; }
 
 declare -A CLI=(
-    [py]="python3 $ROOT/HerraduraCli/herradura.py"
-    [c]="$ROOT/HerraduraCli/herradura_cli"
-    [go]="$ROOT/HerraduraCli/herradura_cli_go"
-    [java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    [py]="python3 $ROOT/src/python/herradura_cli.py"
+    [c]="$ROOT/bin/herradura_c"
+    [go]="$ROOT/bin/herradura_go"
+    [java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 )
 LANGS=(py c go java)
 ENC_LABEL="BEGIN HERRADURA ENCRYPTED PRIVATE KEY"
@@ -87,7 +87,7 @@ done
 # ── 2. legacy: an envelope under '' still decrypts ──────────────────────────
 # No CLI writes one any more, so build it with the Python CLI's own envelope
 # writer, the routine C and Java's pre-#376 genpkey output matches.
-if python3 - "$ROOT/HerraduraCli" "$TMP/env_c.pem" "pw c" "$TMP/legacy.pem" <<'EOF'
+if python3 - "$ROOT/src/python" "$TMP/env_c.pem" "pw c" "$TMP/legacy.pem" <<'EOF'
 import sys, importlib.util
 sys.path.insert(0, sys.argv[1])
 spec = importlib.util.spec_from_file_location("hcli", sys.argv[1] + "/herradura.py")

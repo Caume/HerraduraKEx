@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# CliTest/test_stern_kem.sh — HPKE-Stern-KEM (QC-MDPC BGF) interop smoke tests
+# tests/cli/test_stern_kem.sh — HPKE-Stern-KEM (QC-MDPC BGF) interop smoke tests
 # Tests Python, C, and Go CLIs with cross-language key and ciphertext interop.
 set -euo pipefail
 
-CLI_C="$(dirname "$0")/../HerraduraCli/herradura_cli"
-CLI_PY="python3 $(dirname "$0")/../HerraduraCli/herradura.py"
-CLI_GO="$(dirname "$0")/../HerraduraCli/herradura_cli_go"
+CLI_C="$(dirname "$0")/../../bin/herradura_c"
+CLI_PY="python3 $(dirname "$0")/../../src/python/herradura_cli.py"
+CLI_GO="$(dirname "$0")/../../bin/herradura_go"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
@@ -119,7 +119,7 @@ fi
 # reported multiplicity 19 for keys whose true multiplicity is 4, i.e. a loud
 # failure of a screen that was working.  A test that pins a parameter it does not
 # own fails the moment that parameter legitimately moves.
-CHECK_MULT="$(dirname "$0")/../HerraduraCli"
+CHECK_MULT="$(dirname "$0")/../../src/python"
 screen_check() {
     local label="$1" pem="$2"
     local mult bound
@@ -128,7 +128,7 @@ $(cd "$CHECK_MULT" && python3 -c '
 import sys
 sys.argv = ["x"]
 import importlib.util
-spec = importlib.util.spec_from_file_location("hcli", "herradura.py")
+spec = importlib.util.spec_from_file_location("hcli", "herradura_cli.py")
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 import primitives as P

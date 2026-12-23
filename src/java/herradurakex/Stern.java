@@ -12,7 +12,7 @@ import java.util.List;
  * (HPKE-Stern-F), and the real QC-MDPC Niederreiter KEM with the BGF
  * bit-flipping decoder (HPKE-Stern-KEM, TODO #183/#195).
  *
- * Byte-for-byte port of "Herradura cryptographic suite.py"'s
+ * Byte-for-byte port of "src/python/herradura_suite.py"'s
  * stern_f_keygen / hpks_stern_f_sign / hpks_stern_f_verify /
  * hpke_stern_f_encap[_with_e] / hpke_stern_f_decap and its
  * qcmdpc_keygen / qcmdpc_encap / qcmdpc_bgf_decode / qcmdpc_decap_bgf.

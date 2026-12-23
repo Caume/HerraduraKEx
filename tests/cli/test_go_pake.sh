@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# CliTest/test_go_pake.sh — Go CLI aPAKE integration tests (TODO #80 Batch 4-Go)
+# tests/cli/test_go_pake.sh — Go CLI aPAKE integration tests (TODO #80 Batch 4-Go)
 set -euo pipefail
 
-CLI="./HerraduraCli/herradura_cli_go"
+CLI="./bin/herradura_go"
 PASS=0; FAIL=0
 
 check() {

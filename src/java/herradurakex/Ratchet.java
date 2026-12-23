@@ -5,8 +5,8 @@ import java.math.BigInteger;
 /**
  * TODO #260: pure-Java port of 78.C — the forward-secret unidirectional
  * ratchet.  C/Go/Python have carried this since it was added (see
- * "Herradura cryptographic suite.{c,go,py}"'s 78.C section and
- * CryptosuiteTests test [27], "Ratchet (78.C) — forward secrecy & key
+ * "src/{c,go,python}/herradura_suite.*"'s 78.C section and
+ * tests/suite test [27], "Ratchet (78.C) — forward secrecy & key
  * uniqueness"); Java had neither the primitive nor the test until this file.
  *
  * <pre>

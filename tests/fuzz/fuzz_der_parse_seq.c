@@ -1,10 +1,10 @@
 /* libFuzzer harness for herradura_codec.h's der_parse_seq (DER SEQUENCE/INTEGER
- * parsing). Build: clang -fsanitize=fuzzer,address,undefined -I.. -o fuzz_der_parse_seq fuzz_der_parse_seq.c
- * Run:   ./fuzz_der_parse_seq corpus/der_parse_seq
+ * parsing). Build: clang -fsanitize=fuzzer,address,undefined -o ../../bin/fuzz/fuzz_der_parse_seq fuzz_der_parse_seq.c
+ * Run:   ../../bin/fuzz/fuzz_der_parse_seq corpus/der_parse_seq
  */
 #include <stdint.h>
 #include <stddef.h>
-#include "../HerraduraCli/herradura_codec.h"
+#include "../../src/c/herradura_codec.h"
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {

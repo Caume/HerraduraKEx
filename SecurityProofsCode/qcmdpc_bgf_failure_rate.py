@@ -25,7 +25,7 @@ is kept for the ONE thing that is still its own: a direct end-to-end count over
 the shipped keygen/encap/decode path, with no reformulation in between.
 
 Original context, unchanged and still true of what it measures:
-`CliTest/test_hybrid_kex_interop.sh` generates fresh random keys every run, so a
+`tests/cli/test_hybrid_kex_interop.sh` generates fresh random keys every run, so a
 nonzero DFR shows up as intermittent CI failures that are NOT bugs (before TODO
 #235 they surfaced as an explicit `HPKE-Stern-KEM decapsulation failed`;
 implicit rejection now makes them a silent wrong-key outcome instead, so this
@@ -48,7 +48,7 @@ import sys
 import time
 
 _SUITE_PATH = os.path.join(os.path.dirname(__file__), '..',
-                            'Herradura cryptographic suite.py')
+                            'src/python/herradura_suite.py')
 
 
 def _load_suite():

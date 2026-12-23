@@ -4,7 +4,7 @@
 Generates randomized valid inputs (message sizes, plaintext content, random
 private keys drawn by each CLI's own RNG) and feeds them through the Python,
 C, and Go CLIs, diffing outputs across languages. Fixed-vector tests in
-CliTest/*.sh check a handful of hand-picked cases; this catches subtle
+tests/cli/*.sh check a handful of hand-picked cases; this catches subtle
 cross-language divergence (endianness, modular-reduction edge cases,
 padding/length handling) that only shows up over many randomized trials.
 
@@ -15,9 +15,9 @@ CLIs (e.g. "keygen in Go, decrypt in Python") so direction-specific bugs
 aren't hidden by always using the same CLI on one side.
 
 Usage:
-    python3 CliTest/fuzz_interop.py                  # default: 20 cases/protocol
-    python3 CliTest/fuzz_interop.py --cases 2000      # soak run
-    python3 CliTest/fuzz_interop.py --cases 200 --seed 42 --protocols hske,hpks
+    python3 tests/cli/fuzz_interop.py                  # default: 20 cases/protocol
+    python3 tests/cli/fuzz_interop.py --cases 2000      # soak run
+    python3 tests/cli/fuzz_interop.py --cases 200 --seed 42 --protocols hske,hpks
 
 Exit code is non-zero if any case fails. On failure, the exact case (seed,
 sizes, CLI pairing) is printed so it can be reproduced with --seed.
@@ -31,13 +31,13 @@ import subprocess
 import sys
 import tempfile
 
-_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_CLI_DIR = os.path.join(_ROOT, "HerraduraCli")
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+_CLI_DIR = os.path.join(_ROOT, "src/python")
 
 CLIS = {
-    "python": [sys.executable, os.path.join(_CLI_DIR, "herradura.py")],
-    "c": [os.path.join(_CLI_DIR, "herradura_cli")],
-    "go": [os.path.join(_CLI_DIR, "herradura_cli_go")],
+    "python": [sys.executable, os.path.join(_CLI_DIR, "herradura_cli.py")],
+    "c": [os.path.join(_ROOT, "bin", "herradura_c")],
+    "go": [os.path.join(_ROOT, "bin", "herradura_go")],
 }
 
 ALL_PROTOCOLS = ["hkex-gf", "hske", "hpks", "hpke"]
@@ -211,7 +211,7 @@ def main():
     if len(clis) < 2:
         print(f"error: need at least 2 CLIs built to fuzz interop; found: {list(clis)}",
               file=sys.stderr)
-        print("build with ./build_c.sh and ./build_go.sh first", file=sys.stderr)
+        print("build with ./scripts/build_c.sh and ./scripts/build_go.sh first", file=sys.stderr)
         sys.exit(2)
 
     print(f"seed={seed} cases/protocol={args.cases} clis={sorted(clis)} "

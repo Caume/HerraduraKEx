@@ -19,7 +19,7 @@ import pathlib
 import sys
 
 # ── Load the Herradura module ─────────────────────────────────────────────────
-SUITE_PATH = pathlib.Path(__file__).parent.parent.parent.parent / "Herradura cryptographic suite.py"
+SUITE_PATH = pathlib.Path(__file__).parent.parent.parent.parent / "src/python/herradura_suite.py"
 _spec = importlib.util.spec_from_file_location("herradura", SUITE_PATH)
 h = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(h)

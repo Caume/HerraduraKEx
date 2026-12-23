@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# CliTest/test_c_zkp_rnl.sh — C CLI: ZKP-RNL (Ring-LWR Sigma-protocol) sign/verify round-trip
+# tests/cli/test_c_zkp_rnl.sh — C CLI: ZKP-RNL (Ring-LWR Sigma-protocol) sign/verify round-trip
 set -euo pipefail
 
-CLI="$(dirname "$0")/../HerraduraCli/herradura_cli"
+CLI="$(dirname "$0")/../../bin/herradura_c"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

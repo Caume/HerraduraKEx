@@ -4,4 +4,4 @@ go 1.21
 
 require herradurakex v0.0.0
 
-replace herradurakex => ../../..
+replace herradurakex => ../../../src/go

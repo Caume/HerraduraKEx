@@ -1,1 +1,1 @@
-../../../HerraduraCli/herradura_shell.py
+../../herradura_shell.py

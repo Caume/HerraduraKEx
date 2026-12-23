@@ -1,4 +1,4 @@
-# CliTest/lib_der_fixtures.sh -- the C-built fixture set and the one argv
+# tests/cli/lib_der_fixtures.sh -- the C-built fixture set and the one argv
 # template per DER-SEQUENCE label that test_der_items_matrix.sh (TODO #367) and
 # test_canonical_encoding_matrix.sh (TODO #372) both drive.  Sourced, not run:
 # expects $TMP and the CLI[] array (CLI[c] must be set) from the caller, and

@@ -8,9 +8,9 @@
 ;  Copyright (C) 2024-2026 Omar Alejandro Herrera Reyna
 ;  MIT License / GPL v3.0 -- choose either.
 ;
-;  Assemble: nasm -f elf32 Herradura_tests.asm -o tests32.o
-;  Link:     x86_64-linux-gnu-ld -m elf_i386 -o Herradura_tests_i386 tests32.o
-;  Run:      ./Herradura_tests_i386  or  qemu-i386 ./Herradura_tests_i386
+;  Assemble: nasm -f elf32 herradura_tests.asm -o tests32.o
+;  Link:     x86_64-linux-gnu-ld -m elf_i386 -o herradura_tests_i386 tests32.o
+;  Run:      ./herradura_tests_i386  or  qemu-i386 ./herradura_tests_i386
 
 %define SYS_EXIT   1
 %define SYS_WRITE  4

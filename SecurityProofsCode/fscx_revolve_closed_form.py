@@ -61,7 +61,7 @@ import time
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _spec = importlib.util.spec_from_file_location(
-    "suite", os.path.join(_ROOT, "Herradura cryptographic suite.py"))
+    "suite", os.path.join(_ROOT, "src/python/herradura_suite.py"))
 suite = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(suite)
 

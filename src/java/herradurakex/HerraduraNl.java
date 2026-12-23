@@ -15,10 +15,10 @@ import java.security.SecureRandom;
  * class reuses {@link Hfscx256#nlFscxV1}/{@link Hfscx256#nlFscxRevolveV1}
  * rather than duplicating them.
  *
- * Byte-for-byte port of "Herradura cryptographic suite.py"'s nl_fscx_v2
+ * Byte-for-byte port of "src/python/herradura_suite.py"'s nl_fscx_v2
  * family, _rnl_* ring-arithmetic helpers, and hkex_rnl_keygen/
  * hkex_rnl_agree, at n=RNLN=1024 (RNLQ=65537, RNLP=4096, RNLPP=4, RNLB=1 —
- * matching HerraduraCli/herradura.py's constants).
+ * matching src/python/herradura_cli.py's constants).
  */
 public final class HerraduraNl {
     private HerraduraNl() { }
@@ -45,7 +45,7 @@ public final class HerraduraNl {
     // -----------------------------------------------------------------
 
     private static BitArray delta(BitArray b) {
-        // Matches "Herradura cryptographic suite.py"'s literal nl_fscx_v2 delta:
+        // Matches "src/python/herradura_suite.py"'s literal nl_fscx_v2 delta:
         // B * ((B+1) >> 1) mod 2^n — NOT (B*(B+1))>>1 (they differ when B is even).
         // (B+1) >> 1 is a NUMERIC shift, so the bit the add vacates is zero and
         // the whole expression stays inside the width.

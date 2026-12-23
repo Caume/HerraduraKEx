@@ -76,14 +76,14 @@ H = FL.H
 
 
 def _src(rel):
-    """A file's text.  A 32-bit target (demos/arm, demos/i386, demos/arduino) is
+    """A file's text.  A 32-bit target (src/arm, src/i386, src/arduino) is
     read as its shared core followed by every one-algorithm program, in name
     order: TODO #425 split each single-file suite that way, and the sites a
     check counts sit in both halves."""
     path = os.path.join(ROOT, rel)
     if os.path.isdir(path):
-        core = {"demos/arm": "core.s", "demos/i386": "core.asm",
-                "demos/arduino": "libraries/Herradura32/src/Herradura32.h"}[rel]
+        core = {"src/arm": "core.s", "src/i386": "core.asm",
+                "src/arduino": "libraries/Herradura32/src/Herradura32.h"}[rel]
         progs = sorted(glob.glob(os.path.join(path, "*.s" if rel.endswith("arm") else "*.asm"))
                        if not rel.endswith("arduino") else glob.glob(os.path.join(path, "*", "*.ino")))
         files = [os.path.join(path, core)] + [p for p in progs if not p.endswith(core)]
@@ -93,13 +93,13 @@ def _src(rel):
 
 
 _ASM32 = {  # file -> (constant definition, the step operand, A1 keystream checked?)
-    "demos/arm": (r"\.equ V1_MODE_STEPS, 24", "#V1_MODE_STEPS", True),
-    "CryptosuiteTests/Herradura_tests.s": (r"\.equ V1_MODE_STEPS, 24", "#V1_MODE_STEPS",
+    "src/arm": (r"\.equ V1_MODE_STEPS, 24", "#V1_MODE_STEPS", True),
+    "tests/suite/herradura_tests.s": (r"\.equ V1_MODE_STEPS, 24", "#V1_MODE_STEPS",
                                            False),
-    "demos/i386": (r"%define V1_MODE_STEPS 24", "V1_MODE_STEPS", True),
-    "CryptosuiteTests/Herradura_tests.asm": (r"%define V1_MODE_STEPS 24", "V1_MODE_STEPS",
+    "src/i386": (r"%define V1_MODE_STEPS 24", "V1_MODE_STEPS", True),
+    "tests/suite/herradura_tests.asm": (r"%define V1_MODE_STEPS 24", "V1_MODE_STEPS",
                                              False),
-    "demos/arduino": (r"#define V1_MODE_STEPS \(3 \* KEYBITS / 4\)",
+    "src/arduino": (r"#define V1_MODE_STEPS \(3 \* KEYBITS / 4\)",
                                           "V1_MODE_STEPS", True),
 }
 
@@ -136,7 +136,7 @@ def _check_32bit(override=None):
 def section_1():
     rule("§1  What ships: V1_MODE_STEPS = 3n/4 in the three modes, all four ports")
     sites = {
-        "herradura.h": [r"#define V1_MODE_STEPS \(3 \* KEYBITS / 4\)",
+        "src/c/herradura.h": [r"#define V1_MODE_STEPS \(3 \* KEYBITS / 4\)",
                         # TODO #369: HFSCX-256's v1 runs word-wise in _hfscx256_compress
                         r"_hfscx256_compress\(st, padded \+ off\)",
                         r"for \(step = 0; step < V1_MODE_STEPS; step\+\+\)",
@@ -144,28 +144,28 @@ def section_1():
                         r"nl_fscx_revolve_v1_ba\(mac_key_out, &seed2, base, V1_MODE_STEPS\)",
                         r"nl_fscx_revolve_v1_ba\(&ks, &seed, &base, 3 \* base\.nbits / 4\)",
                         r"nl_fscx_revolve_v1_ba\(out, &rotx, x, V1_MODE_STEPS\)"],
-        "herradura/herradura.go": [r"const V1ModeSteps = 3 \* 256 / 4",
+        "src/go/herradura/herradura.go": [r"const V1ModeSteps = 3 \* 256 / 4",
                                    r"hfscx256Compress\(st, u256FromBytes\(",
                                    r"for step := 0; step < V1ModeSteps; step\+\+",
                                    r"NlFscxRevolveV1\(seed, baseI, V1ModeSteps\)",
                                    r"NlFscxRevolveV1\(seed2, base, V1ModeSteps\)",
                                    r"NlFscxRevolveV1\(RnlKdfSeed\(base\), base, v1ModeSteps\(n\)\)",
                                    r"NlFscxRevolveV1\(x\.RotateLeft\(n/8\), x, v1ModeSteps\(n\)\)"],
-        "Herradura cryptographic suite.py": [r"V1_MODE_STEPS = 3 \* KEYBITS // 4",
+        "src/python/herradura_suite.py": [r"V1_MODE_STEPS = 3 \* KEYBITS // 4",
                                              r"steps = V1_MODE_STEPS",
                                              r"_hfscx256_compress\(st, .*, steps\)",
                                              r"base, V1_MODE_STEPS\)",
                                              r"base\.uint \^ i\), V1_MODE_STEPS\)",
                                              r"rnl_kdf_seed\(base\), base, 3 \* n // 4\)",
                                              r"x\.rotated\(n // 8\), x, 3 \* n // 4\)"],
-        "bindings/java/herradurakex/Hfscx256.java": [r"static final int V1_MODE_STEPS = 3 \* N / 4",
+        "src/java/herradurakex/Hfscx256.java": [r"static final int V1_MODE_STEPS = 3 \* N / 4",
                                                      r"int steps = V1_MODE_STEPS;",
                                                      r"compress\(st, padded, off\)",
                                                      r"for \(int step = 0; step < V1_MODE_STEPS; step\+\+\)"],
-        "bindings/java/herradurakex/HerraduraNl.java": [r"nlFscxRevolveV1\(seed, base, 3 \* base\.size\(\) / 4\)",
+        "src/java/herradurakex/HerraduraNl.java": [r"nlFscxRevolveV1\(seed, base, 3 \* base\.size\(\) / 4\)",
                                                         r"base, Hfscx256\.V1_MODE_STEPS\)",
                                                         r"base\.xorUint\(i\), Hfscx256\.V1_MODE_STEPS\)"],
-        "bindings/java/herradurakex/Wots.java": [r"b\.rotLeft\(N / 8\), b, Hfscx256\.V1_MODE_STEPS\)"],
+        "src/java/herradurakex/Wots.java": [r"b\.rotLeft\(N / 8\), b, Hfscx256\.V1_MODE_STEPS\)"],
     }
     missing = ["%s: %s" % (f, p) for f, pats in sites.items() for p in pats
                if not re.search(p, _src(f))]
@@ -182,8 +182,8 @@ def section_1():
     check(not bad32, "TODO #349: the 32-bit targets mirror it at 3n/4 = 24 -- hfscx_32's "
           "two blocks in the ARM / NASM suites and harnesses and the Arduino suite, and "
           "A1's keystream in the three suites (%s)" % bad32[:3])
-    ctl = _check_32bit({"demos/arduino":
-                        _src("demos/arduino").replace(
+    ctl = _check_32bit({"src/arduino":
+                        _src("src/arduino").replace(
                             "nl_fscx_revolve_v1(x, 0xA3C5E7B9UL, V1_MODE_STEPS)",
                             "nl_fscx_revolve_v1(x, 0xA3C5E7B9UL, 8)")})
     check(ctl, "CONTROL: the 32-bit check FIRES on an hfscx_32 block put back at 8 rounds")

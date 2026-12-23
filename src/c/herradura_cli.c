@@ -1,6 +1,6 @@
-/* HerraduraCli/herradura_cli.c — OpenSSL-style CLI for the Herradura Cryptographic Suite
+/* src/c/herradura_cli.c — OpenSSL-style CLI for the Herradura Cryptographic Suite
  *
- * Build: gcc -O2 -o HerraduraCli/herradura_cli HerraduraCli/herradura_cli.c
+ * Build: gcc -O2 -o bin/herradura_c src/c/herradura_cli.c
  *
  * Usage:
  *   herradura_cli genpkey --algo hkex-gf  --out alice.pem
@@ -13,10 +13,10 @@
  *      key is sampled for the handshake and discarded with it.)
  *   herradura_cli kex     --algo hkex-rnl --our alice.pem --their bob_resp.pem  --out sk.pem
  *
- * PEM files are byte-for-byte compatible with HerraduraCli/herradura.py.
+ * PEM files are byte-for-byte compatible with src/python/herradura_cli.py.
  */
 
-#include "../herradura.h"
+#include "herradura.h"
 #include "herradura_codec.h"
 #include "cli_flag_table.h"
 #include "key_label_table.h"   /* TODO #366 */
@@ -7564,11 +7564,9 @@ static void usage_to(FILE *out, int code)
 {
     /* No version here: a hand-kept number went stale (v1.9.44 at 14.0.4, TODO #363);
      * the release is the README title, which check_docs_consistency.py holds. */
-    fputs("Herradura Cryptographic Suite CLI\n"
-          "\n"
-          "Usage: herradura_cli <command> [options]\n"
-          "       herradura_cli shell   (or no arguments, on a terminal: the\n"
-          "                              interactive shell, TODO #468)\n"
+    /* One header form in the C, Go and Java CLIs, naming the program (TODO #472). */
+    fputs("Usage: herradura_c <command> [options]\n"
+          "       herradura_c shell   (or no arguments, on a terminal: the interactive shell)\n"
           "\n", out);
     fputs(HKX_HELP_SYNOPSIS, out);
     fputs(

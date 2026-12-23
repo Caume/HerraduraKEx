@@ -1,5 +1,5 @@
-/* Build: gcc -O2 -o Herradura_tests Herradura_tests.c
-   Usage: ./Herradura_tests [-r ROUNDS] [-t SECS]
+/* Build: gcc -O2 -o bin/herradura_tests_c tests/suite/herradura_tests.c   (scripts/build_c.sh)
+   Usage: ./bin/herradura_tests_c [-r ROUNDS] [-t SECS]
      -r, --rounds N   max iterations per security test (default: test-specific)
      -t, --time   T   benchmark duration and per-test wall-clock cap in seconds
    Env:  HTEST_ROUNDS=N  HTEST_TIME=T  (CLI flags override env) */
@@ -30,7 +30,7 @@
     v1.5.43: F_stern range compression HyperLogLog test (TODO #42 Step 1);
              benchmarks renumbered.
     v1.5.25: herradura.h shared library + HFSCX-256 KAV test [19]; benchmarks renumbered.
-    v1.5.23: HerraduraCli OpenSSL-style CLI (TODO #25); CliTest shell test suite.
+    v1.5.23: HerraduraCli OpenSSL-style CLI (TODO #25); tests/cli shell test suite.
     v1.5.20: 256-bit NL-FSCX v2 BitArray functions; tests expanded to full multi-size:
             Batch 2 — tests [10]–[13] loop {64,128,256}; adds ba_sub_mod2n, ba_mul_mod2n,
             m_inv_ba, nl_fscx_v2_ba/inv_ba, nl_fscx_revolve_v2_ba/inv_ba.
@@ -137,12 +137,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "../herradura.h"
+#include "../../src/c/herradura.h"
 
 static FILE *urnd_fp;
 
 /* Newton square root, kept local so the harness still links with a bare
- * `gcc -O2 -o out file.c` as README.md and build_c.sh document -- neither
+ * `gcc -O2 -o out file.c` as README.md and scripts/build_c.sh document -- neither
  * passes -lm, and the handful of pre-existing sqrt/pow/log2 calls happen to
  * fold at compile time.  Used by test [4]'s sample-size-aware tolerance. */
 static double hsqrt(double x)
@@ -2589,7 +2589,7 @@ static void stern_apply_perm_ba(BitArray *out, const uint8_t *perm,
  * herradura.h.  This harness TRANSCRIBES the suite rather than including it
  * (see benchmarks/rnl_deployed_ring_cost.c on why), so the copy does not follow
  * automatically -- and #296's raw-entropy census reads the SUITE, not
- * CryptosuiteTests, so it would not have said this had gone stale either.  It
+ * tests/suite, so it would not have said this had gone stale either.  It
  * was found by hand; keeping the retired Fisher-Yates here would have left the
  * harness exercising a sampler the suite no longer has. */
 static void stern_rand_error_ba(BitArray *e)
@@ -4219,7 +4219,7 @@ static void bench_zkp_nl(void)
  * SCOPE: THREE OF THE SIX HARNESSES, AND THE REASON IS DIFFERENT IN THE TWO
  * GROUPS, which has to be said rather than inferred from silence -- TODO #323
  * found this axis reading four of six harnesses with no sentence anywhere about
- * the other two.  Herradura_tests.{s,asm,ino} carry no QC-MDPC at all (32-bit
+ * the other two.  herradura_tests.{s,asm,ino} carry no QC-MDPC at all (32-bit
  * GF arithmetic and tests [1]-[18]), so there is nothing there to time.  JAVA
  * ships the KEM -- SelfTest.java's [14] -- and HAD NO BENCHMARK LAYER OF ANY
  * KIND: no timing helper, no rate formatter, not one throughput row for any
@@ -4228,7 +4228,7 @@ static void bench_zkp_nl(void)
  * Python's was one ROW wide, and building Java's first benchmark was a decision
  * about where benchmarks live in that port rather than a KEM question -- filed
  * as TODO #333 instead of smuggled in here (#312), and CLOSED at v9.5.23.
- * That row is [36] in bindings/java/herradurakex/Bench.java, Java's numbering
+ * That row is [36] in src/java/herradurakex/Bench.java, Java's numbering
  * being its own, and check_rate_format.py holds four formatters now. */
 static void bench_qcmdpc_kem(void)
 {
@@ -6242,7 +6242,7 @@ int main(int argc, char *argv[])
      * did not have it at all -- only a private copy inside the CLI).
      *   (a) accept-control: a genuine uniform draw must pass, or (b)-(e) are
      *       vacuous -- a guard that rejects everything would otherwise score a
-     *       perfect pass.  Same discipline as CliTest/lib_malformed.sh.
+     *       perfect pass.  Same discipline as tests/cli/lib_malformed.sh.
      *   (b) the all-zero polynomial.
      *   (c) sparse: n/8 non-zero at full range -- isolates the count bound.
      *   (d) clustered: all non-zero inside [1, q/8) -- isolates the range bound.
@@ -6321,7 +6321,7 @@ int main(int argc, char *argv[])
      * big-endian.  Nothing kept either check.
      *
      * KAT/hcred_kkw.json now pins the VERIFY side across all four languages
-     * (KAT/verify_kat_c.c consumes it here); this is the PROVE side, which a
+     * (tests/kat/verify_kat_c.c consumes it here); this is the PROVE side, which a
      * consume-only vector cannot reach by construction.
      *
      *   (a) accept-control: without it a verifier that refused everything
@@ -6457,7 +6457,7 @@ int main(int argc, char *argv[])
      * the screen TODO #235 Part 1 added to make the entire measured DFR tail
      * unreachable from keygen.  Until TODO #261 it was UNTESTED IN ALL FOUR
      * LANGUAGES: it is called only from qcmdpc_keygen, so nothing in
-     * CryptosuiteTests/, SelfTest.java or CliTest/ ever exercised it, and a
+     * tests/suite/, SelfTest.java or tests/cli/ ever exercised it, and a
      * screen that accepted everything would have passed the entire repo -- the
      * same four-way absence #261 found for rnl_validate_m_blind before it
      * became test [49].

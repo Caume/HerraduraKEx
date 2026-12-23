@@ -47,11 +47,11 @@ CASES = [
  ("ALLOW", "self-excluded AND bounded",
   'for _ in $(seq 1 60); do pgrep -f verify_kat | grep -v $$ >/dev/null || break; sleep 10; done'),
 
- ("ALLOW", "plain pgrep, no loop", 'pgrep -af "Herradura_tests_c"'),
+ ("ALLOW", "plain pgrep, no loop", 'pgrep -af "herradura_tests_c"'),
  ("ALLOW", "ordinary checker run", 'python3 spec/check_language_parity.py'),
  ("ALLOW", "loop with no sleep", 'for f in *.c; do gcc -O2 -c "$f"; done'),
  ("ALLOW", "while-read over a file", 'while read -r l; do echo "$l"; done < /tmp/w.txt'),
- ("ALLOW", "git + build", './build_c.sh && git status --short'),
+ ("ALLOW", "git + build", './scripts/build_c.sh && git status --short'),
  ("ALLOW", "the real kill command from earlier",
   'for p in $PIDS; do kill -TERM "$p" 2>/dev/null; done'),
  # Heredoc bodies are DATA, not control flow.  The commit message that
@@ -66,7 +66,7 @@ CASES = [
  ("DENY", "real loop AFTER a heredoc still caught",
   "cat > f <<'EOF'\nhello\nEOF\nuntil ! pgrep -f verify_kat; do sleep 20; done"),
  ("ALLOW", "background job with marker (recommended idiom)",
-  '( ./CryptosuiteTests/Herradura_tests_c -r 20 > /tmp/o.log 2>&1; echo "EXIT=$?" >> /tmp/o.log ) &'),
+  '( ./bin/herradura_tests_c -r 20 > /tmp/o.log 2>&1; echo "EXIT=$?" >> /tmp/o.log ) &'),
 ]
 ok = 0
 for want, label, cmd in CASES:

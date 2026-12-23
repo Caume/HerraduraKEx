@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
  * TODO #192: cross-language verifier for KAT/classical_quartet.json
  * (TODO #190). Recomputes every HKEX-GF/HSKE/HPKS/HPKE vector using this
  * package — not the Python reference that generated the file, nor the
- * Go herradura package that KAT/verify_kat.go already cross-checks it
+ * Go herradura package that tests/kat/verify_kat_go.go already cross-checks it
  * against — and confirms byte-identical results.
  *
  * Uses a minimal hand-rolled parser for the KAT file's flat
@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
  * JSON library dependency, since the file's structure is fixed and
  * simple (four top-level objects, each a flat string/int map).
  *
- * Usage: java -cp bindings/java herradurakex.KatVerify [path/to/classical_quartet.json]
+ * Usage: java -cp bin/java herradurakex.KatVerify [path/to/classical_quartet.json]
  */
 public final class KatVerify {
     private KatVerify() { }
@@ -61,7 +61,7 @@ public final class KatVerify {
     // ── NL-FSCX v3 (TODO #255) ──────────────────────────────────────────────
     // This Java CLI has no duplex, fpe or twk, so KAT/nl_fscx_v3.json's
     // hske_duplex3 and fpe_twk_v3 sets have nothing here to check them against;
-    // KAT/verify_kat.go covers those.  What Java does port is the primitive
+    // tests/kat/verify_kat_go.go covers those.  What Java does port is the primitive
     // itself plus hske-nla3 and hpke-nl3, and those are checked below.
     private static final Pattern V3_OBJECT = Pattern.compile(
             "\"(nl_fscx_v3|hske_nla3|hpke_nl3)\"\\s*:\\s*\\{([^}]*)\\}", Pattern.DOTALL);
@@ -557,7 +557,7 @@ public final class KatVerify {
      * TODO #261's Java rejection checks could not poke W, pbar or u in place.
      *
      * Mirrors _kkw_apply_tamper in KAT/generate_kat.py, applyKkwTamper in
-     * KAT/verify_kat.go and apply_tamper in KAT/verify_kat_c.c.  All four must
+     * tests/kat/verify_kat_go.go and apply_tamper in KAT/verify_kat_c.c.  All four must
      * agree case for case: a mutation one applies and another does not silently
      * downgrades a rejection test into a second accept test.
      */

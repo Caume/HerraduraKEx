@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# CliTest/test_c_encfile.sh — C CLI: encfile/decfile round-trips, tag rejection, edge cases
+# tests/cli/test_c_encfile.sh — C CLI: encfile/decfile round-trips, tag rejection, edge cases
 set -euo pipefail
 
-CLI="$(dirname "$0")/../HerraduraCli/herradura_cli"
+CLI="$(dirname "$0")/../../bin/herradura_c"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

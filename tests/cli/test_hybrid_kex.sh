@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_hybrid_kex.sh — TODO #162: hybrid HKEX-RNL + HPKE-Stern-KEM combiner.
+# tests/cli/test_hybrid_kex.sh — TODO #162: hybrid HKEX-RNL + HPKE-Stern-KEM combiner.
 #
 # Verifies: (1) Alice and Bob derive the same combined session key via cross-party
 # encrypt/decrypt round-trips, matching test_vectors.sh's hkex-rnl style; (2) a wrong
@@ -8,7 +8,7 @@
 # different session keys (freshness — no accidental determinism).
 set -euo pipefail
 
-CLI="python3 $(dirname "$0")/../HerraduraCli/herradura.py"
+CLI="python3 $(dirname "$0")/../../src/python/herradura_cli.py"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

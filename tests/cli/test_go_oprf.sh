@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# CliTest/test_go_oprf.sh — Go CLI OPRF integration tests (TODO #80 Batch 3)
+# tests/cli/test_go_oprf.sh — Go CLI OPRF integration tests (TODO #80 Batch 3)
 set -euo pipefail
 
-CLI="./HerraduraCli/herradura_cli_go"
+CLI="./bin/herradura_go"
 PASS=0; FAIL=0
 
 check() {

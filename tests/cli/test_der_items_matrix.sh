@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_der_items_matrix.sh — TODO #367: every CLI refuses a DER-SEQUENCE
+# tests/cli/test_der_items_matrix.sh — TODO #367: every CLI refuses a DER-SEQUENCE
 # PEM with the wrong number of items, and a width or fixed-size field out of
 # range, cleanly — one line, exit 1 — instead of crashing.
 #
@@ -39,7 +39,7 @@
 # Claimed by ci.yml's cross-lang-compat job (all four CLIs built).
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 TMP=$(mktemp -d)
@@ -47,12 +47,12 @@ trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0; NOTES=0
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x "$ROOT/HerraduraCli/herradura_cli" ]    && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x "$ROOT/HerraduraCli/herradura_cli_go" ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x "$ROOT/bin/herradura_c" ]    && CLI[c]="$ROOT/bin/herradura_c"
+[ -x "$ROOT/bin/herradura_go" ] && CLI[go]="$ROOT/bin/herradura_go"
 if command -v javac >/dev/null 2>&1; then
-    bash bindings/java/build.sh >/dev/null 2>&1
-    CLI[java]="java -Xmx1g -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    bash scripts/build_java.sh >/dev/null 2>&1
+    CLI[java]="java -Xmx1g -cp $ROOT/bin/java herradurakex.HerraduraCli"
 fi
 LANGS=()
 for l in py c go java; do
@@ -60,14 +60,14 @@ for l in py c go java; do
 done
 echo "Languages under test: ${LANGS[*]}"
 
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 for l in c go; do
     [ -n "${CLI[$l]:-}" ] || echo "NOTE: $l CLI absent — $(hkx_why "$l")"
 done
 [ -n "${CLI[java]:-}" ] || echo "NOTE: java CLI absent — javac is not installed"
 if [ -z "${CLI[c]:-}" ]; then
     echo "FAIL test_der_items_matrix: needs the C CLI for its fixtures, so nothing" \
-         "was asserted (run ./build_c.sh)." >&2
+         "was asserted (run ./scripts/build_c.sh)." >&2
     [ "${HKX_ALLOW_SKIP:-0}" = "1" ] && exit 0
     exit 2
 fi
@@ -79,8 +79,8 @@ CRASH_RE='Traceback \(most recent call last\)|^panic: |^goroutine [0-9]+ \[|fata
 CASE_TIMEOUT="${HKX_DER_TIMEOUT:-120}"
 
 # ── Fixtures and templates (shared with test_canonical_encoding_matrix.sh) ──
-# shellcheck source=CliTest/lib_der_fixtures.sh
-source "$ROOT/CliTest/lib_der_fixtures.sh"
+# shellcheck source=tests/cli/lib_der_fixtures.sh
+source "$ROOT/tests/cli/lib_der_fixtures.sh"
 
 # ── Coverage: the spec's labels, both directions ─────────────────────────────
 mapfile -t SPEC_ROWS < <(python3 - "$ROOT/spec/herradura-protocol-spec.json" <<'PY'
@@ -159,7 +159,7 @@ for row in "${SPEC_ROWS[@]}"; do
     [ -n "${T[$label]:-}" ] || continue
     ARITY+=("${T[$label]%%|*}|$lo|$hi")
 done
-python3 - "$ROOT/HerraduraCli" "$F" "$V" "${ARITY[@]}" "--" "${BOUNDS[@]}" <<'PY'
+python3 - "$ROOT/src/python" "$F" "$V" "${ARITY[@]}" "--" "${BOUNDS[@]}" <<'PY'
 import os, sys
 sys.path.insert(0, sys.argv[1])
 from codec import der_int, der_seq, der_parse_seq, pem_wrap, pem_unwrap

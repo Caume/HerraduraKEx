@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_unknown_flags.sh — TODO #274: an unrecognised flag must be a hard
+# tests/cli/test_unknown_flags.sh — TODO #274: an unrecognised flag must be a hard
 # error in every CLI, never a silent fall-through to a weaker default.
 #
 # C and Java scanned argv for the flags they wanted and ignored everything else,
@@ -20,7 +20,7 @@
 # respectively); this asserts all four agree.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 PASS=0; FAIL=0
@@ -28,18 +28,18 @@ pass() { echo "PASS $1"; PASS=$((PASS+1)); }
 fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x "$ROOT/HerraduraCli/herradura_cli" ]    && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x "$ROOT/HerraduraCli/herradura_cli_go" ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x "$ROOT/bin/herradura_c" ]    && CLI[c]="$ROOT/bin/herradura_c"
+[ -x "$ROOT/bin/herradura_go" ] && CLI[go]="$ROOT/bin/herradura_go"
 if command -v javac >/dev/null 2>&1; then
-    bash "$ROOT/bindings/java/build.sh" >/dev/null 2>&1
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    bash "$ROOT/scripts/build_java.sh" >/dev/null 2>&1
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 fi
 
 LANGS=()
 for l in py c go java; do [ -n "${CLI[$l]:-}" ] && LANGS+=("$l"); done
 echo "Languages under test: ${LANGS[*]}"
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 for l in c go; do
     [ -n "${CLI[$l]:-}" ] || echo "NOTE: $l CLI absent — $(hkx_why "$l")"
 done

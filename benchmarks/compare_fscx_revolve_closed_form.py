@@ -152,7 +152,7 @@ go 1.21
 
 require herradurakex v0.0.0
 
-replace herradurakex => {root}
+replace herradurakex => {root}/src/go
 """
 
 
@@ -168,7 +168,7 @@ def _table(title, rows):
 
 def bench_python():
     spec = importlib.util.spec_from_file_location(
-        "suite", os.path.join(_ROOT, "Herradura cryptographic suite.py"))
+        "suite", os.path.join(_ROOT, "src/python/herradura_suite.py"))
     suite = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(suite)
 
@@ -215,7 +215,7 @@ def bench_c(tmp):
     exe = os.path.join(tmp, "cbench")
     with open(src, "w") as f:
         f.write(C_HARNESS)
-    r = subprocess.run(["gcc", "-O2", f"-I{_ROOT}", "-o", exe, src],
+    r = subprocess.run(["gcc", "-O2", f"-I{os.path.join(_ROOT, 'src', 'c')}", "-o", exe, src],
                        capture_output=True, text=True)
     if r.returncode != 0:
         # A FAILED BUILD IS NOT A SKIP (TODO #329).  This used to print

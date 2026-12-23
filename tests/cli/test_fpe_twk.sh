@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_fpe_twk.sh — TODO #242 and TODO #443: `twk`'s two tweak forms at
+# tests/cli/test_fpe_twk.sh — TODO #242 and TODO #443: `twk`'s two tweak forms at
 # the CLI, across
 # every implementation that ships them (C, Go, Python, and — since TODO
 # #260's v5.3.6 — Java, optionally: this script degrades to a NOTE and
@@ -13,7 +13,7 @@
 # unchanged.  Both are spelled `twk` here; where this script says "ctx" and
 # "sec" it means the two tweak forms, which are two DIFFERENT permutations.
 #
-# These two had no CliTest script at all until this one, which is
+# These two had no tests/cli script at all until this one, which is
 # how the defect TODO #241 found survived: through v3.3.1 both derived their
 # subkey as the unseparated HFSCX-256(key || tweak), so a 12-byte context
 # equal to the sector form's sector_be64 || bidx_be32 made them the identical
@@ -31,14 +31,14 @@
 #      the replacement rather than accepted or reported as unknown.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 . "$(dirname "$0")/lib_build.sh"
 
-CLI_PY="python3 $ROOT/HerraduraCli/herradura.py"
-CLI_C="$ROOT/HerraduraCli/herradura_cli"
-CLI_GO="$ROOT/HerraduraCli/herradura_cli_go"
+CLI_PY="python3 $ROOT/src/python/herradura_cli.py"
+CLI_C="$ROOT/bin/herradura_c"
+CLI_GO="$ROOT/bin/herradura_go"
 
 hkx_require_built c go
 
@@ -53,8 +53,8 @@ diff_() { if cmp -s "$2" "$3"; then bad "$1"; else ok "$1"; fi; }
 
 HAVE_JAVA=0
 if command -v javac >/dev/null 2>&1; then
-    bash "$ROOT/bindings/java/build.sh" >/dev/null 2>&1
-    CLI_JAVA="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    bash "$ROOT/scripts/build_java.sh" >/dev/null 2>&1
+    CLI_JAVA="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
     HAVE_JAVA=1
 else
     echo "NOTE: javac not found — skipping Java's fpe/twk rows"

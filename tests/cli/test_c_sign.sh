@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# CliTest/test_c_sign.sh — C CLI: sign/verify pass and reject cases (hpks, hpks-nl, hpks-stern)
+# tests/cli/test_c_sign.sh — C CLI: sign/verify pass and reject cases (hpks, hpks-nl, hpks-stern)
 set -euo pipefail
 
-CLI="$(dirname "$0")/../HerraduraCli/herradura_cli"
+CLI="$(dirname "$0")/../../bin/herradura_c"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
@@ -78,7 +78,7 @@ check_reject "verify hpks-stern wrong msg N=256" \
 # Until v3.1.0 the C reader compared it against SDF_ROUNDS and rejected any
 # mismatch, so a stock build (SDF_ROUNDS=32) could neither produce nor consume
 # the 219 rounds needed for 128-bit Fiat-Shamir soundness.  These cases must
-# pass against a stock ./build_c.sh binary.
+# pass against a stock ./scripts/build_c.sh binary.
 for r in 64 219; do
     "$CLI" sign --algo hpks-stern --rounds "$r" --key "$TMP/hpks_stern.pem" \
                 --in "$TMP/msg32.bin" --out "$TMP/stern_r$r.pem" 2>/dev/null

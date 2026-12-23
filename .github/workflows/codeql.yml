@@ -43,16 +43,16 @@ jobs:
           build-mode: ${{ matrix.build-mode }}
 
       # C has no autobuild story here (space in the suite filename, custom
-      # build_c.sh flags) — build just the sources CodeQL should scan.
+      # scripts/build_c.sh flags) — build just the sources CodeQL should scan.
       - name: Manual build (C)
         if: matrix.build-mode == 'manual'
         timeout-minutes: 20
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc libc6-dev
-          gcc -O1 -g -c "Herradura cryptographic suite.c" -o /tmp/suite.o
-          gcc -O1 -g -c CryptosuiteTests/Herradura_tests.c -o /tmp/tests.o
-          gcc -O1 -g -c HerraduraCli/herradura_cli.c -o /tmp/cli.o
+          gcc -O1 -g -c "src/c/herradura_suite.c" -o /tmp/suite.o
+          gcc -O1 -g -c tests/suite/herradura_tests.c -o /tmp/tests.o
+          gcc -O1 -g -c src/c/herradura_cli.c -o /tmp/cli.o
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6  # v3.39.5

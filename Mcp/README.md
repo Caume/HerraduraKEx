@@ -1,6 +1,6 @@
 # Herradura MCP server (TODO #134)
 
-`herradura_mcp_server.py` exposes the suite's Python CLI (`HerraduraCli/herradura.py`) as
+`herradura_mcp_server.py` exposes the suite's Python CLI (`src/python/herradura_cli.py`) as
 MCP tools over stdio, so an agent (Claude Code or any other MCP client) can drive
 `genpkey`, `pkey`, `kex`, `enc`, `dec`, `sign`, `verify`, `dgst` as tool calls instead of
 shelling out itself.
@@ -42,7 +42,7 @@ prompts, sampling, or roots).
    a choice worth making deliberately, so it is pinned by a test rather than left to be
    discovered.
 4. The server performs no network I/O and does not "phone home." Every tool call is
-   exactly one local subprocess invocation of `HerraduraCli/herradura.py` — no new
+   exactly one local subprocess invocation of `src/python/herradura_cli.py` — no new
    cryptographic code lives in the server itself.
 5. The server adds **no sandboxing** beyond what the OS/agent harness already provides.
    Run it with the same file-system permissions you'd trust the CLI itself with:

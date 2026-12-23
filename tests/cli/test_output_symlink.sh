@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_output_symlink.sh — TODO #417: no CLI writes through a symbolic
+# tests/cli/test_output_symlink.sh — TODO #417: no CLI writes through a symbolic
 # link, and no one-time signature is released without its leaf being consumed.
 #
 # Every CLI writer used to create its output with open(O_CREAT | O_TRUNC) and
@@ -30,7 +30,7 @@
 # Claimed by ci.yml's cross-lang-compat job.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 TMP=$(mktemp -d)
 trap 'chmod -R u+w "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
@@ -39,11 +39,11 @@ pass() { echo "PASS $1"; PASS=$((PASS+1)); }
 fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x HerraduraCli/herradura_cli ] && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x HerraduraCli/herradura_cli_go ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
-if command -v javac >/dev/null 2>&1 && bash bindings/java/build.sh >/dev/null; then
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x bin/herradura_c ] && CLI[c]="$ROOT/bin/herradura_c"
+[ -x bin/herradura_go ] && CLI[go]="$ROOT/bin/herradura_go"
+if command -v javac >/dev/null 2>&1 && bash scripts/build_java.sh >/dev/null; then
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 else echo "NOTE: Java CLI not built (javac absent or the build failed)"; fi
 LANGS=()
 for l in c go py java; do [ -n "${CLI[$l]:-}" ] && LANGS+=("$l"); done

@@ -1,5 +1,5 @@
-// Fuzz/der_diff/herradurakex/DerDiff.java — the Java parser's side of the DER
-// parser differential (TODO #404; CliTest/test_der_reader_diff.sh drives it).
+// tests/fuzz/der_diff/herradurakex/DerDiff.java — the Java parser's side of the DER
+// parser differential (TODO #404; tests/cli/test_der_reader_diff.sh drives it).
 //
 // stdin: one case per line, the DER bytes in hex.  stdout: one line per case,
 // "OK v/w/z ..." (value in minimal hex, encoded width, lead) or

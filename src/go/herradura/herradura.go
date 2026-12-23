@@ -5,7 +5,7 @@
     v1.6.0: SternHash HFSCX-256 finalizer — eliminates range compression (TODO #43).
     v1.5.41: RnlLift centered rounding (TODO #37).
     v1.5.40: SternApplyPerm made branchless (no branch on secret bits) — TODO #41.
-    v1.5.27: extracted from "Herradura cryptographic suite.go".
+    v1.5.27: extracted from "src/go/herradura_suite.go".
 
     Provides all crypto primitives (FSCX, GF, NL-FSCX, HKEX-RNL, Stern-F),
     HFSCX-256 hash, HSKE-NL-A1 streaming helpers, and the PEM/DER codec.
@@ -117,7 +117,7 @@ func BaCode(err error) BaStatus {
 // baFail is this port's BA_FAIL: at the protocol layer a width error is a BUG,
 // not an input to be handled, and the suite has no error plumbing to thread a
 // status through.  The fallible surface is Try*, which returns an error and
-// never panics — that is what KAT/verify_bitarray_go.go exercises, since a
+// never panics — that is what tests/kat/verify_bitarray_go.go exercises, since a
 // conformance vector pins the error CODE and must be able to observe it.
 func baFail(err error) {
 	if err != nil {
@@ -1753,7 +1753,7 @@ func Hfscx256(data []byte, iv []byte) []byte {
 	// rather than through BitArray, which allocated on every Xor and rotate --
 	// HFSCX-256 was 90% of an HCRED proof's time.  Bit-exact with
 	// NlFscxRevolveV1(block, state, V1ModeSteps).Xor(block); the HFSCX-256
-	// KAT vectors and CliTest/test_digest_matrix.sh hold it to the other ports.
+	// KAT vectors and tests/cli/test_digest_matrix.sh hold it to the other ports.
 	st := u256FromBytes(init_)
 	for off := 0; off < len(padded); off += 32 {
 		st = hfscx256Compress(st, u256FromBytes(padded[off:off+32]))
@@ -2595,7 +2595,7 @@ func RnlValidatePub(poly []int) bool {
 // (HerraduraNl.rnlContributoryKdf) kept this in the SUITE; Go and Python kept
 // private copies in their CLIs, so a caller using this package directly could
 // complete an HKEX-RNL exchange and then derive the session key some other way.
-// HerraduraCli/herradura_cli.go now calls this.
+// src/go/cli/herradura_cli.go now calls this.
 func RnlContributoryKdf(kRaw *BitArray, rawBits int, nA, nB []byte) *BitArray {
 	nb := rawBits / 8
 	raw := kRaw.Bytes()
@@ -5286,7 +5286,7 @@ func hpakeRnlKdf(kRaw *BitArray) []byte {
 
 // hpakeContributoryKdf binds K_raw to per-session nonces contributed by both
 // parties, the same TODO #89 hardening plain `kex --algo hkex-rnl` applies
-// via rnlContributoryKDF (HerraduraCli/herradura_cli.go): even if one side's
+// via rnlContributoryKDF (src/go/cli/herradura_cli.go): even if one side's
 // RNG is weak or backdoored (weakening its blinding polynomial and thus
 // K_raw), the other side's nonce still contributes independent entropy to
 // the derived key. nA and nB must each be 32 bytes.
@@ -5806,7 +5806,7 @@ func hcredCommit(j, ri int, stmt, seed []byte, auxS, auxB, auxD, aJ, bJ, gJ, hJ 
 
 // HcredOutputsSer serializes all three parties' cleartext output shares,
 // the layout that feeds the Fiat-Shamir hash.  Exported for
-// KAT/verify_kat.go, which compares this port's hcred_prove transcript
+// tests/kat/verify_kat_go.go, which compares this port's hcred_prove transcript
 // against KAT/operation_replay.json's pinned `outs` field (TODO #307) --
 // the same reason QcMdpcPrfDraw is exported (TODO #277): a consumer in
 // package main cannot reach an unexported one, and a second

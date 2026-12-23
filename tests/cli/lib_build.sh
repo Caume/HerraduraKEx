@@ -1,16 +1,16 @@
-# CliTest/lib_build.sh — shared "is the CLI binary actually built?" policy.
+# tests/cli/lib_build.sh — shared "is the CLI binary actually built?" policy.
 # TODO #229.
 #
-# Until v3.0.2 the four compiled artifacts (HerraduraCli/herradura_cli,
-# HerraduraCli/herradura_cli_go, and the two _arm binaries) were tracked in git,
+# Until v3.0.2 the four compiled artifacts (bin/herradura_c,
+# bin/herradura_go, and the two _arm binaries) were tracked in git,
 # so a fresh clone always had them and the not-built guards in these scripts
 # never fired. Untracking them makes those guards live for the first time, and
 # as written they were unsafe:
 #
 #     if [ ! -x "$bin" ]; then echo "SKIP: ..."; exit 0; fi
 #
-# That exits 0. A developer who runs `bash CliTest/test_aead.sh` before
-# `./build_c.sh` gets a SKIP line and a success status from a script that
+# That exits 0. A developer who runs `bash tests/cli/test_aead.sh` before
+# `./scripts/build_c.sh` gets a SKIP line and a success status from a script that
 # asserted nothing — a green result with no coverage behind it. CI never saw
 # this because every job builds first, so it would have been a silent *local*
 # regression.
@@ -47,13 +47,13 @@
 #     ...
 #     hkx_require_asserted "$pass" "$fail"
 
-_hkx_root() { (cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); }
+_hkx_root() { (cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd); }
 
 # hkx_bin <lang> — path to the compiled CLI for c|go, empty otherwise.
 hkx_bin() {
     case "$1" in
-        c)  echo "$(_hkx_root)/HerraduraCli/herradura_cli" ;;
-        go) echo "$(_hkx_root)/HerraduraCli/herradura_cli_go" ;;
+        c)  echo "$(_hkx_root)/bin/herradura_c" ;;
+        go) echo "$(_hkx_root)/bin/herradura_go" ;;
         *)  echo "" ;;
     esac
 }
@@ -71,16 +71,16 @@ hkx_toolchain() {
 # hkx_builder <lang> — the script that builds it.
 hkx_builder() {
     case "$1" in
-        c)    echo ./build_c.sh ;;
-        go)   echo ./build_go.sh ;;
-        java) echo bash\ bindings/java/build.sh ;;
+        c)    echo ./scripts/build_c.sh ;;
+        go)   echo ./scripts/build_go.sh ;;
+        java) echo bash\ scripts/build_java.sh ;;
         *)    echo "" ;;
     esac
 }
 
 # hkx_available <lang> — true when the compiled CLI is present and executable.
 # Java has no committed binary to look for: its CLI is compiled from source by
-# bindings/java/build.sh on every run, so "available" means a JDK (javac and
+# scripts/build_java.sh on every run, so "available" means a JDK (javac and
 # java) is on PATH (TODO #370).
 hkx_available() {
     if [ "$1" = java ]; then

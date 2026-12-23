@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_kat_vectors.sh — TODO #190: KAT/classical_quartet.json is current
+# tests/cli/test_kat_vectors.sh — TODO #190: KAT/classical_quartet.json is current
 # (the Python reference regenerates it byte-for-byte) and independently
 # cross-checks against the Go herradura package.
 #
@@ -10,7 +10,7 @@
 # all four consumers below already read it.  --check REGENERATES it, which is
 # Python's half (the generator drives the shipped samplers against the pinned
 # stream, so a diff IS the Python replay) and also diffs the generated C view
-# KAT/sampler_replay_vector.h; verify_kat.go, verify_kat_c and -- over in
+# KAT/sampler_replay_vector.h; verify_kat_go.go, verify_kat_c and -- over in
 # test_java_bindings.sh -- herradurakex.KatVerify each replay the same stream
 # through their own port.  Four ports against one pinned vector is four ports
 # against each other, so there is no separate cross-language step to write.
@@ -36,7 +36,7 @@
 # that triple must still exercise.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 echo "=== KAT/generate_kat.py --check ==="
@@ -58,14 +58,14 @@ python3 KAT/generate_kat.py --check
 echo "=== KAT/generate_bitarray_kat.py --check (TODO #314) ==="
 python3 KAT/generate_bitarray_kat.py --check
 
-echo "=== KAT/verify_bitarray_c.c (C conformance, TODO #314 pass 2) ==="
-if ! cc -O2 -o KAT/verify_bitarray_c KAT/verify_bitarray_c.c 2>/tmp/hkx_ba_cc.log; then
-    echo "FAIL: could not compile KAT/verify_bitarray_c.c"
+echo "=== tests/kat/verify_bitarray_c.c (C conformance, TODO #314 pass 2) ==="
+mkdir -p bin
+if ! cc -O2 -o bin/verify_bitarray_c tests/kat/verify_bitarray_c.c 2>/tmp/hkx_ba_cc.log; then
+    echo "FAIL: could not compile tests/kat/verify_bitarray_c.c"
     cat /tmp/hkx_ba_cc.log
     exit 1
 fi
-KAT/verify_bitarray_c
-rm -f KAT/verify_bitarray_c
+./bin/verify_bitarray_c
 
 # The Go consumer reads KAT/bitarray.json DIRECTLY -- encoding/json is in the
 # standard library, so the generated C view exists for the dependency-free C
@@ -74,31 +74,32 @@ rm -f KAT/verify_bitarray_c
 # float64 decode rounds one of them, which is the hazard CLAUDE.md records for
 # nl_fscx_v3.json met for the first time here, and it FAILS rather than passing
 # quietly (the consumer's own header says why).
-echo "=== KAT/verify_bitarray_go.go (Go conformance, TODO #314 pass 3) ==="
-go run KAT/verify_bitarray_go.go
+echo "=== tests/kat/verify_bitarray_go.go (Go conformance, TODO #314 pass 3) ==="
+mkdir -p bin && (cd tests/kat && go build -o ../../bin/verify_bitarray_go verify_bitarray_go.go) && ./bin/verify_bitarray_go   # its own module (tests/kat/go.mod); run from the root, where it reads KAT/
 
-echo "=== KAT/verify_bitarray_py.py (Python conformance, TODO #314 pass 4) ==="
-python3 KAT/verify_bitarray_py.py
+echo "=== tests/kat/verify_bitarray_py.py (Python conformance, TODO #314 pass 4) ==="
+python3 tests/kat/verify_bitarray_py.py
 
-echo "=== KAT/verify_kat.go (Go cross-check) ==="
-go run KAT/verify_kat.go
+echo "=== tests/kat/verify_kat_go.go (Go cross-check) ==="
+mkdir -p bin && (cd tests/kat && go build -o ../../bin/verify_kat_go verify_kat_go.go) && ./bin/verify_kat_go   # its own module (tests/kat/go.mod); run from the root, where it reads KAT/
 
 # TODO #266: C's consumer.  C had no KAT verifier of any kind before this, and
 # is where two of the three KKW port bugs were -- both of them reader
 # disagreements about a byte layout, which is what consuming another
 # implementation's transcript catches and a self-round-trip cannot.  Compiled on
 # demand rather than tracked, per TODO #229.
-echo "=== KAT/verify_kat_c.c (C cross-check, TODO #266) ==="
+echo "=== tests/kat/verify_kat_c.c (C cross-check, TODO #266) ==="
 # stderr is captured rather than discarded: herradura.h emits an SDF_ROUNDS
 # #pragma message on every include, but discarding all of stderr to hide it
 # would also hide a genuine compile error, leaving only a confusing "no such
 # file" from the run below.  Show it only when the compile actually fails.
-if ! cc -O2 -o KAT/verify_kat_c KAT/verify_kat_c.c 2>/tmp/hkx_kkw_cc.log; then
-    echo "FAIL: could not compile KAT/verify_kat_c.c"
+mkdir -p bin
+if ! cc -O2 -o bin/verify_kat_c tests/kat/verify_kat_c.c 2>/tmp/hkx_kkw_cc.log; then
+    echo "FAIL: could not compile tests/kat/verify_kat_c.c"
     cat /tmp/hkx_kkw_cc.log
     exit 1
 fi
-./KAT/verify_kat_c
+./bin/verify_kat_c
 
 # Both files must exist; a missing one would otherwise pass silently, since
 # --check only compares what it regenerates.

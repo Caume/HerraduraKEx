@@ -8,8 +8,8 @@ import java.util.List;
 
 /**
  * TODO #197: pure-Java PEM/DER codec for the classical quartet's wire
- * format — a byte-for-byte port of {@code HerraduraCli/codec.py} /
- * {@code herradura_codec.h} / {@code herradura/codec.go}'s Base64, PEM, and
+ * format — a byte-for-byte port of {@code src/python/codec.py} /
+ * {@code herradura_codec.h} / {@code src/go/herradura/codec.go}'s Base64, PEM, and
  * minimal DER (INTEGER 0x02 / SEQUENCE 0x30) subset, including the
  * long-form length fix (0x81-0x84) from TODO #190's investigation.
  *
@@ -24,8 +24,8 @@ public final class Codec {
     private Codec() { }
 
     // -----------------------------------------------------------------
-    // PEM label constants — must match Python herradura.py, herradura_codec.h,
-    // and herradura/codec.go
+    // PEM label constants — must match Python herradura_cli.py, herradura_codec.h,
+    // and src/go/herradura/codec.go
     // -----------------------------------------------------------------
 
     public static final String PEM_HKEX_GF_PRIV = "HERRADURA HKEX-GF PRIVATE KEY";
@@ -720,7 +720,7 @@ public final class Codec {
      *
      * The key field uses MINIMAL byte width, not the fixed nbits/8 used for
      * private/public keys and symmetric ciphertexts. This matches
-     * HerraduraCli/herradura.py's _encode_session_key
+     * src/python/herradura_cli.py's _encode_session_key
      * ("nbytes = max(1, (key_int.bit_length() + 7) // 8)"), herradura_cli.go's
      * encodeSessionKey, and encodeRnlResponse below. Padding to a fixed width
      * here emits a redundant leading 0x00 whenever the key's top byte is zero
@@ -742,8 +742,8 @@ public final class Codec {
 
     // -----------------------------------------------------------------
     // HKEX-RNL (TODO #199): polynomial packing + key/response encode-decode.
-    // Mirrors HerraduraCli/codec.py's pack_poly/unpack_poly and
-    // herradura.py's _encode_rnl_privkey/_encode_rnl_pubkey/_encode_rnl_response.
+    // Mirrors src/python/codec.py's pack_poly/unpack_poly and
+    // herradura_cli.py's _encode_rnl_privkey/_encode_rnl_pubkey/_encode_rnl_response.
     // -----------------------------------------------------------------
 
     /** Packs a coefficient array into one big integer (fixed bytesPerCoeff each,
@@ -1037,7 +1037,7 @@ public final class Codec {
     // CLI was missing.  All of these are RAW-BINARY bodies (no DER)
     // except the hybrid response, which is DER like the other kex
     // responses; each layout below is transcribed from
-    // HerraduraCli/codec.py so the four CLIs stay byte-compatible.
+    // src/python/codec.py so the four CLIs stay byte-compatible.
     // =================================================================
 
     // ── ZKP-NL keypair ──────────────────────────────────────────────
@@ -1410,7 +1410,7 @@ public final class Codec {
 
     // -----------------------------------------------------------------
     // HPKS-Stern-F / HPKE-Stern-F (TODO #200): key / ciphertext / signature
-    // encode-decode, byte-for-byte with HerraduraCli/herradura.py's
+    // encode-decode, byte-for-byte with src/python/herradura_cli.py's
     // _encode_stern_privkey/_encode_stern_pubkey/_encode_stern_ct/
     // _pack_stern_sig / _unpack_stern_sig.
     // -----------------------------------------------------------------
@@ -1571,11 +1571,11 @@ public final class Codec {
 
     // -----------------------------------------------------------------
     // HPKE-Stern-KEM (TODO #200): real QC-MDPC/BGF Niederreiter KEM key /
-    // ciphertext encode-decode, byte-for-byte with HerraduraCli/herradura.py's
+    // ciphertext encode-decode, byte-for-byte with src/python/herradura_cli.py's
     // _encode_kem_privkey/_encode_kem_pubkey/_encode_kem_ct. h0/h1/h_pub are
     // serialized little-endian (unlike the rest of the suite's big-endian
     // convention) — the DER INTEGER's raw content bytes ARE the little-endian
-    // byte string, per herradura.py's h0.to_bytes(rb,'little') reinterpreted
+    // byte string, per herradura_cli.py's h0.to_bytes(rb,'little') reinterpreted
     // as a big-endian DER integer.
     // -----------------------------------------------------------------
 
@@ -1763,7 +1763,7 @@ public final class Codec {
 
     // -----------------------------------------------------------------
     // OPRF (TODO #201): key / client-state / evaluation encode-decode,
-    // byte-for-byte with HerraduraCli/herradura.py's genpkey --algo oprf,
+    // byte-for-byte with src/python/herradura_cli.py's genpkey --algo oprf,
     // cmd_oprf_blind/cmd_oprf_eval.
     // -----------------------------------------------------------------
 
@@ -1811,7 +1811,7 @@ public final class Codec {
 
     // -----------------------------------------------------------------
     // HPKS-WOTS-F (TODO #201): private key / public key / signature
-    // encode-decode, byte-for-byte with HerraduraCli/herradura.py's
+    // encode-decode, byte-for-byte with src/python/herradura_cli.py's
     // _encode_wots_privkey/_encode_wots_pubkey/_pack_wots_sig.
     // -----------------------------------------------------------------
 
@@ -1880,7 +1880,7 @@ public final class Codec {
 
     // -----------------------------------------------------------------
     // HPKS-XMSS-F (TODO #201): private key / public key / signature
-    // encode-decode, byte-for-byte with HerraduraCli/herradura.py's
+    // encode-decode, byte-for-byte with src/python/herradura_cli.py's
     // _encode_xmss_privkey/_encode_xmss_pubkey/_pack_xmss_sig. The next-
     // unused leaf index is authoritative in the CLI's <keyfile>.idx sidecar
     // file, not this PEM's embedded next_idx field (kept for wire-format
@@ -1997,7 +1997,7 @@ public final class Codec {
 
     // -----------------------------------------------------------------
     // HCRED (TODO #202): key / credential / proof encode-decode,
-    // byte-for-byte with HerraduraCli/codec.py's encode_hcred_privkey/
+    // byte-for-byte with src/python/codec.py's encode_hcred_privkey/
     // encode_hcred_pubkey/encode_hcred_credential/encode_hcred_proof.
     //
     // Unlike every other format in this file, HCRED's private-key,
@@ -2331,7 +2331,7 @@ public final class Codec {
 
     // -----------------------------------------------------------------
     // aPAKE (TODO #203): server record encode-decode, byte-for-byte with
-    // HerraduraCli/herradura.py's cmd_pake_register / _load_pake_record.
+    // src/python/herradura_cli.py's cmd_pake_register / _load_pake_record.
     // SEQUENCE(salt[32B], B[4B], y[4B]) — B/y are 4 bytes since
     // Hpake.ZKP_N=32. Username is deliberately not part of the wire
     // format, matching the Python reference exactly.
@@ -2354,7 +2354,7 @@ public final class Codec {
 
     // -----------------------------------------------------------------
     // HPKS-T (threshold, TODO #106/#260): encode-decode for the five
-    // phase PEMs, byte-for-byte with HerraduraCli/herradura.py's
+    // phase PEMs, byte-for-byte with src/python/herradura_cli.py's
     // encode_hpkst_commit / _nonce / _aggregate / _partial / _sig. All are
     // DER SEQUENCE of INTEGERs, with n itself DER-encoded as a fixed
     // 4-byte field (not the minimal-width default) so every field but n
@@ -2489,7 +2489,7 @@ public final class Codec {
     // HPKS-Ring (TODO #415): PEM "HERRADURA HPKS-RING-V2 SIGNATURE" =
     // SEQ(n, k, rounds, D, blob) -- D the 32-byte transcript digest, blob the
     // rest of SternRing's signature, minimal DER, its exact length fixed by the
-    // challenges D derives.  Byte-for-byte with herradura.py's _pack_ring_sig.
+    // challenges D derives.  Byte-for-byte with herradura_cli.py's _pack_ring_sig.
     // -----------------------------------------------------------------
 
     public static final String RING_V1_REFUSED = "this is a version-1 HPKS-Ring signature (HERRADURA "

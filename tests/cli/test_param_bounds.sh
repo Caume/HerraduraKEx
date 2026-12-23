@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_param_bounds.sh — TODO #278: a CLI's own bound constant must be
+# tests/cli/test_param_bounds.sh — TODO #278: a CLI's own bound constant must be
 # applied on EVERY path that consumes the parameter, not only the decode path.
 #
 # WHY THIS EXISTS.  The width axis (spec/check_language_parity.py's PARAMETERS
@@ -22,7 +22,7 @@
 # costs minutes in Python and Java, and a rejection must be fast by definition.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 PASS=0; FAIL=0
@@ -33,13 +33,13 @@ CLIS=()
 CLI_NAMES=()
 add_cli() { CLIS+=("$1"); CLI_NAMES+=("$2"); }
 
-add_cli "python3 HerraduraCli/herradura.py" python
-[ -x HerraduraCli/herradura_cli ]    && add_cli "./HerraduraCli/herradura_cli" c
-[ -x HerraduraCli/herradura_cli_go ] && add_cli "./HerraduraCli/herradura_cli_go" go
+add_cli "python3 src/python/herradura_cli.py" python
+[ -x bin/herradura_c ]    && add_cli "./bin/herradura_c" c
+[ -x bin/herradura_go ] && add_cli "./bin/herradura_go" go
 if command -v javac >/dev/null 2>&1; then
-    bash bindings/java/build.sh >/dev/null 2>&1 || true
-    [ -f bindings/java/herradurakex/HerraduraCli.class ] && \
-        add_cli "java -cp bindings/java herradurakex.HerraduraCli" java
+    bash scripts/build_java.sh >/dev/null 2>&1 || true
+    [ -f bin/java/herradurakex/HerraduraCli.class ] && \
+        add_cli "java -cp bin/java herradurakex.HerraduraCli" java
 fi
 
 echo "CLIs under test: ${CLI_NAMES[*]}"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_rnl_responder_ephemeral.sh — TODO #456: the HKEX-RNL responder
+# tests/cli/test_rnl_responder_ephemeral.sh — TODO #456: the HKEX-RNL responder
 # holds no long-lived key, in all four CLIs.
 #
 # THE FINDING this enforces.  The responder publishes hint[i], a 2-bit readout
@@ -31,7 +31,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(cd "$HERE/.." && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
 . "$HERE/lib_build.sh"
 
 TMP=$(mktemp -d)
@@ -41,10 +41,10 @@ pass() { echo "PASS $1"; PASS=$((PASS+1)); }
 fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-hkx_available c    && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-hkx_available go   && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
-hkx_available java && CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+hkx_available c    && CLI[c]="$ROOT/bin/herradura_c"
+hkx_available go   && CLI[go]="$ROOT/bin/herradura_go"
+hkx_available java && CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 for l in c go java; do
     hkx_available "$l" || hkx_note_skip "$l" "$(hkx_why "$l")"
 done

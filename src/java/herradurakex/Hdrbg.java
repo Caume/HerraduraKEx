@@ -6,7 +6,7 @@ import java.math.BigInteger;
  * TODO #260: pure-Java port of TODO #96 — HDRBG, a forward-secure
  * deterministic random bit generator built on the fast-key-erasure pattern
  * (Bernstein 2017) over the NL-FSCX v1 one-way function.  C/Go/Python have
- * carried this since it was added ("Herradura cryptographic suite.{c,go,py}"
+ * carried this since it was added ("src/{c,go,python}/herradura_suite.*"
  * §96 / {@code HDrbg}); Java had neither the primitive nor a demo/test for
  * it until this file.
  *
@@ -43,7 +43,7 @@ public final class Hdrbg {
     public static final long DRBG_MAX_BLOCKS = 1L << 20;
 
     /** "NL-FSCX-DRBG-V1\0", zero-padded to 32 bytes — byte-for-byte the same
-     * domain constant as "Herradura cryptographic suite.{c,go,py}"'s
+     * domain constant as "src/{c,go,python}/herradura_suite.*"'s
      * DRBG_DOMAIN / _DRBG_DOMAIN / drbgDomain. */
     private static final BitArray DRBG_DOMAIN = BitArray.fromHex(
         "4e4c2d465343582d445242472d56310000000000000000000000000000000000", Herradura.N);

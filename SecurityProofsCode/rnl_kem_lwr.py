@@ -515,7 +515,7 @@ def main():
     args = ap.parse_args()
     fast = args.fast or args.quick
 
-    S = load("suite", os.path.join(_ROOT, "Herradura cryptographic suite.py"))
+    S = load("suite", os.path.join(_ROOT, "src/python/herradura_suite.py"))
     lat = load("lat", os.path.join(_HERE, "hkex_rnl_lattice_2026.py"))
 
     q, n = S.RNLQ, S.RNLN

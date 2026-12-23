@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_twk_tweak_range.sh — TODO #375: `twk --bidx` / `--sector` name
+# tests/cli/test_twk_tweak_range.sh — TODO #375: `twk --bidx` / `--sector` name
 # exactly one tweak in every CLI.
 #
 # The tweak is sector_be64 || bidx_be32.  Until #375 C read --bidx with
@@ -19,22 +19,22 @@
 #      spaced, hex, exponent, underscore and empty values on both flags.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 hkx_require_built c go java
 
 PASS=0; FAIL=0
 pass() { PASS=$((PASS+1)); }
 fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
-bash "$ROOT/bindings/java/build.sh" >/dev/null 2>&1 || { echo "FAIL Java build" >&2; exit 1; }
+bash "$ROOT/scripts/build_java.sh" >/dev/null 2>&1 || { echo "FAIL Java build" >&2; exit 1; }
 
 declare -A CLI=(
-    [py]="python3 $ROOT/HerraduraCli/herradura.py"
-    [c]="$ROOT/HerraduraCli/herradura_cli"
-    [go]="$ROOT/HerraduraCli/herradura_cli_go"
-    [java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    [py]="python3 $ROOT/src/python/herradura_cli.py"
+    [c]="$ROOT/bin/herradura_c"
+    [go]="$ROOT/bin/herradura_go"
+    [java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 )
 LANGS=(py c go java)
 

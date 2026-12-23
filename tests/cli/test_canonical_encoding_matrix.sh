@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_canonical_encoding_matrix.sh — TODO #372 and #368: every CLI
+# tests/cli/test_canonical_encoding_matrix.sh — TODO #372 and #368: every CLI
 # refuses an artifact that is a SECOND encoding of a valid one, or that carries
 # a value no writer could have produced.
 #
@@ -55,7 +55,7 @@
 # Claimed by ci.yml's cross-lang-compat job (all four CLIs built).
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 TMP=$(mktemp -d)
@@ -63,12 +63,12 @@ trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x "$ROOT/HerraduraCli/herradura_cli" ]    && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x "$ROOT/HerraduraCli/herradura_cli_go" ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x "$ROOT/bin/herradura_c" ]    && CLI[c]="$ROOT/bin/herradura_c"
+[ -x "$ROOT/bin/herradura_go" ] && CLI[go]="$ROOT/bin/herradura_go"
 if command -v javac >/dev/null 2>&1; then
-    bash bindings/java/build.sh >/dev/null 2>&1
-    CLI[java]="java -Xmx1g -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    bash scripts/build_java.sh >/dev/null 2>&1
+    CLI[java]="java -Xmx1g -cp $ROOT/bin/java herradurakex.HerraduraCli"
 fi
 LANGS=()
 for l in py c go java; do
@@ -76,7 +76,7 @@ for l in py c go java; do
 done
 if [ -z "${CLI[c]:-}" ]; then
     echo "FAIL test_canonical_encoding_matrix: needs the C CLI for its fixtures, so" \
-         "nothing was asserted (run ./build_c.sh)." >&2
+         "nothing was asserted (run ./scripts/build_c.sh)." >&2
     [ "${HKX_ALLOW_SKIP:-0}" = "1" ] && exit 0
     exit 2
 fi
@@ -87,8 +87,8 @@ fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 CRASH_RE='Traceback \(most recent call last\)|^panic: |^goroutine [0-9]+ \[|fatal error|runtime: out of memory|MemoryError|OverflowError|Exception in thread|OutOfMemoryError|java\.lang\.[A-Za-z]*Error|AddressSanitizer|Segmentation fault|buffer overflow detected|Aborted'
 CASE_TIMEOUT="${HKX_DER_TIMEOUT:-120}"
 
-# shellcheck source=CliTest/lib_der_fixtures.sh
-source "$ROOT/CliTest/lib_der_fixtures.sh"
+# shellcheck source=tests/cli/lib_der_fixtures.sh
+source "$ROOT/tests/cli/lib_der_fixtures.sh"
 C=${CLI[c]}
 
 # Extra fixtures: the CIPHERTEXT and SIGNATURE layouts the templates above do
@@ -143,7 +143,7 @@ printf '%s\n' "${RAW_CELLS[@]}" > "$TMP/raw_cells"
 python3 - "$ROOT" "$F" "$V" "$TMP/cells" "$TMP/raw_cells" > "$PLAN" <<'PY'
 import json, os, re, struct, sys
 root, F, V, cells_f, raw_f = sys.argv[1:6]
-sys.path.insert(0, os.path.join(root, "HerraduraCli"))
+sys.path.insert(0, os.path.join(root, "src/python"))
 from codec import der_int, pem_wrap, pem_unwrap, _read_length
 
 rows = json.load(open(os.path.join(root, "spec", "herradura-protocol-spec.json")))["pem_der_field_caps"]
@@ -444,7 +444,7 @@ done
 # ── D: HPKS stored challenge and width ───────────────────────────────────────
 python3 - "$ROOT" "$F" <<'PY'
 import os, sys
-sys.path.insert(0, os.path.join(sys.argv[1], "HerraduraCli"))
+sys.path.insert(0, os.path.join(sys.argv[1], "src/python"))
 from codec import der_int, der_seq, der_parse_seq, pem_wrap, pem_unwrap
 F = sys.argv[2]
 for a in ("hpks", "hpks-nl"):

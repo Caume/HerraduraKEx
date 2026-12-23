@@ -1,6 +1,6 @@
 /* herradura_shell.h -- the C CLI's interactive shell (TODO #468, #471).
  *
- * `herradura_cli shell`, `-i`, or a bare `herradura_cli` with stdin and stdout
+ * `herradura_c shell`, `-i`, or a bare `herradura_c` with stdin and stdout
  * both terminals.  The shell is a layer ON TOP of the one-shot CLI: every
  * action is one hkx_oneshot(argc, argv) call -- the function a one-shot
  * invocation runs -- so exits, refusals, files and formats are the CLI's own.
@@ -56,11 +56,11 @@ static int hkx_shell_run(void)
 #include <time.h>
 
 /* Held to the current release by spec/check_docs_consistency.py A5 (TODO #363). */
-#define HS_VERSION_BANNER "Herradura Suite CLI v24.1.1"
+#define HS_VERSION_BANNER "Herradura Suite CLI v25.0.0"
 /* The bare number, sliced off the banner so there is one string to keep current. */
 #define HS_VERSION (HS_VERSION_BANNER + sizeof "Herradura Suite CLI v" - 1)
 #define HS_TARGET "c"
-#define HS_PROG "herradura_cli"
+#define HS_PROG "herradura_c"
 #define HS_LINE_MAX 4096
 #define HS_TOK_MAX 256
 
@@ -1294,7 +1294,7 @@ static int hkx_shell_run(void)
 }
 #endif /* _WIN32 */
 
-/* `herradura_cli shell` (TODO #468). */
+/* `herradura_c shell` (TODO #468). */
 static void cmd_shell(int argc, char **argv)
 {
     (void)argc; (void)argv;

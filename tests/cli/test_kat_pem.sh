@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_kat_pem.sh — TODO #227: wire-format KAT.
+# tests/cli/test_kat_pem.sh — TODO #227: wire-format KAT.
 #
 # TODO #226's vectors pin the suite layer.  These pin the CLI layer, which is
 # where every bug TODO #223 shipped actually lived: a RESPONSE PEM's
@@ -25,7 +25,7 @@
 # property from the width agreement being asserted here.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 K="KAT/pem"
 TMP="$(mktemp -d)"
@@ -49,10 +49,10 @@ check() {  # check <name> <expected-file> <actual-file>
 }
 skip() { echo "SKIP $1 ($2)"; }
 
-PY_CLI="python3 HerraduraCli/herradura.py"
-C_CLI="./HerraduraCli/herradura_cli"
-GO_CLI="./HerraduraCli/herradura_cli_go"
-JAVA_CLI="java -cp bindings/java herradurakex.HerraduraCli"
+PY_CLI="python3 src/python/herradura_cli.py"
+C_CLI="./bin/herradura_c"
+GO_CLI="./bin/herradura_go"
+JAVA_CLI="java -cp bin/java herradurakex.HerraduraCli"
 
 echo "=== KAT/generate_pem_kat.py --check ==="
 python3 KAT/generate_pem_kat.py --check || { echo "FAIL: KAT/pem is stale"; exit 1; }
@@ -62,7 +62,7 @@ for lang in py c go java; do
         py)   CLI="$PY_CLI" ;;
         c)    CLI="$C_CLI";    hkx_available c  || { skip "C CLI"  "$(hkx_why c)";  continue; } ;;
         go)   CLI="$GO_CLI";   hkx_available go || { skip "Go CLI" "$(hkx_why go)"; continue; } ;;
-        java) CLI="$JAVA_CLI"; [ -f bindings/java/herradurakex/HerraduraCli.class ] \
+        java) CLI="$JAVA_CLI"; [ -f bin/java/herradurakex/HerraduraCli.class ] \
                   || { skip "Java CLI" "not compiled"; continue; } ;;
     esac
 

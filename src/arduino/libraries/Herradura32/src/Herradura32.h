@@ -1,6 +1,6 @@
 /*  Herradura32 -- the Herradura KEx 32-bit Arduino library (TODO #425)
     Every primitive and protocol routine of the Arduino target, the check()
-    [FAIL] counter and demo_finish().  Each sketch in demos/arduino/<name>/
+    [FAIL] counter and demo_finish().  Each sketch in src/arduino/<name>/
     includes it and runs ONE algorithm end to end.  This was "Herradura
     cryptographic suite.ino", one sketch running every demo, until TODO #425.
     KEYBITS = 32.
@@ -8,9 +8,9 @@
     Copyright (C) 2024-2026 Omar Alejandro Herrera Reyna
     MIT License / GPL v3.0 — choose either.
 
-    Arduino IDE: copy demos/arduino/libraries/Herradura32 into your sketchbook's
-    libraries/ folder, then open any demos/arduino/<name>/<name>.ino.
-    build_arduino.sh passes this directory to avr-g++ with -I instead.
+    Arduino IDE: copy src/arduino/libraries/Herradura32 into your sketchbook's
+    libraries/ folder, then open any src/arduino/<name>/<name>.ino.
+    scripts/build_arduino.sh passes this directory to avr-g++ with -I instead.
 
     Version history (from the single-sketch suite):
     v1.5.13: HSKE-NL-A1 seed fix: seed=_rol32(base,4); ks=nl_fscx_revolve_v1(seed,base,I).
@@ -147,7 +147,7 @@ static void printHexLine(const __FlashStringHelper *label, uint32 val) {
 /* TODO #350: the demo's single verdict point, the analogue of the four ports'
    [FAIL] gate (TODO #233) and of the AVR harness's verdict() (TODO #234).  A
    failing branch prints a line carrying "[FAIL]" and is counted; loop() prints
-   *** OK / *** FAILED at the end of each pass, which run_arduino.sh's
+   *** OK / *** FAILED at the end of each pass, which scripts/run_arduino.sh's
    gate_check() reads back -- a pass that never finishes fails it too. */
 static int g_failures = 0;
 
@@ -206,7 +206,7 @@ uint32 nl_fscx_revolve_v1(uint32 a, uint32 b, int steps) {
  * either, only from their CLI's keygen path — nl_v2_key_is_valid here is a
  * plain 0/1 return-code predicate that the demo/protocol call sites do not
  * invoke. It is exercised solely by a visible test-harness assertion
- * (Herradura_tests.ino's v2_weak_key_reject check, item 4), identical in
+ * (herradura_tests.ino's v2_weak_key_reject check, item 4), identical in
  * spirit to the C suite's test [45]. This keeps the convention consistent
  * across all three unguarded targets without adding a new abort-in-hot-path
  * behavior that doesn't exist even at the reference (C/Go/Python) layer. */

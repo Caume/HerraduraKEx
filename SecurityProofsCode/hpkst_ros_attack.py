@@ -79,8 +79,8 @@ def _load(name, path):
     return mod
 
 
-sys.path.insert(0, os.path.join(_ROOT, 'HerraduraCli'))
-H = _load('herradura_cli_py', os.path.join(_ROOT, 'HerraduraCli', 'herradura.py'))
+sys.path.insert(0, os.path.join(_ROOT, 'src/python'))
+H = _load('herradura_cli_py', os.path.join(_ROOT, 'src', 'python', 'herradura_cli.py'))
 S = H   # the CLI re-exports the suite primitives it uses (primitives.py)
 N, POLY = 256, H.GF_POLY[256]
 ORD = (1 << N) - 1
@@ -90,7 +90,7 @@ def cli(*argv):
     """Run the shipped Python CLI's main() in-process: (rc, stdout, stderr)."""
     out, err = io.StringIO(), io.StringIO()
     saved = sys.argv
-    sys.argv = ['herradura.py'] + [str(a) for a in argv]
+    sys.argv = ['herradura_cli.py'] + [str(a) for a in argv]
     rc = 0
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):

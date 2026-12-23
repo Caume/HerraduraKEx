@@ -5,8 +5,8 @@
  * nothing in the tree has measured the deployed ring in a compiled language
  * since.  Both benchmark harnesses stop short of it, and not by oversight:
  *
- *   CryptosuiteTests/Herradura_tests.c   rnl_sizes[] = {32, 64, 128, 256}
- *   CryptosuiteTests/Herradura_tests.py  RNL_SIZES   = [32, 64, 128, 256]
+ *   tests/suite/herradura_tests.c   rnl_sizes[] = {32, 64, 128, 256}
+ *   tests/suite/herradura_tests.py  RNL_SIZES   = [32, 64, 128, 256]
  *
  * against `RNL_N 1024` in the header those harnesses sit next to.  TODO #225
  * established WHY they cannot simply follow -- each harness transcribes the
@@ -27,7 +27,7 @@
  *
  * IT GATES.  A throughput number for a key exchange whose two sides do not
  * agree is not a slow handshake, it is no handshake, and a benchmark that
- * asserts nothing exits 0 either way (the class TODO #229 fixed in CliTest).
+ * asserts nothing exits 0 either way (the class TODO #229 fixed in tests/cli).
  * Both sides must reconcile to the same 256-bit key on every control
  * iteration or this exits non-zero before timing anything.
  *
@@ -117,7 +117,7 @@
 #include <string.h>
 #include <time.h>
 
-#include "../herradura.h"
+#include "../src/c/herradura.h"
 
 #define BENCH_SECS   2.0
 #define CONTROL_ITERS 20

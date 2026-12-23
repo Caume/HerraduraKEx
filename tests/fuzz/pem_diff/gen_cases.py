@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Fuzz/pem_diff/gen_cases.py — PEM-shaped inputs for the PEM reader
-differential (TODO #403; CliTest/test_pem_reader_diff.sh drives it).
+"""tests/fuzz/pem_diff/gen_cases.py — PEM-shaped inputs for the PEM reader
+differential (TODO #403; tests/cli/test_pem_reader_diff.sh drives it).
 
     gen_cases.py SEED COUNT  >  cases.hex
 
@@ -28,7 +28,7 @@ import os
 import random
 import sys
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 
 B64 = b'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 EDGE = [b'=', b' ', b'\t', b'\r', b'\n', b'\v', b'\f', b'\x00', b'-', b'_', b'.',

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # HerraduraKEx — ARM Thumb-2 build script
-# Cross-compiles the demos (demos/arm/<algorithm>.s, one program per algorithm
-# over the shared demos/arm/core.s; TODO #425) and the tests from ARM Thumb-2
+# Cross-compiles the demos (src/arm/<algorithm>.s, one program per algorithm
+# over the shared src/arm/core.s; TODO #425) and the tests from ARM Thumb-2
 # assembly using
 # arm-linux-gnueabi-gcc.  Produces ELF binaries runnable under qemu-arm.
 #
@@ -12,16 +12,17 @@
 #    against; libc6-dev-armel-cross is the actual cross-dev package, found
 #    via TODO #139's Docker quickstart work)
 #
-# Dependencies (run — see run_arm.sh):
+# Dependencies (run — see scripts/run_arm.sh):
 #   qemu-arm
 #     sudo apt-get install -y qemu-user
 #
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."   # the repo root: scripts/ is one level down (TODO #472)
 
 VERSION="$(sed -nE '1s/.*\(v([0-9]+\.[0-9]+\.[0-9]+)\).*/\1/p' README.md)"  # README title is the one version source
 : "${VERSION:=unknown}"
-DEMO_DIR="demos/arm"
+DEMO_DIR="src/arm"
+DEMO_BIN_DIR="bin/demos"
 DEMO_SRCS=()
 for SRC in "${DEMO_DIR}"/*.s; do
     [ "$(basename "${SRC}")" = "core.s" ] || DEMO_SRCS+=("${SRC}")
@@ -29,8 +30,8 @@ done
 if (( ${#DEMO_SRCS[@]} == 0 )); then
     echo "ERROR: no demo programs under ${DEMO_DIR}"; exit 1
 fi
-TESTS_SRC="CryptosuiteTests/Herradura_tests.s"
-TESTS_BIN="CryptosuiteTests/Herradura_tests_arm"
+TESTS_SRC="tests/suite/herradura_tests.s"
+TESTS_BIN="bin/herradura_tests_arm"
 
 ARM_CC="arm-linux-gnueabi-gcc"
 ARM_SYSROOT_LIB="/usr/arm-linux-gnueabi/lib"
@@ -90,9 +91,10 @@ for SRC in "${DEMO_DIR}/core.s" "${DEMO_SRCS[@]}" "${TESTS_SRC}"; do
 done
 
 # Each demo .includes core.s, so the assembler is told where it is.
+mkdir -p "${DEMO_BIN_DIR}"   # every build output goes under bin/ (TODO #472)
 echo "  Compiling ${#DEMO_SRCS[@]} demos..."
 for SRC in "${DEMO_SRCS[@]}"; do
-    BIN="${SRC%.s}_arm"
+    BIN="${DEMO_BIN_DIR}/$(basename "${SRC}" .s)_arm"
     "${ARM_CC}" -O2 \
         -L"${ARM_SYSROOT_LIB}" \
         -B"${ARM_SYSROOT_LIB}" \
@@ -109,5 +111,5 @@ echo "  Compiling tests..."
 echo "    -> ${TESTS_BIN}"
 
 echo ""
-echo "Build complete. Run with: ./run_arm.sh"
+echo "Build complete. Run with: ./scripts/run_arm.sh"
 echo "  (requires qemu-arm — sudo apt-get install -y qemu-user)"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_hybrid_kex_interop.sh — TODO #167: cross-language interop matrix for
+# tests/cli/test_hybrid_kex_interop.sh — TODO #167: cross-language interop matrix for
 # `kex --algo hybrid-rnl-stern` (TODO #162's combiner, ported to Go/C by TODO #167).
 #
 # Verifies that Bob (in any of Python/C/Go) and Alice (in any of Python/C/Go) derive
@@ -9,10 +9,10 @@
 # reused across the matrix so only Bob's per-cell CLI varies the response transcript.
 set -euo pipefail
 
-DIR="$(dirname "$0")/../HerraduraCli"
-CLI_PY="python3 $DIR/herradura.py"
-CLI_C="$DIR/herradura_cli"
-CLI_GO="$DIR/herradura_cli_go"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+CLI_PY="python3 $ROOT/src/python/herradura_cli.py"
+CLI_C="$ROOT/bin/herradura_c"
+CLI_GO="$ROOT/bin/herradura_go"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

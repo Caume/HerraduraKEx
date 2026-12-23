@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * TODO #198/#199: Java CLI mirroring HerraduraCli/herradura.py /
+ * TODO #198/#199: Java CLI mirroring src/python/herradura_cli.py /
  * herradura_cli.c / herradura_cli.go's subcommand interface. Covers the
  * classical quartet (algo values hkex-gf, hpks, hpke, plus hske for
  * symmetric enc/dec — {@link Herradura}) and the NL/PQC quartet (hkex-rnl,
@@ -54,7 +54,7 @@ import java.util.Set;
  * AEAD (TODO #95 Option 2/#255/#260 — {@link Duplex}), via {@code enc}/
  * {@code dec --algo hske-duplex}/{@code hske-duplex3} plus {@code --ad}
  * for associated data, matching the arbitrary-length ciphertext framing
- * (format tag 3/4) {@code herradura.py}'s {@code _encode_duplex_ct} uses;
+ * (format tag 3/4) {@code herradura_cli.py}'s {@code _encode_duplex_ct} uses;
  * and HPKS-Stern-Ring (TODO #78.I/#121/#260 — {@link SternRing}), an
  * OR-composed ring signature over {@code k} hpks-stern public keys, via
  * {@code sign}/{@code verify --algo hpks-ring} plus a comma-separated
@@ -115,7 +115,10 @@ public final class HerraduraCli {
         System.exit(runCli(args));
     }
 
-    static final String USAGE = "usage: herradurakex <command> [options]\n\n" + CliFlagTable.HELP_SYNOPSIS;
+    // One header form in the C, Go and Java CLIs, naming the program (TODO #472).
+    static final String USAGE_HEAD = "Usage: herradura_java <command> [options]\n"
+        + "       herradura_java shell   (or no arguments, on a terminal: the interactive shell)\n\n";
+    static final String USAGE = USAGE_HEAD + CliFlagTable.HELP_SYNOPSIS;
 
     /** One CLI invocation, returning its exit status: the one-shot path, and
      *  what each shell action runs in this process (TODO #471).  It never ends
@@ -160,7 +163,7 @@ public final class HerraduraCli {
             throw new CliExit(2);
         }
         if (args[0].equals("--help") || args[0].equals("-h")) {
-            System.out.print("Usage: herradurakex <command> [options]\n\n"
+            System.out.print(USAGE_HEAD
                 + CliFlagTable.HELP_SYNOPSIS
                 + "\nPEM output goes to stdout when --out is '-', or is omitted where it is optional.\n");
             return;
@@ -1200,7 +1203,7 @@ public final class HerraduraCli {
     // -----------------------------------------------------------------
 
     /** Symmetric-ciphertext DER: SEQUENCE(format_tag=0, E, nbits) — matches
-     * HerraduraCli/herradura.py's _encode_sym_ct's format-tag-0 case (no
+     * src/python/herradura_cli.py's _encode_sym_ct's format-tag-0 case (no
      * nonce/tag; hske-nla1/nla2's tagged variants are out of scope here). */
     private static String encodeSymCt(BigInteger e, int nbits) {
         byte[] der = Codec.derSeq(Codec.derInt(BigInteger.ZERO, -1),
@@ -1210,7 +1213,7 @@ public final class HerraduraCli {
     }
 
     /** Symmetric-ciphertext DER with a nonce, format tag 1 — matches
-     * HerraduraCli/herradura.py's _encode_sym_ct's hske-nla1 (non-AEAD) case. */
+     * src/python/herradura_cli.py's _encode_sym_ct's hske-nla1 (non-AEAD) case. */
     private static String encodeSymCtNonce(BigInteger e, BigInteger nonce, int nbits) {
         byte[] der = Codec.derSeq(Codec.derInt(BigInteger.ONE, -1),
                                    Codec.derInt(nonce, nbits / 8),
@@ -1220,7 +1223,7 @@ public final class HerraduraCli {
     }
 
     /** Symmetric-ciphertext DER with a nonce and a 32-byte auth tag, format
-     * tag 2 — matches herradura.py's _encode_sym_ct's hske-nla1 AEAD case
+     * tag 2 — matches herradura_cli.py's _encode_sym_ct's hske-nla1 AEAD case
      * (TODO #273).  The auth tag is a fixed 32 bytes regardless of nbits: it
      * is an HFSCX-256 output, not a key-width-sized field. */
     private static String encodeSymCtAead(BigInteger e, BigInteger nonce,
@@ -1338,7 +1341,7 @@ public final class HerraduraCli {
     }
 
     /** HSKE-OTP ciphertext (TODO #444), format tag 5: SEQUENCE(5, steps, E,
-     * nbits) -- matches herradura.py's _encode_otp_ct.  steps = n/4 + 1. */
+     * nbits) -- matches herradura_cli.py's _encode_otp_ct.  steps = n/4 + 1. */
     private static String encodeOtpCt(BigInteger e, int nbits) {
         byte[] der = Codec.derSeq(Codec.derInt(BigInteger.valueOf(5), -1),
                                    Codec.derInt(BigInteger.valueOf(nbits / 4 + 1), -1),
@@ -1362,7 +1365,7 @@ public final class HerraduraCli {
     }
 
     /** HSKE-NL-V2/V3-Duplex AEAD ciphertext DER, format tag 3 (v2) or 4 (v3)
-     * — matches herradura.py's _encode_duplex_ct: SEQUENCE(tag, nonce[32B],
+     * — matches herradura_cli.py's _encode_duplex_ct: SEQUENCE(tag, nonce[32B],
      * ct_len (minimal), ct (ct_len bytes, or a single 0x00 if empty), tag[32B],
      * nbits (minimal)). Unlike the fixed-block sym formats, ct is
      * arbitrary-length, so its own length is DER-encoded ahead of it. */
@@ -1820,8 +1823,8 @@ public final class HerraduraCli {
         // A two-round kex leaves the RESPONDER holding a RESPONSE PEM, not a
         // SESSION KEY PEM: Bob's derived key K is the response's first field,
         // and `enc --key bob_response.pem` is how Bob encrypts to Alice in the
-        // other three CLIs (herradura.py's _decode_session_key takes both
-        // labels, and CliTest/test_rnl_sp800227_kdf.sh exercises exactly that
+        // other three CLIs (herradura_cli.py's _decode_session_key takes both
+        // labels, and tests/cli/test_rnl_sp800227_kdf.sh exercises exactly that
         // flow).  This port accepted only the SESSION KEY label, so Bob's half
         // of every hkex-rnl and hybrid-rnl-stern exchange was unreachable here:
         // the response fell through to decodePrivKey, which read the ring
@@ -1852,7 +1855,7 @@ public final class HerraduraCli {
     // -----------------------------------------------------------------
 
     /** Parses a comma-separated list of hpks-stern public-key PEM paths for
-     * hpks-ring sign/verify, matching herradura.py's _load_ring_pubkeys: 1 to
+     * hpks-ring sign/verify, matching herradura_cli.py's _load_ring_pubkeys: 1 to
      * RING_MAX_K members of one width (returned in nOut[0]), none repeated. */
     private static List<SternRing.RingKey> loadRingPubkeys(String ringArg, int[] nOut) throws IOException {
         List<String> paths = new java.util.ArrayList<>();
@@ -1886,7 +1889,7 @@ public final class HerraduraCli {
         return keys;
     }
 
-    /** Matches herradura_cli.c's RING_MAX_K and herradura.py's _RING_MAX_K (TODO #415). */
+    /** Matches herradura_cli.c's RING_MAX_K and herradura_cli.py's _RING_MAX_K (TODO #415). */
     private static final int RING_MAX_K = 1024;
 
     private static void cmdSign(Map<String, String> opt) throws IOException {
@@ -2419,7 +2422,7 @@ public final class HerraduraCli {
     // -----------------------------------------------------------------
     // threshold-commit / threshold-aggregate / threshold-respond /
     // threshold-combine — HPKS-T (TODO #98/#106/#260), mirrors
-    // herradura.py's cmd_threshold_commit / _aggregate / _respond /
+    // herradura_cli.py's cmd_threshold_commit / _aggregate / _respond /
     // _combine exactly, in the same four-phase shape: each signer runs
     // commit (phase 1) and respond (phase 3); a coordinator runs
     // aggregate (phase 2) and combine (phase 4). Only 256-bit hpks/hpks-nl
@@ -2630,7 +2633,7 @@ public final class HerraduraCli {
     }
 
     // -----------------------------------------------------------------
-    // twk (78.A / 78.B, TODO #260) — mirrors herradura.py's cmd_twk and the
+    // twk (78.A / 78.B, TODO #260) — mirrors herradura_cli.py's cmd_twk and the
     // C/Go CLIs' cmd_twk / cmdTwk.  ONE subcommand with TWO tweak forms since
     // TODO #443 (v22.0.0): --context STR (78.A, tag 0x20, the former `fpe`
     // subcommand) and --sector/--bidx (78.B, tag 0x21).  They are different

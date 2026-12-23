@@ -290,7 +290,7 @@ def section5(worst768):
                            check the stack budget before assuming it fits.
     suite .py / .go        the n threaded through _rnl_keygen/_rnl_agree; Go
                            already takes n as an argument.
-    bindings/java          same constants.
+    src/java          same constants.
     codec + CLI            p is unchanged at 12 bits/coefficient, so the packing
                            is the same shape -- only the element count changes.
                            This is the main saving from holding p fixed.
@@ -314,7 +314,7 @@ def main():
     print(__doc__.split('\n', 1)[1].split('  §1')[0].strip())
 
     L = load('lat', os.path.join(_HERE, 'hkex_rnl_lattice_2026.py'))
-    S = load('suite', os.path.join(_ROOT, 'Herradura cryptographic suite.py'))
+    S = load('suite', os.path.join(_ROOT, 'src/python/herradura_suite.py'))
     q = S.RNLQ
 
     section1(L, q)

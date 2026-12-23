@@ -1,6 +1,6 @@
 name: CI
 
-# TODO #153: build/test matrix mirroring docker-entrypoint.sh's smoke run and
+# TODO #153: build/test matrix mirroring scripts/docker-entrypoint.sh's smoke run and
 # CLAUDE.md's Build/Testing sections. Intentionally does not duplicate build
 # logic: every job installs the dependencies each build_*.sh script's own
 # header comments document, then defers to those scripts for the rest, so CI
@@ -36,13 +36,13 @@ on:
 jobs:
   # TODO #205: split from a single combined C/Go/Python job into one job per
   # language, so a failure in one language doesn't block visibility into the
-  # others and each can be inspected/re-run independently. CliTest/*.sh
+  # others and each can be inspected/re-run independently. tests/cli/*.sh
   # scripts are split by which language(s)' CLI binaries they touch: the
   # single-`c_`/`go_`-prefixed and untagged (Python-only) scripts run in
   # their matching job; scripts that exercise two or more CLIs run in
   # native-interop, which is the only job that builds both C and Go.
   native-c:
-    name: C (build + tests + CliTest)
+    name: C (build + tests + tests/cli)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -54,30 +54,36 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc libc6-dev
 
       - name: Build C
-        run: ./build_c.sh
+        run: ./scripts/build_c.sh
 
-      # TODO #258/#259. build_c.sh compiles the suite demo binary but nothing ran
-      # it -- only the separate Herradura_tests_c harness was gated. The demo is
+      # TODO #472: every build output goes under bin/; .gitignore ignores only
+      # bin/* (and caches), so a build that wrote anywhere else leaves an
+      # untracked file this step names.
+      - name: The build wrote nothing outside bin/
+        run: python3 tools/check_layout.py --after-build
+
+      # TODO #258/#259. scripts/build_c.sh compiles the suite demo binary but nothing ran
+      # it -- only the separate herradura_tests_c harness was gated. The demo is
       # a different binary with its own bugs: a segfault in the HCRED section
       # went unnoticed through every green run because of that gap (#258). This
       # step now gates on both a crash AND a wrong verdict: the demo's own
       # "+"/"-" narrative prefix is ambiguous (it marks both genuine failures
       # and, in the Eve bypass sections, a correct negative result), so every
       # genuine-failure branch was rewritten to also carry an explicit
-      # "[FAIL]" marker, scanned exactly as Herradura_tests_c scans its own
+      # "[FAIL]" marker, scanned exactly as herradura_tests_c scans its own
       # (TODO #233), and the demo now exits non-zero if any fires (#259).
       - name: C suite demo runs to completion
-        run: ./"Herradura cryptographic suite_c"
+        run: ./bin/herradura_suite_c
 
       - name: C test suite
-        run: ./CryptosuiteTests/Herradura_tests_c -t 2.0
+        run: ./bin/herradura_tests_c -t 2.0
 
       # TODO #401. herradura_codec.h's self-test (base64, the #398 grammar, DER,
       # PEM and the #400 framing table) existed and nothing compiled it; #398 and
-      # #400 ran it from a scratch file.  build_c.sh builds the driver, which
+      # #400 ran it from a scratch file.  scripts/build_c.sh builds the driver, which
       # refuses an NDEBUG build (every check is an assert).
       - name: C codec self-test
-        run: ./HerraduraCli/codec_selftest_c
+        run: ./bin/codec_selftest_c
 
       # TODO #324. The poisoned build was introduced by #314 pass 2 and widened
       # by #315, which wrote that "the whole C tree is poison-built and RUN now"
@@ -110,7 +116,7 @@ jobs:
       # discovered by poison_build.sh above because they include herradura.h.
       #
       # These two live here because they need the C CLI and herradura.h
-      # respectively: compare_stern_f_dilithium.py drives HerraduraCli/herradura_cli
+      # respectively: compare_stern_f_dilithium.py drives bin/herradura_c
       # and exits non-zero if it is not built, and v3_round_cost.c is the one C
       # benchmark poison_build.sh does NOT discover -- it carries its own packed
       # representation and includes no herradura.h, so nothing compiled it.
@@ -126,16 +132,16 @@ jobs:
           python3 benchmarks/compare_stern_f_dilithium.py
           python3 benchmarks/compare_hkex_rnl_kyber.py
 
-      - name: CliTest — C CLI
+      - name: tests/cli — C CLI
         run: |
-          for f in CliTest/test_c_*.sh CliTest/test_weak_key_rejection.sh; do
+          for f in tests/cli/test_c_*.sh tests/cli/test_weak_key_rejection.sh; do
             case "$(basename "$f")" in test_c_interop.sh) continue ;; esac
             echo "=== $f ==="
             bash "$f"
           done
 
   native-go:
-    name: Go (build + tests + CliTest)
+    name: Go (build + tests + tests/cli)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -150,19 +156,25 @@ jobs:
           sudo apt-get install -y --no-install-recommends golang-go gcc libc6-dev
 
       - name: Build Go
-        run: ./build_go.sh
+        run: ./scripts/build_go.sh
+
+      # TODO #472: every build output goes under bin/; .gitignore ignores only
+      # bin/* (and caches), so a build that wrote anywhere else leaves an
+      # untracked file this step names.
+      - name: The build wrote nothing outside bin/
+        run: python3 tools/check_layout.py --after-build
 
       # TODO #258/#259. See the matching C step: gates on a crash AND a wrong
       # verdict, via the demo's own "[FAIL]"-marker exit code.
       - name: Go suite demo runs to completion
-        run: ./"Herradura cryptographic suite_go"
+        run: ./bin/herradura_suite_go
 
       - name: Go test suite
-        run: cd CryptosuiteTests && go run Herradura_tests.go -t 2.0
+        run: cd tests/suite && go run herradura_tests.go -t 2.0
 
       # TODO #325. These two files existed and NO job ran them: there was no
       # `go test` invocation in this workflow at all, and the only one in the
-      # repo is Fuzz/run_fuzz.sh's `go test ./herradura/ -run=xxx -fuzz=...`,
+      # repo is tests/fuzz/run_fuzz.sh's `go test ./herradura/ -run=xxx -fuzz=...`,
       # where -run=xxx deliberately excludes ordinary tests. Rebuilt against the
       # shim that shipped from v9.1.0 to v9.5.12 they HARD-CRASH, so they would
       # have caught TODO #324 on their first run -- and they were last edited at
@@ -203,21 +215,22 @@ jobs:
       # than printing "skipped (build failed)" and exiting 0.
       - name: Examples and benchmarks that need the Go toolchain
         run: |
-          go run docs/examples/go/hello_herradura.go
-          go build -o /tmp/rnl_deployed_ring_cost_go benchmarks/rnl_deployed_ring_cost.go
+          echo "=== docs/examples/go/hello_herradura.go ==="   # run in its own module (TODO #472)
+          (cd docs/examples/go && go run hello_herradura.go)
+          (cd benchmarks && go build -o /tmp/rnl_deployed_ring_cost_go rnl_deployed_ring_cost.go)
           echo "=== benchmarks/rnl_deployed_ring_cost.go builds ==="
           python3 benchmarks/compare_fscx_revolve_closed_form.py
 
-      - name: CliTest — Go CLI
+      - name: tests/cli — Go CLI
         run: |
-          for f in CliTest/test_go_*.sh; do
+          for f in tests/cli/test_go_*.sh; do
             case "$(basename "$f")" in test_go_interop.sh) continue ;; esac
             echo "=== $f ==="
             bash "$f"
           done
 
   # TODO #392.  The Python test suite was 8.8 of this job's 16.3 min, so it runs
-  # as two shards (Herradura_tests.py --shard K/2, a partition computed from
+  # as two shards (herradura_tests.py --shard K/2, a partition computed from
   # its _SHARD_COST table) and native-python-cli below runs the job's other
   # steps beside them.  Both shards together run each numbered test once.
   native-python:
@@ -237,10 +250,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends python3
 
       - name: Python test suite
-        run: python3 CryptosuiteTests/Herradura_tests.py -t 2.0 --shard ${{ matrix.shard }}/2
+        run: python3 tests/suite/herradura_tests.py -t 2.0 --shard ${{ matrix.shard }}/2
 
   native-python-cli:
-    name: Python (CliTest + checks)
+    name: Python (tests/cli + checks)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -265,7 +278,7 @@ jobs:
       # TODO #258/#259. See the matching C step: gates on a crash AND a wrong
       # verdict, via the demo's own "[FAIL]"-marker exit code.
       - name: Python suite demo runs to completion
-        run: python3 "Herradura cryptographic suite.py"
+        run: python3 "src/python/herradura_suite.py"
 
       # TODO #329. The Python integration example and four benchmarks, none of
       # which any job ran. docs/examples/python/hello_herradura.py is what
@@ -342,10 +355,10 @@ jobs:
       # asserted against the SHIPPED verifier (the #409 class). It found the
       # harness's Stern permutation and challenge width had drifted from shipped.
       - name: Python harness parity with the shipped suite
-        run: python3 CryptosuiteTests/check_suite_parity.py
+        run: python3 tests/suite/check_suite_parity.py
 
       # TODO #341. tools/check_fast.sh runs the cheap checks above (and the KAT
-      # currency checks the CliTest scripts run) locally in one command. This
+      # currency checks the tests/cli scripts run) locally in one command. This
       # step does not re-run them; it holds the script's list to this file in
       # both directions, so a checker added to or removed from CI fails here
       # until the local script follows.
@@ -368,13 +381,16 @@ jobs:
         run: python3 tools/check_action_pinning.py
 
       # TODO #473. `pip install herradurakex` vendors the Python CLI through
-      # symlinks in herradurakex/_vendor/, and no job built the package: when
+      # symlinks in src/python/herradurakex/_vendor/, and no job built the package: when
       # TODO #467 added a CLI module with no link, the installed CLI died on
       # every secret prompt while the checkout's tests passed.  The checker
-      # holds the vendored set to the modules herradura.py imports (controls
+      # holds the vendored set to the modules herradura_cli.py imports (controls
       # first); the test builds the real wheel, installs it in a virtualenv and
       # runs it against the checkout's CLI, with a control wheel missing the
       # link that must fail.
+      - name: The source tree follows the one naming scheme and layout (TODO #472)
+        run: python3 tools/check_layout.py
+
       - name: The pip package vendors every CLI module
         run: python3 tools/check_python_package.py
 
@@ -429,7 +445,7 @@ jobs:
       # for it. A documented security property of an agent-facing surface should
       # not depend on someone remembering to run a script by hand.
       #
-      # It needs only python3 (the server shells out to HerraduraCli/herradura.py,
+      # It needs only python3 (the server shells out to src/python/herradura_cli.py,
       # which is what this job already exercises), so it belongs here rather than
       # in a job of its own.
       # Both harnesses Mcp/README.md lists under "## Testing". The example is
@@ -440,13 +456,13 @@ jobs:
           python3 Mcp/test_server.py
           python3 docs/examples/mcp/hello_herradura_mcp.py
 
-      - name: CliTest — Python CLI
+      - name: tests/cli — Python CLI
         run: |
-          for f in CliTest/test_cred.sh CliTest/test_encfile.sh CliTest/test_encrypt.sh \
-                   CliTest/test_encrypted_pem.sh CliTest/test_hybrid_kex.sh CliTest/test_keygen.sh \
-                   CliTest/test_oprf.sh CliTest/test_pake.sh \
-                   CliTest/test_sign.sh CliTest/test_signfile.sh CliTest/test_threshold_sign.sh \
-                   CliTest/test_vectors.sh CliTest/test_zkp_nl.sh CliTest/test_zkp_rnl.sh; do
+          for f in tests/cli/test_cred.sh tests/cli/test_encfile.sh tests/cli/test_encrypt.sh \
+                   tests/cli/test_encrypted_pem.sh tests/cli/test_hybrid_kex.sh tests/cli/test_keygen.sh \
+                   tests/cli/test_oprf.sh tests/cli/test_pake.sh \
+                   tests/cli/test_sign.sh tests/cli/test_signfile.sh tests/cli/test_threshold_sign.sh \
+                   tests/cli/test_vectors.sh tests/cli/test_zkp_nl.sh tests/cli/test_zkp_rnl.sh; do
             echo "=== $f ==="
             bash "$f"
           done
@@ -471,44 +487,44 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc libc6-dev golang-go python3 default-jdk-headless
 
       - name: Build C
-        run: ./build_c.sh
+        run: ./scripts/build_c.sh
 
       - name: Build Go
-        run: ./build_go.sh
+        run: ./scripts/build_go.sh
 
       # TODO #261: this job installed default-jdk-headless and never compiled
       # the bindings, so every Java-optional script here took its
-      # HerraduraCli.class check, printed "NOTE: bindings/java not compiled"
+      # HerraduraCli.class check, printed "NOTE: src/java not compiled"
       # and skipped the Java column -- for two years of green runs the
       # "genuine 4-way coverage" the comment above claims was 3-way. Building
       # them is the whole cost of making that comment true.
       - name: Build Java bindings
-        run: bash bindings/java/build.sh
+        run: bash scripts/build_java.sh
 
-      - name: CliTest — cross-language interop (C + Go + Python + Java)
+      - name: tests/cli — cross-language interop (C + Go + Python + Java)
         run: |
-          for f in CliTest/test_aead.sh CliTest/test_c_interop.sh CliTest/test_go_interop.sh \
-                   CliTest/test_cred_interop.sh CliTest/test_oprf_interop.sh CliTest/test_stern_interop.sh \
-                   CliTest/test_zkp_interop.sh CliTest/test_hybrid_kex_interop.sh CliTest/test_threshold_interop.sh \
-                   CliTest/test_fuzz_interop.sh CliTest/test_kat_vectors.sh CliTest/test_duplex.sh \
-                   CliTest/test_rand.sh CliTest/test_ring.sh CliTest/test_stern_kem.sh CliTest/test_wots.sh \
-                   CliTest/test_zkbpp.sh CliTest/test_zkp_default_rounds.sh \
-                   CliTest/test_kat_pem.sh CliTest/test_fpe_twk.sh \
-                   CliTest/test_v3_family.sh CliTest/test_zkp_hybrid_family.sh \
-                   CliTest/test_unknown_flags.sh CliTest/test_passphrase_envelope.sh \
-                   CliTest/test_pkey_text_matrix.sh CliTest/test_twk_tweak_range.sh \
-                   CliTest/test_empty_secrets.sh CliTest/test_numeric_flags.sh \
-                   CliTest/test_single_block_enc.sh CliTest/test_arg_hygiene.sh \
-                   CliTest/test_key_params.sh CliTest/test_file_modes.sh \
-                   CliTest/test_secret_files.sh CliTest/test_rnl_responder_ephemeral.sh \
-                   CliTest/test_rnl_kem.sh CliTest/test_threshold_nonce_burn.sh \
-                   CliTest/test_threshold_respond_checks.sh \
-                   CliTest/test_shell.sh; do   # all four shells + conformance (TODO #471)
+          for f in tests/cli/test_aead.sh tests/cli/test_c_interop.sh tests/cli/test_go_interop.sh \
+                   tests/cli/test_cred_interop.sh tests/cli/test_oprf_interop.sh tests/cli/test_stern_interop.sh \
+                   tests/cli/test_zkp_interop.sh tests/cli/test_hybrid_kex_interop.sh tests/cli/test_threshold_interop.sh \
+                   tests/cli/test_fuzz_interop.sh tests/cli/test_kat_vectors.sh tests/cli/test_duplex.sh \
+                   tests/cli/test_rand.sh tests/cli/test_ring.sh tests/cli/test_stern_kem.sh tests/cli/test_wots.sh \
+                   tests/cli/test_zkbpp.sh tests/cli/test_zkp_default_rounds.sh \
+                   tests/cli/test_kat_pem.sh tests/cli/test_fpe_twk.sh \
+                   tests/cli/test_v3_family.sh tests/cli/test_zkp_hybrid_family.sh \
+                   tests/cli/test_unknown_flags.sh tests/cli/test_passphrase_envelope.sh \
+                   tests/cli/test_pkey_text_matrix.sh tests/cli/test_twk_tweak_range.sh \
+                   tests/cli/test_empty_secrets.sh tests/cli/test_numeric_flags.sh \
+                   tests/cli/test_single_block_enc.sh tests/cli/test_arg_hygiene.sh \
+                   tests/cli/test_key_params.sh tests/cli/test_file_modes.sh \
+                   tests/cli/test_secret_files.sh tests/cli/test_rnl_responder_ephemeral.sh \
+                   tests/cli/test_rnl_kem.sh tests/cli/test_threshold_nonce_burn.sh \
+                   tests/cli/test_threshold_respond_checks.sh \
+                   tests/cli/test_shell.sh; do   # all four shells + conformance (TODO #471)
             echo "=== $f ==="
             bash "$f"
           done
 
-      - name: Coverage guard — every non-Java CliTest/*.sh must be claimed by exactly one native-* job
+      - name: Coverage guard — every non-Java tests/cli/*.sh must be claimed by exactly one native-* job
         run: |
           declared="test_c_*.sh test_weak_key_rejection.sh \
                     test_go_*.sh \
@@ -526,7 +542,7 @@ jobs:
                     test_key_params.sh test_file_modes.sh test_secret_files.sh test_width_matrix.sh \
                     test_rnl_responder_ephemeral.sh test_threshold_nonce_burn.sh \
                     test_threshold_respond_checks.sh test_shell.sh"
-          cd CliTest
+          cd tests/cli
           missing=0
           for f in *.sh; do
             case "$f" in test_java_*) continue ;; esac
@@ -564,19 +580,19 @@ jobs:
           done
           exit $missing
 
-      # TODO #287. The guard above is scoped to CliTest/ by construction, which
+      # TODO #287. The guard above is scoped to tests/cli/ by construction, which
       # is how Mcp/test_server.py sat unrun: a correctly built, correctly gated
       # harness that no job claimed, in a directory nothing swept. The principle
       # -- a test harness must be claimed by exactly one job -- is not specific
-      # to CliTest/, so this extends it to every OTHER directory that holds one.
+      # to tests/cli/, so this extends it to every OTHER directory that holds one.
       #
       # Deliberately a small explicit list rather than a glob over the tree:
       # SecurityProofsCode/ is ~80 analysis scripts of which CI runs two by
       # design (see native-python; the rest are minutes to over an hour), and a
       # blanket sweep there would assert something this repo has decided not to
       # do. What this catches is the case that actually happened -- a NEW
-      # harness appearing outside CliTest/ with nothing running it.
-      - name: Coverage guard — test harnesses outside CliTest/ must be claimed too
+      # harness appearing outside tests/cli/ with nothing running it.
+      - name: Coverage guard — test harnesses outside tests/cli/ must be claimed too
         run: |
           # COMMENTS ARE STRIPPED FIRST, and that is not a detail: the first
           # version of this guard grepped the whole file, and the comment block
@@ -609,7 +625,7 @@ jobs:
           #
           # KNOWN LIMIT: this is still a pattern list, so a harness named by
           # none of them is still invisible -- a main() in a file called
-          # something else, a shell script outside CliTest/. What it closes is
+          # something else, a shell script outside tests/cli/. What it closes is
           # the case that occurred twice: a harness whose NAME says exactly what
           # it is, in a place the pattern could not reach.
           # SecurityProofsCode is a root because the '*_test.py' pattern
@@ -669,15 +685,15 @@ jobs:
                   missing=1
                 fi
                 continue ;;
-              herradura/codec_fuzz_test.go)
-                # Carries only Fuzz* targets, and Fuzz/run_fuzz.sh runs both;
+              src/go/herradura/codec_fuzz_test.go)
+                # Carries only Fuzz* targets, and tests/fuzz/run_fuzz.sh runs both;
                 # the file itself is never spelled in this workflow, so it is
                 # claimed by that script rather than by a step. If it grows an
                 # ordinary Test function, the fuzz job's -run=xxx excludes it
                 # and the claim stops being true -- so that is an error here.
                 if grep -qE '^func Test' "$f"; then
                   echo "UNCLAIMED: $f has grown an ordinary Test function," \
-                       "which Fuzz/run_fuzz.sh's -run=xxx excludes (TODO #325)"
+                       "which tests/fuzz/run_fuzz.sh's -run=xxx excludes (TODO #325)"
                   missing=1
                 fi
                 continue ;;
@@ -693,7 +709,7 @@ jobs:
       # TODO #329. The guard above matches a harness by FILENAME PATTERN, and #325
       # stated the limit that leaves: "a harness named by none of the patterns
       # stays invisible -- a main() in a file called something else, a shell
-      # script outside CliTest/." #326 closed the shell-script half by census;
+      # script outside tests/cli/." #326 closed the shell-script half by census;
       # this is the main() half, and it keys on the ENTRY POINT instead, which is
       # the only predicate that reaches a file called hello_herradura.go. 15
       # executables under docs/examples/ and benchmarks/, 11 with no runner, and
@@ -707,16 +723,16 @@ jobs:
           # not-built guards in these scripts are live for the first time. Five
           # scripts carried the same copy-pasted block:
           #
-          #     echo "SKIP: $bin not built (run build_c.sh / build_go.sh)"; exit 0
+          #     echo "SKIP: $bin not built (run scripts/build_c.sh / scripts/build_go.sh)"; exit 0
           #
           # which reports success from a run that asserted nothing. CI never saw
           # it (every job builds first), so it was a silent local coverage loss.
-          # The replacement lives in CliTest/lib_build.sh and exits 2. This guard
+          # The replacement lives in tests/cli/lib_build.sh and exits 2. This guard
           # stops the block from being pasted back in.
-          cd CliTest
+          cd tests/cli
           missing=0
           for f in *.sh; do
-            if grep -qF 'not built (run build_c.sh' "$f"; then
+            if grep -qF 'not built (run scripts/build_c.sh' "$f"; then
               echo "UNSAFE SKIP: $f exits 0 on a missing CLI binary — use lib_build.sh's" \
                    "hkx_require_built / hkx_require_asserted instead (TODO #229)"
               missing=1
@@ -724,7 +740,7 @@ jobs:
           done
           exit $missing
 
-      - name: DFR guard — every CliTest script that decapsulates must carry the retry policy
+      - name: DFR guard — every tests/cli script that decapsulates must carry the retry policy
         run: |
           # TODO #221. The QC-MDPC BGF decoder behind hpke-stern-kem (and the KEM
           # half of hybrid-rnl-stern) has a measured ~0.225% decoding failure rate
@@ -733,7 +749,7 @@ jobs:
           # was applied per-script; test_stern_kem.sh (9 encapsulations, ~2%/run)
           # and test_hybrid_kex.sh went years without it. This guard stops the next
           # one from slipping through.
-          cd CliTest
+          cd tests/cli
           missing=0
           for f in *.sh; do
             case "$f" in lib_dfr.sh) continue ;; esac
@@ -776,7 +792,7 @@ jobs:
           exit $missing
 
   native-java:
-    name: Java (build + demo + CliTest interop)
+    name: Java (build + demo + tests/cli interop)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -788,14 +804,20 @@ jobs:
           sudo apt-get install -y --no-install-recommends default-jdk-headless python3
 
       - name: Build Java
-        run: bash bindings/java/build.sh
+        run: bash scripts/build_java.sh
+
+      # TODO #472: every build output goes under bin/; .gitignore ignores only
+      # bin/* (and caches), so a build that wrote anywhere else leaves an
+      # untracked file this step names.
+      - name: The build wrote nothing outside bin/
+        run: python3 tools/check_layout.py --after-build
 
       # TODO #260 step 5. See the matching C/Go/Python steps: gates on a
       # crash AND a wrong verdict, via the demo's own "[FAIL]"-marker exit
       # code (Demo.java's out() helper, mirroring C's hprintf / Go's
       # stdout-capturing pipe / Python's print shadow, TODO #258/#259).
       - name: Java suite demo runs to completion
-        run: java -cp bindings/java herradurakex.Demo
+        run: java -cp bin/java herradurakex.Demo
 
       # TODO #333.  Java's benchmark layer, and the first cost figure this
       # port has ever published.  A SEPARATE step from SelfTest/Demo because
@@ -807,22 +829,22 @@ jobs:
       # syndrome must give a different one, so #235's implicit-rejection path
       # is reached rather than assumed.
       #
-      # Reduced caps, as the `docker` job runs docker-entrypoint.sh (TODO
+      # Reduced caps, as the `docker` job runs scripts/docker-entrypoint.sh (TODO
       # #326): -t 0.25 keeps the four rows to about 2 s plus JIT warmup here,
       # where the shipped default is 1.0 s per row.  The caps REACH the rows
       # -- that is #327's whole finding, a batch floor no cap could reduce --
       # and Bench derives its batch from a warm per-call probe, so a reduced
       # -t changes the sample size and not the code path.
       - name: Java benchmarks — [36] deployed QC-MDPC KEM (TODO #333)
-        run: java -cp bindings/java herradurakex.Bench -t 0.25
+        run: java -cp bin/java herradurakex.Bench -t 0.25
 
-      - name: CliTest — Java bindings + interop
+      - name: tests/cli — Java bindings + interop
         run: |
-          for f in CliTest/test_java_bindings.sh CliTest/test_java_codec.sh \
-                   CliTest/test_java_keygen.sh CliTest/test_java_interop.sh \
-                   CliTest/test_java_nl_interop.sh CliTest/test_java_stern_interop.sh \
-                   CliTest/test_java_oprf_wots_interop.sh CliTest/test_java_hcred_interop.sh \
-                   CliTest/test_java_pake_interop.sh; do
+          for f in tests/cli/test_java_bindings.sh tests/cli/test_java_codec.sh \
+                   tests/cli/test_java_keygen.sh tests/cli/test_java_interop.sh \
+                   tests/cli/test_java_nl_interop.sh tests/cli/test_java_stern_interop.sh \
+                   tests/cli/test_java_oprf_wots_interop.sh tests/cli/test_java_hcred_interop.sh \
+                   tests/cli/test_java_pake_interop.sh; do
             echo "=== $f ==="
             bash "$f"
           done
@@ -849,18 +871,18 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc libc6-dev golang-go python3 default-jdk-headless
 
       - name: Build C
-        run: ./build_c.sh
+        run: ./scripts/build_c.sh
 
       - name: Build Go
-        run: ./build_go.sh
+        run: ./scripts/build_go.sh
 
       - name: Build Java bindings
-        run: bash bindings/java/build.sh
+        run: bash scripts/build_java.sh
 
-      - name: CliTest — every operation at every listed width
+      - name: tests/cli — every operation at every listed width
         env:
           HKX_SHARD: ${{ matrix.shard }}/3
-        run: bash CliTest/test_width_matrix.sh
+        run: bash tests/cli/test_width_matrix.sh
 
   # TODO #207: independent of the four native-* build/test jobs above —
   # those prove each language's own suite/CLI passes its own tests; this
@@ -883,62 +905,62 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc libc6-dev golang-go python3 default-jdk-headless
 
       - name: Build C
-        run: ./build_c.sh
+        run: ./scripts/build_c.sh
 
       - name: Build Go
-        run: ./build_go.sh
+        run: ./scripts/build_go.sh
 
       - name: Cross-language compatibility matrix
-        run: bash CliTest/test_cross_lang_matrix.sh
+        run: bash tests/cli/test_cross_lang_matrix.sh
 
       # TODO #240: the bounds on the PEM fields that size an allocation are a
       # wire contract, so they belong in the 4-way job rather than any single
       # language's. An artifact one CLI refuses must not be one another accepts.
       - name: Malformed-PEM rejection matrix
-        run: bash CliTest/test_malformed_pem_matrix.sh
+        run: bash tests/cli/test_malformed_pem_matrix.sh
 
       # TODO #403: the matrix above names ~100 cases; this feeds 60,000
       # generated ones to all four PEM readers in process and fails on any
       # case two of them answer differently (SPEC.md 10.1).
       - name: PEM reader differential
-        run: bash CliTest/test_pem_reader_diff.sh
+        run: bash tests/cli/test_pem_reader_diff.sh
 
       # TODO #404: the same for the DER parser behind the PEM readers --
       # verdict, values and encodings on 60,000 generated SEQUENCEs, and no
       # parser may crash.  Needs the C and Go CLIs built above for its CLI cells.
       - name: DER parser differential
-        run: bash CliTest/test_der_reader_diff.sh
+        run: bash tests/cli/test_der_reader_diff.sh
 
       # TODO #406 / #407: the eight raw-body PEMs (ZKP-NL, ZKP-RNL, HCRED) have no
       # DER and no in-process reader to compare, so their seeded mutations go
       # through the four real CLIs: one result per case, and no CLI may crash.
       - name: Raw-body PEM differential
-        run: bash CliTest/test_raw_body_diff.sh
+        run: bash tests/cli/test_raw_body_diff.sh
 
       # TODO #410: every acceptance decision probed with a WRONG secret -- another
       # key's, a spliced private key's, and #409's own cheat (a wrong witness for
       # the true statement, from a patched prover) -- through the four CLIs, each
       # cell beside an accept-control.  Its KNOWN cell is TODO #413.
       - name: Wrong-secret matrix
-        run: bash CliTest/test_wrong_secret_matrix.sh
+        run: bash tests/cli/test_wrong_secret_matrix.sh
 
       # TODO #417: no CLI writes through a symlink at its output path (the link's
       # target kept its mode, so a private key could land world-readable), and no
       # WOTS/XMSS signature is released before its leaf is burned in <key>.idx.
       - name: Output symlinks and one-time-signature state
-        run: bash CliTest/test_output_symlink.sh
+        run: bash tests/cli/test_output_symlink.sh
 
       # TODO #419, #420: a missing or damaged <key>.idx stops sign in every CLI
       # (it used to read as "unused", and the four parsers disagreed), and a
       # WOTS/XMSS key must be a regular file -- with the key on stdin, C and Go
       # kept the state in ./-.idx and Java kept none.
       - name: One-time-signature state is read fail-closed
-        run: bash CliTest/test_ots_state.sh
+        run: bash tests/cli/test_ots_state.sh
 
       # TODO #423: g generates a proper subgroup of GF(2^n)* at n = 32 and 128,
       # so an HPKS scalar s + ord(g) was a second encoding every verifier took.
       - name: HPKS scalars lie below ord(g)
-        run: bash CliTest/test_hpks_s_bound.sh
+        run: bash tests/cli/test_hpks_s_bound.sh
 
       # TODO #269: --digest is a 4-way concern for the same reason. The gap it
       # guards (Java had no --digest at all) was invisible to every existing
@@ -947,14 +969,14 @@ jobs:
       # signature are byte-identical in shape. Only a cross-language pair with
       # the flag set on both sides can see it.
       - name: --digest pre-hash matrix
-        run: bash CliTest/test_digest_matrix.sh
+        run: bash tests/cli/test_digest_matrix.sh
 
       # TODO #364: the verifier's Fiat-Shamir round floor.  The round count is
       # the signer's choice, so each verifier must refuse an artifact below
       # --min-rounds (default 219) itself; refusals are matched on the floor's
       # message beside an accept-control on the same artifact.
       - name: Fiat-Shamir round-floor matrix
-        run: bash CliTest/test_round_floor.sh
+        run: bash tests/cli/test_round_floor.sh
 
       # TODO #382 stage 2: Stern-F's 128-bit set, N = 2304 (the long form).
       # Keys, hpks-stern, hpks-ring, the hpke-stern refusal and a long-form HCRED issuer as
@@ -962,14 +984,14 @@ jobs:
       # checks about ONE implementation: the matrix rule restated from SPEC.md
       # and the signature's field sizes.
       - name: Stern-F 128-bit set (N = 2304) matrix
-        run: bash CliTest/test_stern_128.sh
+        run: bash tests/cli/test_stern_128.sh
 
       # TODO #366: every CLI refuses a key whose PEM label the operation does not
       # accept, per the spec's generated key_label_acceptance table.  Each row is
       # run in every CLI with an accept-control and two refusals matched on the
       # check's own message; the templates are held to the spec rows both ways.
       - name: Key-label acceptance matrix
-        run: bash CliTest/test_key_label_matrix.sh
+        run: bash tests/cli/test_key_label_matrix.sh
 
       # TODO #367: every DER-SEQUENCE label's item count (spec pem_der_items)
       # and the width / fixed-size fields that sized buffers.  Genuine artifact
@@ -977,7 +999,7 @@ jobs:
       # message, and out-of-range fields refused without a panic, a traceback,
       # an out-of-memory abort or a timeout.
       - name: DER item-count and field-bound matrix
-        run: bash CliTest/test_der_items_matrix.sh
+        run: bash tests/cli/test_der_items_matrix.sh
 
       # TODO #371: a degenerate value from the OTHER party -- a GF(2^n)* public
       # key or ciphertext R of 0 or 1, an HKEX-RNL C or C_B that is zero, sparse
@@ -985,7 +1007,7 @@ jobs:
       # CLIs with the check's own message.  Go and Python printed "Signature OK"
       # for a signature anyone can make under a public key of 1.
       - name: Degenerate peer value and width matrix
-        run: bash CliTest/test_peer_value_matrix.sh
+        run: bash tests/cli/test_peer_value_matrix.sh
 
       # TODO #372 / #368: a second encoding of a valid artifact, or a value no
       # writer produces -- bytes after a DER SEQUENCE, a raw-body PEM's last
@@ -994,7 +1016,7 @@ jobs:
       # recomputed one -- refused by all four CLIs, each with an accept-control.
       # Also the .hkx lengths that sent C past its buffer and panicked Go.
       - name: Canonical encoding matrix
-        run: bash CliTest/test_canonical_encoding_matrix.sh
+        run: bash tests/cli/test_canonical_encoding_matrix.sh
 
       # TODO #269: `kex --kdf`, for two reasons. Java had no --kdf until v6.5.0,
       # and -- the one that is easy to miss -- `--kdf hfscx-256` had never been
@@ -1004,13 +1026,13 @@ jobs:
       # since before 2.0.0 with nothing asserting their post-hash agreed with
       # Python's. This also covers the flag's VALUE set.
       - name: kex --kdf matrix
-        run: bash CliTest/test_kdf_matrix.sh
+        run: bash tests/cli/test_kdf_matrix.sh
 
       # TODO #442: HKEX-RNL's `--kdf sp800227` (TODO #165) in all four CLIs --
       # every responder x completer pair agrees byte for byte, a completer
       # without the flag disagrees (the negative control), and hkex-gf refuses it.
       - name: kex --kdf sp800227 matrix
-        run: bash CliTest/test_rnl_sp800227_kdf.sh
+        run: bash tests/cli/test_rnl_sp800227_kdf.sh
 
       # TODO #278: a bound constant is only worth its value if every path that
       # consumes the parameter applies it. The width axis found XMSS_MAX_H = 20
@@ -1022,13 +1044,13 @@ jobs:
       # the constant exists, at the same value, everywhere -- so it takes a
       # script that actually runs the four CLIs.
       - name: parameter-bound enforcement matrix
-        run: bash CliTest/test_param_bounds.sh
+        run: bash tests/cli/test_param_bounds.sh
 
       # TODO #313: what the four CLIs do with an HSKE-NL-A1 key NARROWER than
       # 256 bits. They do four different things, and 16 of the cells exit 0
       # with the wrong plaintext -- A1 is a raw XOR keystream with no tag, so a
       # wrong keystream is not a detectable event. It shipped because nothing
-      # anywhere ran the algorithm at a width other than 256: every CliTest
+      # anywhere ran the algorithm at a width other than 256: every tests/cli
       # invocation feeds from a default-width session key, so a four-way
       # divergence sat under a green 518-assertion cross-language matrix.
       # This script PINS THE KNOWN DEFECT rather than asserting the contract --
@@ -1036,18 +1058,18 @@ jobs:
       # the correct contract would be red today and would have to be ignored.
       # Read its header before touching the expectation table.
       - name: narrow-width (n != 256) A1 matrix
-        run: bash CliTest/test_narrow_width_matrix.sh
+        run: bash tests/cli/test_narrow_width_matrix.sh
       # TODO #355 / #356: hske, hske-nla2, hske-nla3, fpe, twk and the duplexes
       # are 256-only in all four CLIs -- below 256 they never interoperated, and at
       # 224 A2/A3 could not read their own ciphertexts back -- and the 0x hex key
       # form, now read by all four, takes its width from its digit count.
       - name: 256-fixed symmetric widths and hex keys
-        run: bash CliTest/test_sym_width.sh
+        run: bash tests/cli/test_sym_width.sh
       # TODO #459: each symmetric dec reads only the format tags its --algo
       # writes (hske, hske-nla2: 0; hske-nla1: 1, 2; hske-nla3: 0, 2), with each
       # tag's item count; tag 0 stays shared by hske / hske-nla2 / hske-nla3.
       - name: symmetric ciphertext format tags
-        run: bash CliTest/test_sym_ct_tags.sh
+        run: bash tests/cli/test_sym_ct_tags.sh
 
   arm-i386:
     name: ARM Thumb-2 / NASM i386 (build + tests)
@@ -1065,16 +1087,22 @@ jobs:
             qemu-user
 
       - name: Build ARM Thumb-2
-        run: ./build_arm.sh
+        run: ./scripts/build_arm.sh
 
       - name: Build NASM i386
-        run: ./build_asm_i386.sh
+        run: ./scripts/build_asm_i386.sh
+
+      # TODO #472: every build output goes under bin/; .gitignore ignores only
+      # bin/* (and caches), so a build that wrote anywhere else leaves an
+      # untracked file this step names.
+      - name: The build wrote nothing outside bin/
+        run: python3 tools/check_layout.py --after-build
 
       - name: ARM Thumb-2 test suite (qemu-arm)
-        run: ./run_arm.sh tests
+        run: ./scripts/run_arm.sh tests
 
       - name: NASM i386 test suite (qemu-i386)
-        run: ./run_asm_i386.sh tests
+        run: ./scripts/run_asm_i386.sh tests
 
       # TODO #350: the suite demos carry the same [FAIL] gate as the harnesses
       # (hprintf / print_str count the marker, the exit status follows it).
@@ -1082,10 +1110,10 @@ jobs:
       # every run and nothing failed (TODO #349).
       # TODO #425: one program per algorithm; run_*.sh suite runs every one.
       - name: ARM Thumb-2 demos, one per algorithm (qemu-arm)
-        run: ./run_arm.sh suite
+        run: ./scripts/run_arm.sh suite
 
       - name: NASM i386 demos, one per algorithm (qemu-i386)
-        run: ./run_asm_i386.sh suite
+        run: ./scripts/run_asm_i386.sh suite
 
   katex:
     name: KaTeX math rendering validation (TODO #179)
@@ -1126,9 +1154,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-avr avr-libc arduino-core simavr
 
       - name: Build Arduino/AVR
-        run: ./build_arduino.sh
+        run: ./scripts/build_arduino.sh
 
-      # TODO #427: build_arduino.sh uses raw avr-g++ and -I; this builds every
+      # TODO #472: every build output goes under bin/; .gitignore ignores only
+      # bin/* (and caches), so a build that wrote anywhere else leaves an
+      # untracked file this step names.
+      - name: The build wrote nothing outside bin/
+        run: python3 tools/check_layout.py --after-build
+
+      # TODO #427: scripts/build_arduino.sh uses raw avr-g++ and -I; this builds every
       # demo the way the Arduino IDE does, as a sketch over the Herradura32
       # library (tools/check_arduino_cli.sh, with a control that fires).
       - uses: arduino/setup-arduino-cli@81d310742121c928ea9c8bbd407b4217b432ae02  # v2.0.0
@@ -1145,13 +1179,13 @@ jobs:
         run: bash tools/check_arduino_cli.sh
 
       - name: Arduino test suite (simavr)
-        run: ./run_arduino.sh tests
+        run: ./scripts/run_arduino.sh tests
 
       # TODO #350: the suite firmware prints *** OK / *** FAILED at the end of
-      # every pass, read back by run_arduino.sh exactly as for the harness; a
+      # every pass, read back by scripts/run_arduino.sh exactly as for the harness; a
       # pass that never finishes fails too.  It hung in HKEX-RNL until #350.
       - name: Arduino demos, one firmware per algorithm (simavr)
-        run: ./run_arduino.sh suite
+        run: ./scripts/run_arduino.sh suite
 
   fuzz-smoke:
     name: Fuzz smoke test (TODO #187)
@@ -1168,11 +1202,11 @@ jobs:
 
       - name: Build C and Go CLIs (needed by the CLI-argv fuzz target)
         run: |
-          ./build_c.sh
-          ./build_go.sh
+          ./scripts/build_c.sh
+          ./scripts/build_go.sh
 
       - name: Run fuzz harness (30s/target smoke budget)
-        run: ./Fuzz/run_fuzz.sh 30
+        run: ./tests/fuzz/run_fuzz.sh 30
 
   sanitizers:
     name: C sanitizers + valgrind (TODO #188)
@@ -1188,29 +1222,35 @@ jobs:
             clang gcc libc6-dev python3 valgrind
 
       - name: Build C suite/tests/CLI under ASan+UBSan
-        run: ./build_c_sanitize.sh
+        run: ./scripts/build_c_sanitize.sh
+
+      # TODO #472: every build output goes under bin/; .gitignore ignores only
+      # bin/* (and caches), so a build that wrote anywhere else leaves an
+      # untracked file this step names.
+      - name: The build wrote nothing outside bin/
+        run: python3 tools/check_layout.py --after-build
 
       - name: Security test suite under ASan+UBSan
-        run: ./CryptosuiteTests/Herradura_tests_asan -t 2.0
+        run: ./bin/herradura_tests_c_asan -t 2.0
 
       - name: C codec self-test under ASan+UBSan (TODO #401)
-        run: ./HerraduraCli/codec_selftest_asan
+        run: ./bin/codec_selftest_c_asan
 
       - name: CLI integration tests against the ASan+UBSan CLI
         run: |
-          cp HerraduraCli/herradura_cli_asan HerraduraCli/herradura_cli
+          cp bin/herradura_c_asan bin/herradura_c
           # test_weak_key_rejection.sh is here as well as in native-c: it is the
           # malformed-PEM script, and TODO #239's cases (a QC-MDPC row weight
           # that overran a stack buffer, an unbounded ring k/rounds) are caught
           # by the sanitizer, not by an exit status in a plain build.
-          for f in CliTest/test_c_*.sh CliTest/test_weak_key_rejection.sh; do
+          for f in tests/cli/test_c_*.sh tests/cli/test_weak_key_rejection.sh; do
             echo "=== $f ==="
             bash "$f"
           done
 
       - name: Valgrind memcheck pass (plain debug build, tight bounds)
         run: |
-          gcc -O0 -g -o /tmp/herr_tests_valgrind CryptosuiteTests/Herradura_tests.c
+          gcc -O0 -g -o /tmp/herr_tests_valgrind tests/suite/herradura_tests.c
           valgrind --error-exitcode=99 --leak-check=full \
             --show-leak-kinds=definite,indirect \
             /tmp/herr_tests_valgrind -r 3 -t 0.2
@@ -1411,7 +1451,7 @@ jobs:
   docker:
     name: Docker quickstart (image + entrypoint smoke run)
     runs-on: ubuntu-latest
-    # TODO #326. Dockerfile and docker-entrypoint.sh were a DOCUMENTED entry
+    # TODO #326. Dockerfile and scripts/docker-entrypoint.sh were a DOCUMENTED entry
     # point -- README.md and CLAUDE.md both send a new user to
     # `docker build -t herradurakex .` -- that NO job built or ran, for 437
     # commits. That is #324's hello_herradura.c shape: the path a newcomer takes
@@ -1440,7 +1480,7 @@ jobs:
 
       # Runs before the build: it is a source check, so it should fail in
       # seconds rather than after an image build.
-      - name: Mirror guard — docker-entrypoint.sh vs ci.yml
+      - name: Mirror guard — scripts/docker-entrypoint.sh vs ci.yml
         run: python3 tools/check_docker_mirror.py
 
       # TODO #328. Go's fmtRate had two branches where C's print_rate and Python's

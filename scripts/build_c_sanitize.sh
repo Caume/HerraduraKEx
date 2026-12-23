@@ -3,11 +3,11 @@
 # Compiles the suite, test suite, and CLI with AddressSanitizer +
 # UndefinedBehaviorSanitizer for local/CI memory-safety and UB auditing.
 # Complements the manual constant-time audit (TODO #129/#182) and the
-# Fuzz/ harness (TODO #130/#187), neither of which alone catches every
+# tests/fuzz/ harness (TODO #130/#187), neither of which alone catches every
 # memory-safety bug a normal, non-adversarial run can trip.
 #
 # Output binaries use an _asan suffix so they don't collide with the plain
-# build_c.sh outputs (same rationale as build_c.sh's _c suffix vs. Go's
+# scripts/build_c.sh outputs (same rationale as scripts/build_c.sh's _c suffix vs. Go's
 # unsuffixed default).
 #
 # Dependencies:
@@ -15,18 +15,20 @@
 #     sudo apt-get install -y clang
 #
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."   # the repo root: scripts/ is one level down (TODO #472)
 
 VERSION="$(sed -nE '1s/.*\(v([0-9]+\.[0-9]+\.[0-9]+)\).*/\1/p' README.md)"  # README title is the one version source
 : "${VERSION:=unknown}"
-SUITE_SRC="Herradura cryptographic suite.c"
-SUITE_BIN="Herradura cryptographic suite_asan"
-TESTS_SRC="CryptosuiteTests/Herradura_tests.c"
-TESTS_BIN="CryptosuiteTests/Herradura_tests_asan"
-CLI_SRC="HerraduraCli/herradura_cli.c"
-CLI_BIN="HerraduraCli/herradura_cli_asan"
-CODEC_SRC="HerraduraCli/codec_selftest.c"
-CODEC_BIN="HerraduraCli/codec_selftest_asan"
+SUITE_SRC="src/c/herradura_suite.c"
+SUITE_BIN="bin/herradura_suite_c_asan"
+TESTS_SRC="tests/suite/herradura_tests.c"
+TESTS_BIN="bin/herradura_tests_c_asan"
+CLI_SRC="src/c/herradura_cli.c"
+CLI_BIN="bin/herradura_c_asan"
+CODEC_SRC="src/c/codec_selftest.c"
+CODEC_BIN="bin/codec_selftest_c_asan"
+
+mkdir -p bin   # every build output goes under bin/ and nowhere else (TODO #472)
 
 SAN_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -g -O1"
 

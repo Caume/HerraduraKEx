@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_narrow_width_matrix.sh — the WIDTH axis for HSKE-NL-A1.
+# tests/cli/test_narrow_width_matrix.sh — the WIDTH axis for HSKE-NL-A1.
 #
 # THIRD VERSION, and each rewrite was instructed by the one before it.  v8.3.1
 # PINNED THE DEFECT, because TODO #313 was undecided between three routes and a
@@ -70,7 +70,7 @@
 #      iterating, or one port quietly losing a check, cannot pass.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 TMP=$(mktemp -d)
@@ -81,12 +81,12 @@ pass() { echo "PASS $1"; PASS=$((PASS+1)); }
 fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x "$ROOT/HerraduraCli/herradura_cli" ]    && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x "$ROOT/HerraduraCli/herradura_cli_go" ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x "$ROOT/bin/herradura_c" ]    && CLI[c]="$ROOT/bin/herradura_c"
+[ -x "$ROOT/bin/herradura_go" ] && CLI[go]="$ROOT/bin/herradura_go"
 if command -v javac >/dev/null 2>&1; then
-    bash bindings/java/build.sh >/dev/null 2>&1
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    bash scripts/build_java.sh >/dev/null 2>&1
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 fi
 
 LANGS=()
@@ -96,7 +96,7 @@ done
 echo "Languages under test: ${LANGS[*]}"
 
 # TODO #229: an unannounced absence reads as full coverage when it is not.
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 for l in c go; do
     [ -n "${CLI[$l]:-}" ] || echo "NOTE: $l CLI absent — $(hkx_why "$l")"
 done

@@ -17,7 +17,7 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-    v1.5.27: crypto primitives extracted to package herradura/herradura.go.
+    v1.5.27: crypto primitives extracted to package src/go/herradura/herradura.go.
     v1.5.26: HFSCX-256 + HSKE-NL-A1 helpers added.
     v1.5.23: HPKS-Stern-F + HPKE-Stern-F code-based PQC.
     v1.5.0:  NL-FSCX non-linear extension and PQC protocols.
@@ -60,7 +60,7 @@ import (
 // fail).  A text gate on that prefix would either miss failures or
 // false-positive on expected ones.
 //
-// The fix mirrors CryptosuiteTests/Herradura_tests.go (TODO #233): stdout is
+// The fix mirrors tests/suite/herradura_tests.go (TODO #233): stdout is
 // captured through a pipe and scanned for an explicit "[FAIL]" marker, which
 // every genuine-failure branch below now carries, so this demo exits
 // non-zero on a wrong verdict, not only on a crash.  One branch is
@@ -798,7 +798,7 @@ func main() {
 	}
 
 	// Failure gate (TODO #259).  Exit non-zero if any check reported [FAIL],
-	// mirroring CryptosuiteTests/Herradura_tests.go's TODO #233 gate.
+	// mirroring tests/suite/herradura_tests.go's TODO #233 gate.
 	restore()
 	if gFailures > 0 {
 		fmt.Printf("\n*** FAILED: %d check(s) reported [FAIL] ***\n", gFailures)

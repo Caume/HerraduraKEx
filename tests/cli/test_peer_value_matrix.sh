@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_peer_value_matrix.sh — TODO #371: every CLI refuses a degenerate
+# tests/cli/test_peer_value_matrix.sh — TODO #371: every CLI refuses a degenerate
 # value supplied by the OTHER party, and a width it does not run, instead of
 # computing with it.
 #
@@ -36,7 +36,7 @@
 # Claimed by ci.yml's cross-lang-compat job (all four CLIs built).
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 TMP=$(mktemp -d)
@@ -44,12 +44,12 @@ trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x "$ROOT/HerraduraCli/herradura_cli" ]    && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x "$ROOT/HerraduraCli/herradura_cli_go" ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x "$ROOT/bin/herradura_c" ]    && CLI[c]="$ROOT/bin/herradura_c"
+[ -x "$ROOT/bin/herradura_go" ] && CLI[go]="$ROOT/bin/herradura_go"
 if command -v javac >/dev/null 2>&1; then
-    bash bindings/java/build.sh >/dev/null 2>&1
-    CLI[java]="java -Xmx1g -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    bash scripts/build_java.sh >/dev/null 2>&1
+    CLI[java]="java -Xmx1g -cp $ROOT/bin/java herradurakex.HerraduraCli"
 fi
 LANGS=()
 for l in py c go java; do
@@ -57,14 +57,14 @@ for l in py c go java; do
 done
 echo "Languages under test: ${LANGS[*]}"
 
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 for l in c go; do
     [ -n "${CLI[$l]:-}" ] || echo "NOTE: $l CLI absent — $(hkx_why "$l")"
 done
 [ -n "${CLI[java]:-}" ] || echo "NOTE: java CLI absent — javac is not installed"
 if [ -z "${CLI[c]:-}" ]; then
     echo "FAIL test_peer_value_matrix: needs the C CLI for its fixtures, so nothing" \
-         "was asserted (run ./build_c.sh)." >&2
+         "was asserted (run ./scripts/build_c.sh)." >&2
     [ "${HKX_ALLOW_SKIP:-0}" = "1" ] && exit 0
     exit 2
 fi
@@ -109,12 +109,12 @@ q $C kex --algo hybrid-rnl-stern --their "$F/hkex-rnl_pub.pem" \
 #   g_<fixture>_<tag>.pem : DER item 0 (the GF value) replaced
 #   r_<fixture>_<item>_<tag>.pem : an RNL polynomial item replaced
 #   forged_<algo>.pem / one_<algo>.pem : a signature anyone can make, and pub = 1
-python3 - "$ROOT/HerraduraCli" "$F" <<'PY'
+python3 - "$ROOT/src/python" "$F" <<'PY'
 import os, sys
 sys.path.insert(0, sys.argv[1])
 F = sys.argv[2]
 from codec import der_int, der_seq, der_parse_seq, pem_wrap, pem_unwrap, pack_poly, unpack_poly
-import herradura as H
+import herradura_cli as H
 from primitives import BitArray, gf_pow, fscx_revolve, hpks_nl_challenge
 n = 256
 def load(fx):
@@ -228,12 +228,12 @@ done
 
 # The forgery must be a real one, or the case above proves nothing: the same
 # signature verifies under pub = 1 by the raw Schnorr equation.
-python3 - "$ROOT/HerraduraCli" "$F" <<'PY' && pass "control: the forged signature satisfies g^s * 1^e == R" || fail "control: the forged signature is not a forgery"
+python3 - "$ROOT/src/python" "$F" <<'PY' && pass "control: the forged signature satisfies g^s * 1^e == R" || fail "control: the forged signature is not a forgery"
 import os, sys
 sys.path.insert(0, sys.argv[1])
 from codec import der_parse_seq, pem_unwrap
 from primitives import gf_pow, gf_mul
-import herradura as H
+import herradura_cli as H
 for algo in ('hpks', 'hpks-nl'):
     _, d = pem_unwrap(open(os.path.join(sys.argv[2], f'forged_{algo}.pem')).read())
     s, R, e, n = der_parse_seq(d)

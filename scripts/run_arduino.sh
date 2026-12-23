@@ -7,13 +7,13 @@
 # Dependencies:
 #   simavr   — sudo apt-get install -y simavr
 #
-# Build first with: ./build_arduino.sh
+# Build first with: ./scripts/build_arduino.sh
 #
 # Usage:
-#   ./run_arduino.sh                   # run every demo, then the tests
-#   ./run_arduino.sh suite             # run every demo (demos/arduino/*, TODO #425)
-#   ./run_arduino.sh suite hpks        # run the named demo(s) only
-#   ./run_arduino.sh tests             # run tests only
+#   ./scripts/run_arduino.sh                   # run every demo, then the tests
+#   ./scripts/run_arduino.sh suite             # run every demo (src/arduino/*, TODO #425)
+#   ./scripts/run_arduino.sh suite hpks        # run the named demo(s) only
+#   ./scripts/run_arduino.sh tests             # run tests only
 #
 # TIMEOUT (default 90s): the firmware loops forever, so simavr never exits on
 # its own.  Set TIMEOUT=0 to disable (Ctrl-C to stop).  A demo is stopped at
@@ -21,10 +21,11 @@
 # timeouts; TIMEOUT still bounds one that never prints one.
 #
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."   # the repo root: scripts/ is one level down (TODO #472)
 
-DEMO_DIR="demos/arduino"
-TESTS_ELF="CryptosuiteTests/Herradura_tests_avr.elf"
+DEMO_DIR="src/arduino"   # one sketch directory per demo
+DEMO_BIN_DIR="bin/demos"
+TESTS_ELF="bin/herradura_tests_avr.elf"
 MCU="atmega2560"
 FREQ="16000000"
 TIMEOUT="${TIMEOUT:-90}"
@@ -79,7 +80,7 @@ run_elf() {
     local LABEL="$2"
     local GATE="${3:-nogate}"
     if [ ! -f "${ELF}" ]; then
-        echo "ERROR: ${ELF} not found — run ./build_arduino.sh first."
+        echo "ERROR: ${ELF} not found — run ./scripts/build_arduino.sh first."
         exit 1
     fi
     echo "=== Arduino (ATmega2560) — ${LABEL} ===" >&2
@@ -106,9 +107,9 @@ run_elf() {
 # nothing the first did not.
 run_demo() {
     local NAME="$1"
-    local ELF="${DEMO_DIR}/${NAME}/${NAME}_avr.elf"
+    local ELF="${DEMO_BIN_DIR}/${NAME}_avr.elf"
     if [ ! -f "${ELF}" ]; then
-        echo "ERROR: ${ELF} not found — run ./build_arduino.sh first."
+        echo "ERROR: ${ELF} not found — run ./scripts/build_arduino.sh first."
         exit 1
     fi
     echo "=== Arduino (ATmega2560) — demo ${NAME} ===" >&2

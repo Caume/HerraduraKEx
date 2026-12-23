@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_key_params.sh — TODO #379: genpkey's key parameter sets.
+# tests/cli/test_key_params.sh — TODO #379: genpkey's key parameter sets.
 #
 # Every key size `genpkey` makes now comes from one curated table,
 # spec/generate_spec.py's key parameter sets, generated into all four CLIs.  A
@@ -30,19 +30,19 @@
 # Each refusal must exit 1 or 2 with its message, write no output and not crash.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 hkx_require_built c go java
 
 declare -A CLI=(
-    [py]="python3 $ROOT/HerraduraCli/herradura.py"
-    [c]="$ROOT/HerraduraCli/herradura_cli"
-    [go]="$ROOT/HerraduraCli/herradura_cli_go"
-    [java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    [py]="python3 $ROOT/src/python/herradura_cli.py"
+    [c]="$ROOT/bin/herradura_c"
+    [go]="$ROOT/bin/herradura_go"
+    [java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 )
 LANGS=(py c go java)
-bash "$ROOT/bindings/java/build.sh" >/dev/null 2>&1
+bash "$ROOT/scripts/build_java.sh" >/dev/null 2>&1
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT

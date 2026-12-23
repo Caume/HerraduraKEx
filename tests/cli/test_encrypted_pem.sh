@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_encrypted_pem.sh — TODO #166: passphrase-encrypted private-key PEM export.
+# tests/cli/test_encrypted_pem.sh — TODO #166: passphrase-encrypted private-key PEM export.
 #
 # Verifies: (1) genpkey --passphrase produces a distinctly-labeled encrypted PEM;
 # (2) using it directly (without decrypting) fails cleanly with a helpful message rather
@@ -10,7 +10,7 @@
 # (hkex-rnl, larger DER payload than hkex-gf).
 set -euo pipefail
 
-CLI="python3 $(dirname "$0")/../HerraduraCli/herradura.py"
+CLI="python3 $(dirname "$0")/../../src/python/herradura_cli.py"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

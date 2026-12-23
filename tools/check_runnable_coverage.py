@@ -6,7 +6,7 @@ WHY THIS IS A DIFFERENT PREDICATE FROM ci.yml's HARNESS COVERAGE GUARD.  That
 guard matches a harness by FILENAME PATTERN -- `test_*.py`, `*_test.py`,
 `*_test.go` -- and TODO #325 stated the limit that leaves: "a harness named by
 none of the patterns stays invisible -- a main() in a file called something
-else, a shell script outside CliTest/."  #326 closed the shell-script half by
+else, a shell script outside tests/cli/."  #326 closed the shell-script half by
 census.  This is the main() half.  `hello_herradura.go` says exactly what it is
 and matches no test pattern, so no widening of that list could ever reach it;
 the predicate that reaches it is the ENTRY POINT.

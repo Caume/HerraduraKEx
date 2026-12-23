@@ -400,8 +400,8 @@ def section3(Q):
 
 KECCAK_RC = re.compile(r"0x8000000080008008|0x800000000000808[Aa]|0x0000000000008082|"
                        r"keccak_?f(?:1600)?|KeccakF|sha3_?(?:256|512)|shake_?256|SHAKE256", re.I)
-SHIPPED = ["herradura.h", "Herradura cryptographic suite.py", "herradura/herradura.go",
-           "bindings/java/herradurakex"]
+SHIPPED = ["src/c/herradura.h", "src/python/herradura_suite.py", "src/go/herradura/herradura.go",
+           "src/java/herradurakex"]
 
 
 def shipped_texts():

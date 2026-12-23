@@ -1,4 +1,4 @@
-# HerraduraCli/codec.py — PEM and minimal DER codec
+# src/python/codec.py — PEM and minimal DER codec
 # No external dependencies; uses only base64 from stdlib.
 import base64
 
@@ -132,7 +132,7 @@ def der_seq(*items: bytes) -> bytes:
     return b'\x30' + _encode_length(len(body)) + body
 
 
-# Set by HerraduraCli/herradura.py to its generated field check (TODO #372
+# Set by src/python/herradura_cli.py to its generated field check (TODO #372
 # widths, #373 encodings and value rules), so the decoders here hold each
 # field to the same rules as the CLI's own loader.  Called as
 # FIELD_CAPS_CHECK(label, ints, enc), enc from der_scan.  None when codec is

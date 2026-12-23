@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_java_pake_interop.sh — TODO #203: Java <-> Python CLI
+# tests/cli/test_java_pake_interop.sh — TODO #203: Java <-> Python CLI
 # interop for aPAKE (pake-register / pake-demo), mirroring test_pake.sh's
 # pattern. There is no cross-language pake-login flow upstream (pake-demo
 # runs both sides locally in one call, matching the Python reference's own
@@ -9,18 +9,18 @@
 # rejects the wrong one.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 # TODO #370: no JDK is a run that did not happen, not a pass (exit 2;
 # HKX_ALLOW_SKIP=1 to override).
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 hkx_require_built java
 
-bash bindings/java/build.sh >/dev/null
+bash scripts/build_java.sh >/dev/null
 
-CLI_JAVA="java -cp bindings/java herradurakex.HerraduraCli"
-CLI_PY="python3 $ROOT/HerraduraCli/herradura.py"
+CLI_JAVA="java -cp bin/java herradurakex.HerraduraCli"
+CLI_PY="python3 $ROOT/src/python/herradura_cli.py"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
@@ -42,8 +42,8 @@ $CLI_JAVA pake-register --key "$TMP/jk.pem" --username alice --password "correct
 set +e
 python3 - "$TMP/jrec.pem" >/dev/null 2>&1 <<'EOF'
 import sys
-sys.path.insert(0, "HerraduraCli")
-from herradura import _load_pake_record
+sys.path.insert(0, "src/python")
+from herradura_cli import _load_pake_record
 _load_pake_record(sys.argv[1])
 EOF
 check "aPAKE: Java pake-register record decodes under Python" $?
@@ -64,8 +64,8 @@ public class DecPake {
     }
 }
 EOF
-javac -cp bindings/java -d "$TMP" "$TMP/DecPake.java" >/dev/null 2>&1
-java -cp "bindings/java:$TMP" DecPake "$TMP/prec.pem" >/dev/null 2>&1
+javac -cp bin/java -d "$TMP" "$TMP/DecPake.java" >/dev/null 2>&1
+java -cp "bin/java:$TMP" DecPake "$TMP/prec.pem" >/dev/null 2>&1
 check "aPAKE: Python pake-register record decodes under Java" $?
 set -e
 

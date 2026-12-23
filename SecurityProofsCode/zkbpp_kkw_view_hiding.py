@@ -71,7 +71,7 @@ SEP = "=" * 74
 
 
 def _load_suite():
-    path = os.path.join(_ROOT, "Herradura cryptographic suite.py")
+    path = os.path.join(_ROOT, "src/python/herradura_suite.py")
     spec = importlib.util.spec_from_file_location("hsuite", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -674,12 +674,12 @@ def section6():
     # (a) ZKB++ does not carry its own circuit in C or Go, so ZKBoo's pinned
     #     row covers its masking term too.  Scoped to the prover's BODY:
     #     an unscoped grep would match the ZKBoo prover further up the file.
-    c_src = open(os.path.join(_ROOT, "herradura.h")).read()
+    c_src = open(os.path.join(_ROOT, "src", "c", "herradura.h")).read()
     c_body = _body(c_src, r"static ZkpNlPpRound \*zkp_nl_pp_prove\(",
                    r"\n(static|/\*\*|[A-Za-z_].*\n\{)")
     checks.append(("C   zkp_nl_pp_prove calls the shared zkp_nl_eval_3p",
                    bool(c_body) and "zkp_nl_eval_3p" in c_body))
-    go_src = open(os.path.join(_ROOT, "herradura", "herradura.go")).read()
+    go_src = open(os.path.join(_ROOT, "src", "go", "herradura", "herradura.go")).read()
     go_body = _body(go_src, r"func ZkpNlProvepp\(", r"\nfunc ")
     checks.append(("Go  ZkpNlProvepp calls the shared zkpNlEvalCircuit",
                    bool(go_body) and "zkpNlEvalCircuit" in go_body))

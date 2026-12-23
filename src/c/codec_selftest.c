@@ -1,9 +1,9 @@
-/* HerraduraCli/codec_selftest.c — runs herradura_codec.h's self-test (TODO #401)
+/* src/c/codec_selftest.c — runs herradura_codec.h's self-test (TODO #401)
  *
  * herradura_codec_selftest() checks base64, the #398 base64 grammar, DER, PEM
  * wrap/unwrap and the #400 framing table with assert().  Before #401 nothing
- * compiled it.  build_c.sh builds this driver as HerraduraCli/codec_selftest_c
- * and build_c_sanitize.sh as codec_selftest_asan; ci.yml runs the first in
+ * compiled it.  scripts/build_c.sh builds this driver as bin/codec_selftest_c
+ * and scripts/build_c_sanitize.sh as codec_selftest_c_asan; ci.yml runs the first in
  * native-c and the second in sanitizers.
  *
  * Every check is an assert, several with the call under test inside it, so an

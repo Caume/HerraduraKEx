@@ -1,4 +1,4 @@
-# CliTest/lib_dfr.sh — shared QC-MDPC decoding-failure-rate (DFR) retry policy.
+# tests/cli/lib_dfr.sh — shared QC-MDPC decoding-failure-rate (DFR) retry policy.
 # TODO #221; the policy itself was established by TODO #195 and rewritten by
 # TODO #235.
 #

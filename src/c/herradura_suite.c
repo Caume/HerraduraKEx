@@ -99,7 +99,7 @@
     parameters and step counts scale automatically.
 */
 
-/* Build: gcc -O2 -o "Herradura cryptographic suite" "Herradura cryptographic suite.c" */
+/* Build: ./scripts/build_c.sh, or gcc -O2 -o bin/herradura_suite_c src/c/herradura_suite.c */
 
 #include "herradura.h"
 #include <stdarg.h>
@@ -114,7 +114,7 @@
  * branches.  A text gate on that prefix would either miss failures or
  * false-positive on expected ones.
  *
- * The fix mirrors CryptosuiteTests/Herradura_tests.c (TODO #233): every
+ * The fix mirrors tests/suite/herradura_tests.c (TODO #233): every
  * genuine-failure branch is rewritten to go through printf() carrying an
  * explicit "[FAIL]" marker, scanned here exactly as that harness scans it,
  * so this demo now exits non-zero on a wrong verdict, not only on a crash.
@@ -262,7 +262,7 @@ static uint32_t hpke_stern_f_decap_32(uint32_t seed, uint16_t ct)
  * one": a weight-2 code of length 32 with a 16-bit syndrome is NOT uniquely
  * decodable, so the second case is the parameters being ambiguous, not a
  * failure.  The mirror of Python's stern_f_first_preimage, and the same
- * distinction test [18] draws in CryptosuiteTests/.  Returns 0 (never a valid
+ * distinction test [18] draws in tests/suite/.  Returns 0 (never a valid
  * weight-2 vector) when no preimage exists at all, which IS a decoder failure. */
 static uint32_t stern32_first_preimage(uint32_t seed, uint16_t ct)
 {
@@ -1116,7 +1116,7 @@ int main(void)
     explicit_bzero(&preshared, sizeof(preshared));
 
     /* Failure gate (TODO #259).  Return non-zero if any check reported
-     * [FAIL], mirroring CryptosuiteTests/Herradura_tests.c's TODO #233 gate. */
+     * [FAIL], mirroring tests/suite/herradura_tests.c's TODO #233 gate. */
     if (g_failures) {
         int k, shown = g_failures < HFAIL_KEEP ? g_failures : HFAIL_KEEP;
         fprintf(stdout, "\n*** FAILED: %d check(s) reported [FAIL] ***\n",

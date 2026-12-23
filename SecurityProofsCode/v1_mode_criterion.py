@@ -88,7 +88,7 @@ def check(cond, what):
 
 
 def _suite():
-    p = os.path.join(ROOT, "Herradura cryptographic suite.py")
+    p = os.path.join(ROOT, "src/python/herradura_suite.py")
     spec = importlib.util.spec_from_file_location("_suite", p)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)

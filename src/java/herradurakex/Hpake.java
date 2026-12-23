@@ -16,7 +16,7 @@ import java.util.List;
  * {@code oprf_key}) to run an offline dictionary attack, unlike a plain
  * salted-hash PAKE.
  *
- * Byte-for-byte port of "Herradura cryptographic suite.py"'s
+ * Byte-for-byte port of "src/python/herradura_suite.py"'s
  * {@code _hpake_derive_zkp_witness}/{@code _hpake_rnl_kdf}/
  * {@code hpake_register}/{@code hpake_login_demo}.
  *

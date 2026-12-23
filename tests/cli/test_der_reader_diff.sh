@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# CliTest/test_der_reader_diff.sh — TODO #404: the four DER parsers, compared on
+# tests/cli/test_der_reader_diff.sh — TODO #404: the four DER parsers, compared on
 # generated input.
 #
 # test_pem_reader_diff.sh (TODO #403) holds the PEM readers to one verdict; this
 # does the same for the DER SEQUENCE-of-INTEGERs parser behind them.  The same
-# generated inputs (Fuzz/der_diff/gen_cases.py: SEQUENCEs built to straddle the
+# generated inputs (tests/fuzz/der_diff/gen_cases.py: SEQUENCEs built to straddle the
 # length, tag, sign and trailing-byte rules, and byte edits of the DER in every
-# KAT PEM) go to one driver per language (Fuzz/der_diff/), each running its
+# KAT PEM) go to one driver per language (tests/fuzz/der_diff/), each running its
 # CLI's generic DER steps in process.  The test fails when two parsers:
 #   * give an input different verdicts (one accepts, another refuses),
 #   * accept it with different values, encoded widths or leads (TODO #373), or
@@ -31,7 +31,7 @@
 # seed) size the run.  Claimed by ci.yml's cross-lang-compat job.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -43,16 +43,16 @@ fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
 # ── the drivers ───────────────────────────────────────────────────────────────
 declare -A RUN=()
-RUN[py]="python3 $ROOT/Fuzz/der_diff/der_diff_py.py"
-if command -v gcc >/dev/null 2>&1 && gcc -O2 -o "$TMP/der_diff_c" Fuzz/der_diff/der_diff_c.c; then
+RUN[py]="python3 $ROOT/tests/fuzz/der_diff/der_diff_py.py"
+if command -v gcc >/dev/null 2>&1 && gcc -O2 -o "$TMP/der_diff_c" tests/fuzz/der_diff/der_diff_c.c; then
     RUN[c]="$TMP/der_diff_c"
 else echo "NOTE: C driver not built (gcc absent or the build failed)"; fi
-if command -v go >/dev/null 2>&1 && go build -buildvcs=false -o "$TMP/der_diff_go" ./Fuzz/der_diff/go/; then
+if command -v go >/dev/null 2>&1 && go build -buildvcs=false -o "$TMP/der_diff_go" ./tests/fuzz/der_diff/go/; then
     RUN[go]="$TMP/der_diff_go"
 else echo "NOTE: Go driver not built (go absent or the build failed)"; fi
-if command -v javac >/dev/null 2>&1 && bash bindings/java/build.sh >/dev/null \
-   && javac -cp bindings/java -d "$TMP" Fuzz/der_diff/herradurakex/DerDiff.java; then
-    RUN[java]="java -cp $ROOT/bindings/java:$TMP herradurakex.DerDiff"
+if command -v javac >/dev/null 2>&1 && bash scripts/build_java.sh >/dev/null \
+   && javac -cp bin/java -d "$TMP" tests/fuzz/der_diff/herradurakex/DerDiff.java; then
+    RUN[java]="java -cp $ROOT/bin/java:$TMP herradurakex.DerDiff"
 else echo "NOTE: Java driver not built (javac absent or the build failed)"; fi
 LANGS=()
 for l in go c py java; do [ -n "${RUN[$l]:-}" ] && LANGS+=("$l"); done
@@ -65,7 +65,7 @@ fi
 
 # ── run every seed through every parser ───────────────────────────────────────
 for seed in $SEEDS; do
-    python3 Fuzz/der_diff/gen_cases.py "$seed" "$COUNT" > "$TMP/cases_$seed.hex"
+    python3 tests/fuzz/der_diff/gen_cases.py "$seed" "$COUNT" > "$TMP/cases_$seed.hex"
     for l in "${LANGS[@]}"; do
         if ! ${RUN[$l]} < "$TMP/cases_$seed.hex" > "$TMP/out_${seed}_$l" 2> "$TMP/err_$l"; then
             fail "seed $seed: the $l driver exited non-zero: $(head -c 300 "$TMP/err_$l")"
@@ -159,13 +159,13 @@ fi
 
 # ── CLI cells: past item 16, a length past 2^31, and section 10.2's refusals ──
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x HerraduraCli/herradura_cli ]    && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x HerraduraCli/herradura_cli_go ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
-[ -n "${RUN[java]:-}" ] && CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x bin/herradura_c ]    && CLI[c]="$ROOT/bin/herradura_c"
+[ -x bin/herradura_go ] && CLI[go]="$ROOT/bin/herradura_go"
+[ -n "${RUN[java]:-}" ] && CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 python3 - "$TMP" <<'PYEOF'
 import os, sys
-sys.path.insert(0, os.path.join(os.getcwd(), 'HerraduraCli'))
+sys.path.insert(0, os.path.join(os.getcwd(), 'src/python'))
 import codec
 t, lab = sys.argv[1], 'HERRADURA HKEX-GF PRIVATE KEY'
 def put(name, der, label=lab):

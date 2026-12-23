@@ -1,10 +1,10 @@
-# HerraduraCli/primitives.py — loads the Herradura suite and re-exports symbols (v1.9.15)
+# src/python/primitives.py — loads the Herradura suite and re-exports symbols (v1.9.15)
 # Uses importlib.util to load a file with spaces in its name without renaming it.
 import importlib.util
 import os
 
 _SUITE_PATH = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), '..', 'Herradura cryptographic suite.py')
+    os.path.join(os.path.dirname(__file__), 'herradura_suite.py')
 )
 
 

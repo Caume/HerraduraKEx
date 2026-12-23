@@ -88,14 +88,14 @@ def _load(name, path):
 
 
 def _src(rel):
-    """A file's text.  A 32-bit target (demos/arm, demos/i386, demos/arduino) is
+    """A file's text.  A 32-bit target (src/arm, src/i386, src/arduino) is
     read as its shared core followed by every one-algorithm program, in name
     order: TODO #425 split each single-file suite that way, and the sites a
     check counts sit in both halves."""
     path = os.path.join(ROOT, rel)
     if os.path.isdir(path):
-        core = {"demos/arm": "core.s", "demos/i386": "core.asm",
-                "demos/arduino": "libraries/Herradura32/src/Herradura32.h"}[rel]
+        core = {"src/arm": "core.s", "src/i386": "core.asm",
+                "src/arduino": "libraries/Herradura32/src/Herradura32.h"}[rel]
         progs = sorted(glob.glob(os.path.join(path, "*.s" if rel.endswith("arm") else "*.asm"))
                        if not rel.endswith("arduino") else glob.glob(os.path.join(path, "*", "*.ino")))
         files = [os.path.join(path, core)] + [p for p in progs if not p.endswith(core)]
@@ -107,22 +107,22 @@ def _src(rel):
 # ═══════════════════════════════════════════════════════════════════════════
 # The census
 # ═══════════════════════════════════════════════════════════════════════════
-FILES = (["herradura.h", "herradura/herradura.go", "Herradura cryptographic suite.py",
-          "Herradura cryptographic suite.c", "Herradura cryptographic suite.go",
-          "HerraduraCli/herradura_cli.c", "HerraduraCli/herradura_cli.go",
-          "HerraduraCli/herradura.py", "KAT/generate_kat.py", "KAT/verify_kat.go",
-          "KAT/verify_kat_c.c", "docs/examples/python/hello_herradura.py",
+FILES = (["src/c/herradura.h", "src/go/herradura/herradura.go", "src/python/herradura_suite.py",
+          "src/c/herradura_suite.c", "src/go/herradura_suite.go",
+          "src/c/herradura_cli.c", "src/go/cli/herradura_cli.go",
+          "src/python/herradura_cli.py", "KAT/generate_kat.py", "tests/kat/verify_kat_go.go",
+          "tests/kat/verify_kat_c.c", "docs/examples/python/hello_herradura.py",
           "docs/examples/go/hello_herradura.go", "docs/examples/c/hello_herradura.c"] +
          sorted(os.path.relpath(p, ROOT) for p in
-                glob.glob(os.path.join(ROOT, "bindings/java/herradurakex/*.java"))))
+                glob.glob(os.path.join(ROOT, "src/java/herradurakex/*.java"))))
 
 # TODO #369: HFSCX-256's compression runs v1 inlined on 64-bit words.  The
 # Python helper takes the step count as an argument, so it is censused as a call;
 # the C, Go and Java helpers hold it in their loop bound, which INLINED_V1 reads.
 PY_NAMES = {"nl_fscx_revolve_v1", "_hfscx256_compress"}
-INLINED_V1 = {"herradura.h": "_hfscx256_compress",
-              "herradura/herradura.go": "hfscx256Compress",
-              "bindings/java/herradurakex/Hfscx256.java": "compress"}
+INLINED_V1 = {"src/c/herradura.h": "_hfscx256_compress",
+              "src/go/herradura/herradura.go": "hfscx256Compress",
+              "src/java/herradurakex/Hfscx256.java": "compress"}
 STEP_LOOP = re.compile(r"\bfor\s*\(?\s*(?:int\s+)?step\s*:?=\s*0;\s*step\s*<\s*([^;]+?);")
 CALL = re.compile(r"\b(nl_fscx_revolve_v1_ba|nl_fscx_revolve_v1|NlFscxRevolveV1|"
                   r"nlFscxRevolveV1)\(")
@@ -208,34 +208,34 @@ def census(override=None):
 # (file, function, step expression) -> (count, site).  A site's verdict is in SITES.
 EXPECTED = {
     # ── herradura.h: the library every C caller uses ───────────────────────
-    ("herradura.h", "_hfscx256_compress", "V1_MODE_STEPS"): (1, "hfscx"),
-    ("herradura.h", "hske_nla1_ks_block", "V1_MODE_STEPS"): (1, "a1"),
-    ("herradura.h", "hske_nla1_mac_key", "V1_MODE_STEPS"): (1, "a1"),
-    ("herradura.h", "hske_nla1_encrypt", "3 * base.nbits / 4"): (1, "a1"),
-    ("herradura.h", "_wots_h_ba", "V1_MODE_STEPS"): (1, "wots"),
-    ("herradura.h", "drbg_generate", "I_VALUE"): (1, "drbg"),
-    ("herradura.h", "stern_matrix_row", "n / 4"): (1, "stern_matrix"),
-    ("herradura.h", "ratchet_advance", "1"): (1, "ratchet"),
-    ("herradura.h", "_hpake_rnl_kdf", "KEYBITS / 4"): (1, "rnl_kdf"),
-    ("herradura.h", "qcprf_refill", "I_VALUE"): (1, "qcprf"),
-    # ── herradura/herradura.go ─────────────────────────────────────────────
-    ("herradura/herradura.go", "hfscx256Compress", "V1ModeSteps"): (1, "hfscx"),
-    ("herradura/herradura.go", "HskeNla1KsBlock", "V1ModeSteps"): (1, "a1"),
-    ("herradura/herradura.go", "HskeNla1MacKey", "V1ModeSteps"): (1, "a1"),
-    ("herradura/herradura.go", "HskeNlA1Encrypt", "v1ModeSteps(n)"): (1, "a1"),
-    ("herradura/herradura.go", "wotsH", "v1ModeSteps(n)"): (1, "wots"),
-    ("herradura/herradura.go", "DrbgGenerate", "64"): (1, "drbg"),
-    ("herradura/herradura.go", "SternMatrixRow", "n/4"): (1, "stern_matrix"),
-    ("herradura/herradura.go", "RatchetAdvance", "1"): (1, "ratchet"),
-    ("herradura/herradura.go", "hpakeRnlKdf", "kRaw.Size()/4"): (1, "rnl_kdf"),
-    ("herradura/herradura.go", "word", "256/4"): (1, "qcprf"),
+    ("src/c/herradura.h", "_hfscx256_compress", "V1_MODE_STEPS"): (1, "hfscx"),
+    ("src/c/herradura.h", "hske_nla1_ks_block", "V1_MODE_STEPS"): (1, "a1"),
+    ("src/c/herradura.h", "hske_nla1_mac_key", "V1_MODE_STEPS"): (1, "a1"),
+    ("src/c/herradura.h", "hske_nla1_encrypt", "3 * base.nbits / 4"): (1, "a1"),
+    ("src/c/herradura.h", "_wots_h_ba", "V1_MODE_STEPS"): (1, "wots"),
+    ("src/c/herradura.h", "drbg_generate", "I_VALUE"): (1, "drbg"),
+    ("src/c/herradura.h", "stern_matrix_row", "n / 4"): (1, "stern_matrix"),
+    ("src/c/herradura.h", "ratchet_advance", "1"): (1, "ratchet"),
+    ("src/c/herradura.h", "_hpake_rnl_kdf", "KEYBITS / 4"): (1, "rnl_kdf"),
+    ("src/c/herradura.h", "qcprf_refill", "I_VALUE"): (1, "qcprf"),
+    # ── src/go/herradura/herradura.go ─────────────────────────────────────────────
+    ("src/go/herradura/herradura.go", "hfscx256Compress", "V1ModeSteps"): (1, "hfscx"),
+    ("src/go/herradura/herradura.go", "HskeNla1KsBlock", "V1ModeSteps"): (1, "a1"),
+    ("src/go/herradura/herradura.go", "HskeNla1MacKey", "V1ModeSteps"): (1, "a1"),
+    ("src/go/herradura/herradura.go", "HskeNlA1Encrypt", "v1ModeSteps(n)"): (1, "a1"),
+    ("src/go/herradura/herradura.go", "wotsH", "v1ModeSteps(n)"): (1, "wots"),
+    ("src/go/herradura/herradura.go", "DrbgGenerate", "64"): (1, "drbg"),
+    ("src/go/herradura/herradura.go", "SternMatrixRow", "n/4"): (1, "stern_matrix"),
+    ("src/go/herradura/herradura.go", "RatchetAdvance", "1"): (1, "ratchet"),
+    ("src/go/herradura/herradura.go", "hpakeRnlKdf", "kRaw.Size()/4"): (1, "rnl_kdf"),
+    ("src/go/herradura/herradura.go", "word", "256/4"): (1, "qcprf"),
 }
 
 
 def _fill_expected():
     """Rows read off the census once and pinned; kept apart from the two library
     tables above only to keep those readable."""
-    py, suite = "Herradura cryptographic suite.py", "Herradura cryptographic suite"
+    py = "src/python/herradura_suite.py"
     rows = {
         (py, "hfscx_256", "steps"): (1, "hfscx"),
         (py, "hske_nla1_encrypt", "3 * n // 4"): (1, "a1"),
@@ -248,17 +248,17 @@ def _fill_expected():
         (py, "_hpake_rnl_kdf", "KEYBITS // 4"): (1, "rnl_kdf"),
         (py, "_qcprf_refill", "KEYBITS // 4"): (1, "qcprf"),
         (py, "main", "V1_MODE_STEPS"): (1, "a1"),
-        (suite + ".c", "main", "V1_MODE_STEPS"): (1, "a1"),
-        (suite + ".go", "main", "V1ModeSteps"): (1, "a1"),
-        ("HerraduraCli/herradura.py", "cmd_encfile", "steps"): (2, "a1"),
-        ("HerraduraCli/herradura.py", "cmd_decfile", "steps"): (2, "a1"),
+        ("src/c/herradura_suite.c", "main", "V1_MODE_STEPS"): (1, "a1"),
+        ("src/go/herradura_suite.go", "main", "V1ModeSteps"): (1, "a1"),
+        ("src/python/herradura_cli.py", "cmd_encfile", "steps"): (2, "a1"),
+        ("src/python/herradura_cli.py", "cmd_decfile", "steps"): (2, "a1"),
         ("KAT/generate_kat.py", "rnl_kdf", "KEYBITS // 4"): (1, "rnl_kdf"),
-        ("KAT/verify_kat.go", "verifyRnl", "keyBits/4"): (1, "rnl_kdf"),
+        ("tests/kat/verify_kat_go.go", "verifyRnl", "keyBits/4"): (1, "rnl_kdf"),
         ("docs/examples/python/hello_herradura.py", "<top>", "key_n // 4"):
             (2, "rnl_kdf"),
         ("docs/examples/go/hello_herradura.go", "main", "keyN/4"): (2, "rnl_kdf"),
     }
-    J = "bindings/java/herradurakex/"
+    J = "src/java/herradurakex/"
     rows.update({
         (J + "Hdrbg.java", "generate", "I_VALUE"): (1, "drbg"),
         (J + "HerraduraNl.java", "hskeNlA1Encrypt", "3 * base.size() / 4"): (1, "a1"),
@@ -329,9 +329,9 @@ def section_1():
     check(not new, "no v1 call outside the table (%d new: %s)" % (len(new), new[:4]))
     check(not gone, "every tabled call is still there (%d gone: %s)" % (len(gone), gone[:4]))
     check(not moved, "every row's call count holds (%s)" % moved[:4])
-    ports = {f.split("/")[0] if f.startswith("bindings") else f for f, _, _ in got}
-    check(len(rows) >= 50 and {"herradura.h", "herradura/herradura.go",
-                               "Herradura cryptographic suite.py", "bindings"} <= ports,
+    ports = {"src/java" if f.startswith("src/java/") else f for f, _, _ in got}
+    check(len(rows) >= 50 and {"src/c/herradura.h", "src/go/herradura/herradura.go",
+                               "src/python/herradura_suite.py", "src/java"} <= ports,
           "the census reaches all four ports (%d calls)" % len(rows))
     bad = [(k, v[1]) for k, v in EXPECTED.items()
            if (SITES[v[1]][1] == "n/4") != (k[2] in N4) and SITES[v[1]][1] != "1"]
@@ -339,7 +339,7 @@ def section_1():
           "sites take an n/4 expression, 3n/4 sites do not (%s)" % bad[:3])
     check(all(k[2] == "1" for k, v in EXPECTED.items() if v[1] == "ratchet"),
           "the ratchet's rows take 1 round")
-    H = "herradura.h"
+    H = "src/c/herradura.h"
     inj = _src(H).replace("static void qcprf_refill(",
                           "static void _probe(BitArray *o, const BitArray *a)\n"
                           "{ nl_fscx_revolve_v1_ba(o, a, a, I_VALUE); }\n"
@@ -422,7 +422,7 @@ def section_3():
 
 def section_7():
     rule("§7  The second pass: the two owed sites leave v1 for HFSCX-256-DS")
-    S = _load("_suite348", os.path.join(ROOT, "Herradura cryptographic suite.py"))
+    S = _load("_suite348", os.path.join(ROOT, "src/python/herradura_suite.py"))
     BA, n = S.BitArray, 256
     W = {0, 1 << (n - 2), 1 << (n - 1), 3 << (n - 2)}
     check(set(B_SETTER) == set(SITES) and not any(
@@ -463,22 +463,22 @@ def section_7():
     d = S.hfscx_256(bytes([0x31, 4]) + x1.bytes + x2.bytes)
     check(S._stern_hash(n, x1, x2, ds=4).uint == int.from_bytes(d, "big"),
           "_stern_hash is HFSCX-256(0x31 || ds || items)")
-    src = {k: _src(k) for k in ("herradura.h", "herradura/herradura.go",
-                                "Herradura cryptographic suite.py",
-                                "bindings/java/herradurakex/HerraduraNl.java",
-                                "bindings/java/herradurakex/Stern.java")}
-    check("hfscx_256_ds(HPKS_NL_DS_CHALLENGE," in src["herradura.h"]
-          and "hfscx_256_ds(STERN_DS_HASH," in src["herradura.h"]
-          and "Hfscx256DS(hpksNlDsChallenge," in src["herradura/herradura.go"]
-          and "Hfscx256DS(sternDsHash," in src["herradura/herradura.go"]
-          and "hfscx_256_ds(_HPKS_NL_DS_CHALLENGE," in src["Herradura cryptographic suite.py"]
-          and "hfscx_256_ds(_STERN_DS_HASH," in src["Herradura cryptographic suite.py"]
-          and "hashDs(HPKS_NL_DS_CHALLENGE," in src["bindings/java/herradurakex/HerraduraNl.java"]
-          and "hashDs(HerraduraNl.STERN_DS_HASH," in src["bindings/java/herradurakex/Stern.java"],
+    src = {k: _src(k) for k in ("src/c/herradura.h", "src/go/herradura/herradura.go",
+                                "src/python/herradura_suite.py",
+                                "src/java/herradurakex/HerraduraNl.java",
+                                "src/java/herradurakex/Stern.java")}
+    check("hfscx_256_ds(HPKS_NL_DS_CHALLENGE," in src["src/c/herradura.h"]
+          and "hfscx_256_ds(STERN_DS_HASH," in src["src/c/herradura.h"]
+          and "Hfscx256DS(hpksNlDsChallenge," in src["src/go/herradura/herradura.go"]
+          and "Hfscx256DS(sternDsHash," in src["src/go/herradura/herradura.go"]
+          and "hfscx_256_ds(_HPKS_NL_DS_CHALLENGE," in src["src/python/herradura_suite.py"]
+          and "hfscx_256_ds(_STERN_DS_HASH," in src["src/python/herradura_suite.py"]
+          and "hashDs(HPKS_NL_DS_CHALLENGE," in src["src/java/herradurakex/HerraduraNl.java"]
+          and "hashDs(HerraduraNl.STERN_DS_HASH," in src["src/java/herradurakex/Stern.java"],
           "all four ports hash both sites with HFSCX-256-DS under tags 0x30 / 0x31")
-    T32 = ["demos/arm", "CryptosuiteTests/Herradura_tests.s",
-           "demos/i386", "CryptosuiteTests/Herradura_tests.asm",
-           "demos/arduino", "CryptosuiteTests/Herradura_tests.ino"]
+    T32 = ["src/arm", "tests/suite/herradura_tests.s",
+           "src/i386", "tests/suite/herradura_tests.asm",
+           "src/arduino", "tests/suite/herradura_tests.ino"]
     bad = []
     for f in T32:
         t = _src(f)

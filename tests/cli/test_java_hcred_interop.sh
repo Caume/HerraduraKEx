@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# CliTest/test_java_hcred_interop.sh — TODO #202: Java <-> Python CLI
+# tests/cli/test_java_hcred_interop.sh — TODO #202: Java <-> Python CLI
 # interop for HCRED (hybrid Ring-LWR + Stern-F credential), mirroring
 # test_java_stern_interop.sh's pattern. Uses small ZKBoo/Stern-F round
 # counts (8) for CI speed — production defaults (219) are exercised
 # manually/interactively, not in this smoke test.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 # TODO #370: no JDK is a run that did not happen, not a pass (exit 2;
 # HKX_ALLOW_SKIP=1 to override).
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 hkx_require_built java
 
-bash bindings/java/build.sh >/dev/null
+bash scripts/build_java.sh >/dev/null
 
-CLI_JAVA="java -cp bindings/java herradurakex.HerraduraCli"
-CLI_PY="python3 $ROOT/HerraduraCli/herradura.py"
+CLI_JAVA="java -cp bin/java herradurakex.HerraduraCli"
+CLI_PY="python3 $ROOT/src/python/herradura_cli.py"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

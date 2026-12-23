@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_threshold_nonce_burn.sh -- TODO #461: threshold-respond consumes
+# tests/cli/test_threshold_nonce_burn.sh -- TODO #461: threshold-respond consumes
 # its nonce, in all four CLIs.
 #
 # Two partials s = k - x*mu*e under one nonce k and two challenges give
@@ -25,24 +25,24 @@
 #      s_i = k_j1 + b_i*k_j2 - x*mu*e_i has three unknowns.  This shows the
 #      property the burn protects is real, so the refusals above test it.
 #
-# Needs the C and Go CLIs built (./build_c.sh, ./build_go.sh); Java runs when a
+# Needs the C and Go CLIs built (./scripts/build_c.sh, ./scripts/build_go.sh); Java runs when a
 # JDK is installed and is reported n/a otherwise.
 set -euo pipefail
 
 SCRIPT_DIR="$(dirname "$0")"
-ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 . "$SCRIPT_DIR/lib_build.sh"
 hkx_require_built c go
 
 declare -A CLI=(
-    [py]="python3 $ROOT/HerraduraCli/herradura.py"
-    [c]="$ROOT/HerraduraCli/herradura_cli"
-    [go]="$ROOT/HerraduraCli/herradura_cli_go"
+    [py]="python3 $ROOT/src/python/herradura_cli.py"
+    [c]="$ROOT/bin/herradura_c"
+    [go]="$ROOT/bin/herradura_go"
 )
 LANGS=(py c go)
 if command -v javac >/dev/null 2>&1; then
-    bash "$ROOT/bindings/java/build.sh" >/dev/null 2>&1
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    bash "$ROOT/scripts/build_java.sh" >/dev/null 2>&1
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
     LANGS+=(java)
 else
     echo "n/a: javac not found -- Java's rows did not run"
@@ -198,8 +198,8 @@ if [ "$RC" -ne 0 ] || [ "$RC2" -ne 0 ]; then
 else
     VERDICT=$(python3 -I - "$ROOT" "$d" "$TMP/ka.pem" "$TMP" <<'PY'
 import math, os, sys
-sys.path.insert(0, os.path.join(sys.argv[1], "HerraduraCli"))
-import herradura as H
+sys.path.insert(0, os.path.join(sys.argv[1], "src/python"))
+import herradura_cli as H
 d, key, tmp = sys.argv[2], sys.argv[3], sys.argv[4]
 rd = lambda p: H._read_pem_text(os.path.join(d, p))
 R1s, R2s, pubs, n = H._hpkst_load_commits('control', [os.path.join(d, c) for c in ("ca.pem", "cb.pem")])

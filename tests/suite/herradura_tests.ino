@@ -9,7 +9,7 @@
     Target: Any Arduino board with Serial support.
     Upload via Arduino IDE. Monitor at 9600 baud.
 
-    v1.9.117: ported tests [13]-[17] from Herradura_tests.s/.asm (TODO #147),
+    v1.9.117: ported tests [13]-[17] from herradura_tests.s/.asm (TODO #147),
     at the same reduced 32-bit parameters already used for the other tests.
       - [13] HPKS-Stern-Ring ring-sign+verify, k=2, N=32, rounds=4 (one Stern
         proof over the ring since TODO #424; was the OR-composition).
@@ -1331,8 +1331,8 @@ void loop() {
     test_v2_weak_key_reject();
 
     /* TODO #234: the firmware never exits -- simavr runs it under `timeout`
-       and run_arduino.sh discards the status -- so the gate has to travel out
-       over the UART.  run_arduino.sh fails the job on a FAILED line, and also
+       and scripts/run_arduino.sh discards the status -- so the gate has to travel out
+       over the UART.  scripts/run_arduino.sh fails the job on a FAILED line, and also
        on the OK line never arriving, which is what a hang or a reset before
        the end of a pass looks like. */
     if (g_failures) {

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# CliTest/test_pem_reader_diff.sh — TODO #403: the four PEM readers, compared on
+# tests/cli/test_pem_reader_diff.sh — TODO #403: the four PEM readers, compared on
 # generated input.
 #
 # SPEC.md §10.1 says every reader gives a file the same verdict: the same label
 # and DER bytes, or the same refusal text.  test_malformed_pem_matrix.sh checks
-# that on ~100 hand-picked files; the fuzz harnesses in Fuzz/ check only that a
+# that on ~100 hand-picked files; the fuzz harnesses in tests/fuzz/ check only that a
 # reader does not crash, and none covered Java.  This script feeds the SAME
-# generated inputs (Fuzz/pem_diff/gen_cases.py: structured blocks straddling
+# generated inputs (tests/fuzz/pem_diff/gen_cases.py: structured blocks straddling
 # each §10.1 rule, and byte-level mutations of every KAT/pem/*.pem) to one small
-# driver per language (Fuzz/pem_diff/), each calling its reader in process on
+# driver per language (tests/fuzz/pem_diff/), each calling its reader in process on
 # the bytes as that CLI reads a file, and fails on any case where two disagree.
 #
 # A differential cannot see a rule all four readers get wrong the same way
@@ -29,7 +29,7 @@
 # Claimed by ci.yml's cross-lang-compat job (gcc, Go and a JDK installed).
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -41,16 +41,16 @@ fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
 # ── the drivers ───────────────────────────────────────────────────────────────
 declare -A RUN=()
-RUN[py]="python3 $ROOT/Fuzz/pem_diff/pem_diff_py.py"
-if command -v gcc >/dev/null 2>&1 && gcc -O2 -o "$TMP/pem_diff_c" Fuzz/pem_diff/pem_diff_c.c; then
+RUN[py]="python3 $ROOT/tests/fuzz/pem_diff/pem_diff_py.py"
+if command -v gcc >/dev/null 2>&1 && gcc -O2 -o "$TMP/pem_diff_c" tests/fuzz/pem_diff/pem_diff_c.c; then
     RUN[c]="$TMP/pem_diff_c"
 else echo "NOTE: C driver not built (gcc absent or the build failed)"; fi
-if command -v go >/dev/null 2>&1 && go build -buildvcs=false -o "$TMP/pem_diff_go" ./Fuzz/pem_diff/go/; then
+if command -v go >/dev/null 2>&1 && go build -buildvcs=false -o "$TMP/pem_diff_go" ./tests/fuzz/pem_diff/go/; then
     RUN[go]="$TMP/pem_diff_go"
 else echo "NOTE: Go driver not built (go absent or the build failed)"; fi
-if command -v javac >/dev/null 2>&1 && bash bindings/java/build.sh >/dev/null \
-   && javac -cp bindings/java -d "$TMP" Fuzz/pem_diff/PemDiff.java; then
-    RUN[java]="java -cp $ROOT/bindings/java:$TMP PemDiff"
+if command -v javac >/dev/null 2>&1 && bash scripts/build_java.sh >/dev/null \
+   && javac -cp bin/java -d "$TMP" tests/fuzz/pem_diff/PemDiff.java; then
+    RUN[java]="java -cp $ROOT/bin/java:$TMP PemDiff"
 else echo "NOTE: Java driver not built (javac absent or the build failed)"; fi
 LANGS=()
 for l in c go py java; do [ -n "${RUN[$l]:-}" ] && LANGS+=("$l"); done
@@ -64,7 +64,7 @@ REF="${LANGS[0]}"
 
 # ── run every seed through every reader ───────────────────────────────────────
 for seed in $SEEDS; do
-    python3 Fuzz/pem_diff/gen_cases.py "$seed" "$COUNT" > "$TMP/cases_$seed.hex"
+    python3 tests/fuzz/pem_diff/gen_cases.py "$seed" "$COUNT" > "$TMP/cases_$seed.hex"
     for l in "${LANGS[@]}"; do
         if ! ${RUN[$l]} < "$TMP/cases_$seed.hex" > "$TMP/out_${seed}_$l" 2> "$TMP/err_$l"; then
             fail "seed $seed: the $l driver exited non-zero: $(head -c 300 "$TMP/err_$l")"

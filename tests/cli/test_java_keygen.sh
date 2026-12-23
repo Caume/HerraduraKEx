@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# CliTest/test_java_keygen.sh — TODO #198: Java CLI (herradurakex.HerraduraCli)
+# tests/cli/test_java_keygen.sh — TODO #198: Java CLI (herradurakex.HerraduraCli)
 # smoke test — generate each classical-quartet key type, assert PEM headers,
 # and exercise pkey --text/--pubout, mirroring test_c_keygen.sh's pattern.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 # TODO #370: no JDK is a run that did not happen, not a pass (exit 2;
 # HKX_ALLOW_SKIP=1 to override).
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 hkx_require_built java
 
-bash bindings/java/build.sh >/dev/null
+bash scripts/build_java.sh >/dev/null
 
-CLI="java -cp bindings/java herradurakex.HerraduraCli"
+CLI="java -cp bin/java herradurakex.HerraduraCli"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

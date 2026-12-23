@@ -10,7 +10,7 @@ import java.util.List;
  * multi-use hash-based signature scheme built on {@link Wots} leaves and
  * an RFC-6962-style Merkle accumulator (TODO #78.J, #97/#102/#120).
  *
- * Byte-for-byte port of "Herradura cryptographic suite.py"'s
+ * Byte-for-byte port of "src/python/herradura_suite.py"'s
  * haccum_leaf / haccum_node / haccum_root / haccum_prove / haccum_verify /
  * hpks_xmss_keygen / hpks_xmss_sign / hpks_xmss_verify. The haccum* methods
  * are {@code public} (TODO #261) so the accumulator is independently usable

@@ -1,4 +1,4 @@
-"""CliTest/wrong_secret/splice.py MODE SRC OUT [DONOR] -- TODO #410.
+"""tests/cli/wrong_secret/splice.py MODE SRC OUT [DONOR] -- TODO #410.
 
 Write a private key whose PUBLIC fields are SRC's and whose secret is not, so
 that whatever it signs or proves claims SRC's statement with a wrong witness:

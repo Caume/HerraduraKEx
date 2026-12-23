@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# CliTest/test_c_encrypt.sh — C CLI: enc/dec round-trips for all encryption algorithms
+# tests/cli/test_c_encrypt.sh — C CLI: enc/dec round-trips for all encryption algorithms
 set -euo pipefail
 
-CLI="$(dirname "$0")/../HerraduraCli/herradura_cli"
+CLI="$(dirname "$0")/../../bin/herradura_c"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

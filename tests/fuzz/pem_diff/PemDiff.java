@@ -1,5 +1,5 @@
-// Fuzz/pem_diff/PemDiff.java — the Java reader's side of the PEM reader
-// differential (TODO #403; CliTest/test_pem_reader_diff.sh drives it).
+// tests/fuzz/pem_diff/PemDiff.java — the Java reader's side of the PEM reader
+// differential (TODO #403; tests/cli/test_pem_reader_diff.sh drives it).
 //
 // stdin: one case per line, the file's bytes in hex.  stdout: one line per
 // case, "OK <label hex> <der hex>" or "ERR <message hex>".  The bytes go to

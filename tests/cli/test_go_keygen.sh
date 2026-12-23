@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# CliTest/test_go_keygen.sh — Go CLI: generate all 8 key types; assert PEM headers
+# tests/cli/test_go_keygen.sh — Go CLI: generate all 8 key types; assert PEM headers
 set -euo pipefail
 
-CLI="$(dirname "$0")/../HerraduraCli/herradura_cli_go"
+CLI="$(dirname "$0")/../../bin/herradura_go"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

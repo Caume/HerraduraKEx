@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""KAT/verify_bitarray_py.py — the Python consumer for KAT/bitarray.json (TODO #314).
+"""tests/kat/verify_bitarray_py.py — the Python consumer for KAT/bitarray.json (TODO #314).
 
 BITARRAY.md is the specification; KAT/generate_bitarray_kat.py carries the
 reference implementation and pins its output; this runs the SHIPPED Python
@@ -20,7 +20,7 @@ the same relationship C and Go's consumers have with it.  What a Python
 consumer cannot do is prove the vector is right; three ports agreeing is what
 does that, and that is the point of the third one.
 
-Run by CliTest/test_kat_vectors.sh.
+Run by tests/cli/test_kat_vectors.sh.
 """
 
 import importlib.util
@@ -28,12 +28,12 @@ import json
 import os
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def _load_suite():
     """The suite filename contains spaces, so importlib rather than import."""
-    path = os.path.join(ROOT, 'Herradura cryptographic suite.py')
+    path = os.path.join(ROOT, 'src/python/herradura_suite.py')
     spec = importlib.util.spec_from_file_location('_suite', path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

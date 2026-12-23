@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_duplex.sh — HSKE-NL-V2-Duplex AEAD enc/dec cross-language interop (TODO #118)
+# tests/cli/test_duplex.sh — HSKE-NL-V2-Duplex AEAD enc/dec cross-language interop (TODO #118)
 # Covers all producer/consumer pairs across the Python, C, Go and (TODO #260,
 # optional) Java CLIs, plus tamper rejection (wrong --ad, wrong key, mutated
 # ciphertext), a multi-block arbitrary-length message, and an empty-plaintext
@@ -8,25 +8,25 @@
 set -euo pipefail
 
 DIR=$(dirname "$0")
-ROOT="$(cd "$DIR/.." && pwd)"
-PY="python3 $DIR/../HerraduraCli/herradura.py"
-C="$DIR/../HerraduraCli/herradura_cli"
-GO="$DIR/../HerraduraCli/herradura_cli_go"
+ROOT="$(cd "$DIR/../.." && pwd)"
+PY="python3 $DIR/../../src/python/herradura_cli.py"
+C="$DIR/../../bin/herradura_c"
+GO="$DIR/../../bin/herradura_go"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 
 # TODO #229: the compiled CLIs are no longer tracked in git, so this guard is
 # live.  It exits non-zero rather than 0 — a skipped run asserted nothing and
-# must not read as a pass.  See CliTest/lib_build.sh.
+# must not read as a pass.  See tests/cli/lib_build.sh.
 . "$(dirname "$0")/lib_build.sh"
 hkx_require_built c go
 
 declare -A CLI=( [py]="$PY" [c]="$C" [go]="$GO" )
 langs="py c go"
 if command -v javac >/dev/null 2>&1; then
-    bash "$ROOT/bindings/java/build.sh" >/dev/null 2>&1
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    bash "$ROOT/scripts/build_java.sh" >/dev/null 2>&1
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
     langs="py c go java"
 else
     echo "NOTE: javac not found — skipping Java's duplex rows"

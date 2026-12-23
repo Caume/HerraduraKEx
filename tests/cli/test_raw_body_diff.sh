@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_raw_body_diff.sh — TODO #406 / #407 / #408 / #409: the four CLIs'
+# tests/cli/test_raw_body_diff.sh — TODO #406 / #407 / #408 / #409: the four CLIs'
 # raw-body PEM readers, compared on generated input.
 #
 # test_pem_reader_diff.sh and test_der_reader_diff.sh (TODO #403, #404) hold the
@@ -15,7 +15,7 @@
 #   ZKP-RNL PROOF                            verify --algo rnl-sigma
 #   HCRED PUBLIC KEY                         cred-issue
 #   HCRED PROOF                              cred-verify
-# on seeded mutations of a fixture of each (Fuzz/raw_body_diff/gen_cases.py:
+# on seeded mutations of a fixture of each (tests/fuzz/raw_body_diff/gen_cases.py:
 # header and per-round length fields set to edge values, truncation, trailing
 # bytes, byte edits).  Each run is OK (for a key, with the hash of what it
 # wrote), FAILED (read, then verification failed) or REFUSED, and the test fails
@@ -52,11 +52,11 @@
 # HKX_RAWDIFF_SEEDS (default "1"), HKX_RAWDIFF_COUNT (mutations per artifact,
 # default 60) and HKX_RAWDIFF_HCPROOF (HCRED proofs, default 6; Python verifies
 # one in about 6 s on an SBC) size the run; HKX_RAWDIFF_C_BIN runs another C
-# build, e.g. HerraduraCli/herradura_cli_asan.  Claimed by ci.yml's
+# build, e.g. bin/herradura_c_asan.  Claimed by ci.yml's
 # cross-lang-compat job.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -70,12 +70,12 @@ fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
 # ── the CLIs ──────────────────────────────────────────────────────────────────
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-CBIN="${HKX_RAWDIFF_C_BIN:-$ROOT/HerraduraCli/herradura_cli}"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+CBIN="${HKX_RAWDIFF_C_BIN:-$ROOT/bin/herradura_c}"
 [ -x "$CBIN" ] && CLI[c]="$CBIN"
-[ -x HerraduraCli/herradura_cli_go ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
-if command -v javac >/dev/null 2>&1 && bash bindings/java/build.sh >/dev/null; then
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+[ -x bin/herradura_go ] && CLI[go]="$ROOT/bin/herradura_go"
+if command -v javac >/dev/null 2>&1 && bash scripts/build_java.sh >/dev/null; then
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 else echo "NOTE: Java CLI not built (javac absent or the build failed)"; fi
 LANGS=()
 for l in c go py java; do [ -n "${CLI[$l]:-}" ] && LANGS+=("$l"); done
@@ -223,7 +223,7 @@ done
 # ── the generated cases ───────────────────────────────────────────────────────
 : > "$TMP/list.txt"
 for seed in $SEEDS; do
-    python3 Fuzz/raw_body_diff/gen_cases.py "$seed" "$FX" "$TMP/cases" "$COUNT" "$HCCOUNT" >> "$TMP/list.txt"
+    python3 tests/fuzz/raw_body_diff/gen_cases.py "$seed" "$FX" "$TMP/cases" "$COUNT" "$HCCOUNT" >> "$TMP/list.txt"
 done
 ncases=$(wc -l < "$TMP/list.txt")
 while read -r kind name _; do for l in "${LANGS[@]}"; do echo "$l $kind $TMP/cases/$name"; done; done \

@@ -1,7 +1,7 @@
-/* KAT/verify_kat_c.c — TODO #266: the C consumer for the HCRED-KKW vector.
+/* tests/kat/verify_kat_c.c — TODO #266: the C consumer for the HCRED-KKW vector.
  *
  * WHY THIS FILE EXISTS.  Until now C had no KAT verifier of any kind: Python
- * checks its own vectors, KAT/verify_kat.go cross-checks in Go, and
+ * checks its own vectors, tests/kat/verify_kat_go.go cross-checks in Go, and
  * herradurakex.KatVerify does it for Java.  C — the language where two of the
  * three KKW port bugs actually were, an under-allocated commitment buffer in
  * hcred_kkw_state_com and a flipped bit convention in hcred_kkw_outmap — was
@@ -20,17 +20,17 @@
  * the n=32 set the Python and Go demos use is not a width this build can
  * represent.  That asymmetry is itself a TODO #266 finding.
  *
- * Build:  gcc -O2 -o KAT/verify_kat_c KAT/verify_kat_c.c
- * Run:    ./KAT/verify_kat_c
+ * Build:  gcc -O2 -o bin/verify_kat_c tests/kat/verify_kat_c.c
+ * Run:    ./bin/verify_kat_c
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "../herradura.h"
-#include "hcred_kkw_vector.h"
-#include "sampler_replay_vector.h"
-#include "operation_replay_vector.h"
+#include "../../src/c/herradura.h"
+#include "../../KAT/hcred_kkw_vector.h"
+#include "../../KAT/sampler_replay_vector.h"
+#include "../../KAT/operation_replay_vector.h"
 
 #if HCRED_N != KKW_KAT_N
 #  error "herradura.h's HCRED_N does not match the vector's width"
@@ -935,7 +935,7 @@ int main(void)
 
     /* 2. Each tamper case must be REJECTED.  Without these the accept above is
      * not self-validating: a verifier that returned 1 unconditionally would
-     * pass it, which is CliTest/lib_malformed.sh's discipline applied here. */
+     * pass it, which is tests/cli/lib_malformed.sh's discipline applied here. */
     for (i = 0; i < KKW_KAT_TAMPER_COUNT; i++) {
         char label[128];
         msg = kkw_kat_msg;

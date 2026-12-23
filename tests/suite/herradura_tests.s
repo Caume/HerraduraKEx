@@ -8,8 +8,8 @@
     Copyright (C) 2024-2026 Omar Alejandro Herrera Reyna
     MIT License / GPL v3.0 — choose either.
 
-    Build: arm-linux-gnueabi-gcc -o Herradura_tests_arm CryptosuiteTests/Herradura_tests.s
-    Run:   qemu-arm -L /usr/arm-linux-gnueabi ./Herradura_tests_arm
+    Build: arm-linux-gnueabi-gcc -o herradura_tests_arm tests/suite/herradura_tests.s
+    Run:   qemu-arm -L /usr/arm-linux-gnueabi ./herradura_tests_arm
 */
 
     .syntax unified
@@ -76,7 +76,7 @@ fmt_fail: .asciz "    FAILED  [FAIL]\n"
 /* TODO #234 gate.  hprintf below counts every "[FAIL]" that passes through
    it, so a new test only has to print the marker the other 18 already do.
    Call hprintf, never the libc entry point directly: a bare call bypasses
-   the counter, and build_arm.sh rejects one that is not marked GATE-EXEMPT. */
+   the counter, and scripts/build_arm.sh rejects one that is not marked GATE-EXEMPT. */
 str_fail_marker: .asciz "[FAIL]"
 fmt_gate_fail:   .asciz "\n*** FAILED: %d check(s) reported [FAIL] ***\n"
 fmt_gate_ok:     .asciz "\n*** OK: no check reported [FAIL] ***\n"

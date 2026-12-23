@@ -57,7 +57,7 @@ RESULTS
     worse by exactly the valuation of M + I: co-rank 128 at the same parameters.
 
 Self-contained (no imports from the suite), per SecurityProofsCode convention; the
-primitives below are transcribed from `Herradura cryptographic suite.py`.
+primitives below are transcribed from `src/python/herradura_suite.py`.
 """
 
 import random

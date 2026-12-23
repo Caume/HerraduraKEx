@@ -6,7 +6,7 @@ import java.util.Arrays;
 /**
  * TODO #455: HPKE-RNL-KEM, a Saber-style LWR KEM on HKEX-RNL's ring.
  *
- * Byte-for-byte port of "Herradura cryptographic suite.py"'s rnl_kem_keygen /
+ * Byte-for-byte port of "src/python/herradura_suite.py"'s rnl_kem_keygen /
  * rnl_kem_encap / rnl_kem_decap; KAT/operation_replay.json pins all four ports
  * to it.  SPEC.md §9.5 is normative and SecurityProofs-10.md §11.99 the analysis.
  *

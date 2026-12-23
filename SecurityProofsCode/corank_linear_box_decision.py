@@ -488,7 +488,7 @@ def section6():
     print("  model of it:")
     print()
     spec = importlib.util.spec_from_file_location(
-        "hsuite", os.path.join(ROOT, "Herradura cryptographic suite.py"))
+        "hsuite", os.path.join(ROOT, "src/python/herradura_suite.py"))
     h = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(h)
     rng = random.Random(4)

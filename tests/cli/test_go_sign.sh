@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# CliTest/test_go_sign.sh — Go CLI: sign/verify pass and reject cases (hpks, hpks-nl, hpks-stern)
+# tests/cli/test_go_sign.sh — Go CLI: sign/verify pass and reject cases (hpks, hpks-nl, hpks-stern)
 set -euo pipefail
 
-CLI="$(dirname "$0")/../HerraduraCli/herradura_cli_go"
+CLI="$(dirname "$0")/../../bin/herradura_go"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

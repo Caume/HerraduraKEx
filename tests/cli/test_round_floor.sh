@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_round_floor.sh — TODO #364: the verifier's Fiat-Shamir round floor,
+# tests/cli/test_round_floor.sh — TODO #364: the verifier's Fiat-Shamir round floor,
 # as a 4-language (C/Go/Python/Java) signer x verifier matrix.
 #
 # WHY THIS FILE EXISTS.  Since TODO #236 the round count travels in the artifact,
@@ -23,7 +23,7 @@
 # Claimed by ci.yml's cross-lang-compat job (all four CLIs built).
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 TMP=$(mktemp -d)
@@ -31,12 +31,12 @@ trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x "$ROOT/HerraduraCli/herradura_cli" ]    && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x "$ROOT/HerraduraCli/herradura_cli_go" ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x "$ROOT/bin/herradura_c" ]    && CLI[c]="$ROOT/bin/herradura_c"
+[ -x "$ROOT/bin/herradura_go" ] && CLI[go]="$ROOT/bin/herradura_go"
 if command -v javac >/dev/null 2>&1; then
-    bash bindings/java/build.sh >/dev/null 2>&1
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    bash scripts/build_java.sh >/dev/null 2>&1
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 fi
 
 LANGS=()
@@ -45,7 +45,7 @@ for l in py c go java; do
 done
 echo "Languages under test: ${LANGS[*]}"
 
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 for l in c go; do
     [ -n "${CLI[$l]:-}" ] || echo "NOTE: $l CLI absent — $(hkx_why "$l")"
 done
@@ -54,7 +54,7 @@ done
 # and Java refuse, and C is the fast n = 256 prover.
 if [ -z "${CLI[c]:-}" ] || [ "${#LANGS[@]}" -lt 2 ]; then
     echo "FAIL test_round_floor: needs the C CLI and at least one other, so nothing" \
-         "was asserted (run ./build_c.sh and ./build_go.sh)." >&2
+         "was asserted (run ./scripts/build_c.sh and ./scripts/build_go.sh)." >&2
     [ "${HKX_ALLOW_SKIP:-0}" = "1" ] && exit 0
     exit 2
 fi
@@ -161,8 +161,8 @@ done
 RR=300
 stern_ref() { python3 - "$ROOT" "$1" "$TMP/msg.bin" <<'PYEOF'
 import os, sys
-sys.path.insert(0, os.path.join(sys.argv[1], "HerraduraCli"))
-import herradura as H
+sys.path.insert(0, os.path.join(sys.argv[1], "src/python"))
+import herradura_cli as H
 S = H._suite_mod
 commits, chals, _resp, n = H._unpack_stern_sig(sys.argv[2])
 data = S.hfscx_256(open(sys.argv[3], "rb").read())   # sign's default --digest hfscx-256

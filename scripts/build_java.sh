@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
-# Compiles the herradurakex Java package and its KAT verifier
-# (TODO #192). Run from the repo root or from bindings/java/.
+# HerraduraKEx — Java build script (TODO #192, #472)
+# Compiles the herradurakex package (src/java/herradurakex/) into bin/java/,
+# the class directory every Java entry point runs from:
+#
+#   java -cp bin/java herradurakex.SelfTest
+#   bin/herradura_java --help            # the CLI; the launcher builds first if stale
+#
+# Dependencies:
+#   javac  — sudo apt-get install -y default-jdk-headless
+#
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."   # the repo root: scripts/ is one level down
 
-javac -d . herradurakex/*.java
-echo "Compiled bindings/java/herradurakex/*.class"
+OUT="bin/java"
+mkdir -p "${OUT}"   # every build output goes under bin/ and nowhere else (TODO #472)
+javac -d "${OUT}" src/java/herradurakex/*.java
+echo "Compiled src/java/herradurakex/*.java -> ${OUT}/herradurakex/*.class"

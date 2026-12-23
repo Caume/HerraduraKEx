@@ -23,7 +23,7 @@ import java.util.Map;
  * and are therefore exact: two cases here carry integers above 2^53, which the
  * Go consumer had to ask for {@code json.Number} to read correctly.
  *
- * <p>Usage: {@code java -cp bindings/java herradurakex.VerifyBitArray [path]}
+ * <p>Usage: {@code java -cp bin/java herradurakex.VerifyBitArray [path]}
  */
 public final class VerifyBitArray {
     private VerifyBitArray() { }

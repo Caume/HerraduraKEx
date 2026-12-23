@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# CliTest/test_aead.sh — HSKE-NL-AEAD and HSKE-NL-A3-AEAD enc/dec --aead
+# tests/cli/test_aead.sh — HSKE-NL-AEAD and HSKE-NL-A3-AEAD enc/dec --aead
 # cross-language interop (TODO #95, #430)
 # Covers all 16 producer/consumer pairs across the Python, C, Go and Java CLIs,
 # plus tamper rejection (wrong --ad, flipped auth tag, flipped ciphertext,
 # wrong key).
 #
 # Java joined in TODO #273, which took the matrix from 9 pairs to 16.  It was
-# not CLI wiring: bindings/java/ had no AEAD primitive at all, and `enc --aead`
+# not CLI wiring: src/java/ had no AEAD primitive at all, and `enc --aead`
 # silently wrote format tag 1 — plain, UNAUTHENTICATED HSKE-NL-A1 — with exit 0
 # until TODO #274 made it refuse the flag by name.  So the direction that
 # matters most here is java-enc -> {py,c,go}-dec: it is the one that would have
@@ -18,16 +18,16 @@
 set -euo pipefail
 
 DIR=$(dirname "$0")
-PY="python3 $DIR/../HerraduraCli/herradura.py"
-C="$DIR/../HerraduraCli/herradura_cli"
-GO="$DIR/../HerraduraCli/herradura_cli_go"
+PY="python3 $DIR/../../src/python/herradura_cli.py"
+C="$DIR/../../bin/herradura_c"
+GO="$DIR/../../bin/herradura_go"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 
 # TODO #229: the compiled CLIs are no longer tracked in git, so this guard is
 # live.  It exits non-zero rather than 0 — a skipped run asserted nothing and
-# must not read as a pass.  See CliTest/lib_build.sh.
+# must not read as a pass.  See tests/cli/lib_build.sh.
 . "$(dirname "$0")/lib_build.sh"
 hkx_require_built c go
 
@@ -36,7 +36,7 @@ hkx_require_built c go
 # The NOTE is printed so an absence never reads as coverage.
 JAVA_OK=0
 if command -v javac >/dev/null 2>&1; then
-    bash "$DIR/../bindings/java/build.sh" >/dev/null 2>&1 && JAVA_OK=1
+    bash "$DIR/../../scripts/build_java.sh" >/dev/null 2>&1 && JAVA_OK=1
 fi
 [ "$JAVA_OK" -eq 1 ] || echo "NOTE: java CLI absent (javac not installed) — 7 of 16 pairs skipped"
 
@@ -54,7 +54,7 @@ AD="aead-test-context"
 declare -A CLI=( [py]="$PY" [c]="$C" [go]="$GO" )
 LANGS="py c go"
 if [ "$JAVA_OK" -eq 1 ]; then
-    CLI[java]="java -cp $DIR/../bindings/java herradurakex.HerraduraCli"
+    CLI[java]="java -cp $DIR/../../bin/java herradurakex.HerraduraCli"
     LANGS="$LANGS java"
 fi
 
@@ -93,7 +93,7 @@ done
 # accept-control: the same re-encoding with nothing flipped must still decrypt,
 # or a rejection below could be the re-encoder's fault rather than the tag's.
 for field in none tag ct; do
-    HCODEC_DIR="$DIR/../HerraduraCli" python3 - "$TMP/ct_${A}_py.pem" "$TMP/bad_$field.pem" "$field" <<'PYEOF'
+    HCODEC_DIR="$DIR/../../src/python" python3 - "$TMP/ct_${A}_py.pem" "$TMP/bad_$field.pem" "$field" <<'PYEOF'
 import os, sys
 sys.path.insert(0, os.environ['HCODEC_DIR'])
 from codec import pem_unwrap, pem_wrap, der_parse_seq, der_seq, der_int

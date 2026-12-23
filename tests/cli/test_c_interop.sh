@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# CliTest/test_c_interop.sh — C↔Python interop smoke tests: encfile and sign/verify
+# tests/cli/test_c_interop.sh — C↔Python interop smoke tests: encfile and sign/verify
 set -euo pipefail
 
-CLI_C="$(dirname "$0")/../HerraduraCli/herradura_cli"
-CLI_PY="python3 $(dirname "$0")/../HerraduraCli/herradura.py"
+CLI_C="$(dirname "$0")/../../bin/herradura_c"
+CLI_PY="python3 $(dirname "$0")/../../src/python/herradura_cli.py"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

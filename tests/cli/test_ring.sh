@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_ring.sh — HPKS-Ring, 4x4 across the CLIs (TODO #415).
+# tests/cli/test_ring.sh — HPKS-Ring, 4x4 across the CLIs (TODO #415).
 #
 # The ring is ONE Stern proof over the ring's block-diagonal statement (SPEC.md
 # §11.2); it replaced the OR-composition, which was forgeable with no member's
@@ -25,7 +25,7 @@
 # Claimed by ci.yml's native-interop job.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -33,16 +33,16 @@ PASS=0; FAIL=0
 pass() { echo "PASS $1"; PASS=$((PASS+1)); }
 fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
-# shellcheck source=CliTest/lib_build.sh
-. "$ROOT/CliTest/lib_build.sh"
+# shellcheck source=tests/cli/lib_build.sh
+. "$ROOT/tests/cli/lib_build.sh"
 hkx_require_built c go
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
-if command -v javac >/dev/null 2>&1 && bash bindings/java/build.sh >/dev/null 2>&1; then
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+CLI[c]="$ROOT/bin/herradura_c"
+CLI[go]="$ROOT/bin/herradura_go"
+if command -v javac >/dev/null 2>&1 && bash scripts/build_java.sh >/dev/null 2>&1; then
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 else echo "NOTE: javac not found — skipping Java's cells"; fi
 LANGS=()
 for l in c go py java; do [ -n "${CLI[$l]:-}" ] && LANGS+=("$l"); done

@@ -53,7 +53,7 @@ import java.security.SecureRandom;
  * {@code [36]} visible to the whole ninth axis rather than merely
  * contiguous-looking here.
  *
- * Usage: java -cp bindings/java herradurakex.SelfTest
+ * Usage: java -cp bin/java herradurakex.SelfTest
  */
 public final class SelfTest {
     private SelfTest() { }
@@ -408,7 +408,7 @@ public final class SelfTest {
         // HCRED: prove/verify completeness, plus replay/tamper/wrong-key/
         // split-witness rejection and an issuer credential round-trip.
         // Uses the library's own demo round count (4) to keep the smoke
-        // test fast; CliTest/test_java_hcred_interop.sh exercises more
+        // test fast; tests/cli/test_java_hcred_interop.sh exercises more
         // rounds via the CLI.
         {
             int rounds = Hcred.DEMO_ROUNDS;
@@ -1003,7 +1003,7 @@ public final class SelfTest {
         // TODO #235 Part 1 added to make the entire measured DFR tail
         // unreachable from keygen.  Until TODO #261 it was UNTESTED IN ALL FOUR
         // LANGUAGES: it is called only from qcmdpcKeygen, so nothing here, in
-        // CryptosuiteTests/ or in CliTest/ ever exercised it, and a screen that
+        // tests/suite/ or in tests/cli/ ever exercised it, and a screen that
         // accepted everything would have passed the entire repo -- the same
         // four-way absence #261 found for rnlValidateMBlind before it became
         // [27] here and [49] in C/Go/Python.
@@ -1175,7 +1175,7 @@ public final class SelfTest {
         // is not the round-trip: it is that a MODIFIED tag, ciphertext or ad is
         // refused, which an implementation that merely decrypts would fail.
         // Byte-compatibility with the other three is covered by
-        // CliTest/test_aead.sh's 4x4 matrix, which a self-test cannot reach.
+        // tests/cli/test_aead.sh's 4x4 matrix, which a self-test cannot reach.
         {
             int okRt = 0, okTag = 0, okCt = 0, okAd = 0, trials = 8;
             for (int i = 0; i < trials; i++) {

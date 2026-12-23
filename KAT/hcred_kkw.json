@@ -1,6 +1,6 @@
 {
   "$schema": "HerraduraKEx HCRED-KKW KAT vectors (TODO #266)",
-  "suite_reference": "Herradura cryptographic suite.py",
+  "suite_reference": "src/python/herradura_suite.py",
   "note": "VERIFY-SIDE vectors: hcred_prove_kkw is not deterministic (one os.urandom root per emulation), so these transcripts are PINNED rather than regenerated, and every language must CONSUME them and accept.  Coefficient vectors are hex of the protocol's own 3-bytes-per-coefficient encoding, never JSON numbers.  Demo-sized: production KKW is (N, M, tau) = (64, 343, 27) for 2^-128 soundness.",
   "width_note": "n256 is the FOUR-LANGUAGE set.  HCRED's width is a runtime argument in Python and Go (both demo at n=32) but a compile-time constant fixed at 256 in C (HCRED_N) and Java (Hcred.N), so only n=256 is a width every implementation can run.  n32 is kept because it is cheap enough for the Python reference to tamper-check exhaustively: one n=256 verification is ~70 s in Python, so the full accept-plus-six-rejections matrix runs there on n32 and in the compiled consumers on n256.",
   "sets": {

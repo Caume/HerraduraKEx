@@ -1,8 +1,8 @@
-;  demos/i386/oprf.asm -- OPRF (NASM i386, KEYBITS=32; TODO #425)
+;  src/i386/oprf.asm -- OPRF (NASM i386, KEYBITS=32; TODO #425)
 ;  One algorithm end to end: its sample inputs, every intermediate, and its
 ;  verdict through the shared [FAIL] gate.  The routines and data are in
-;  core.asm, included rather than linked.  Build: ./build_asm_i386.sh;
-;  run: ./run_asm_i386.sh suite.
+;  core.asm, included rather than linked.  Build: ./scripts/build_asm_i386.sh;
+;  run: ./scripts/run_asm_i386.sh suite.
 
 %include "core.asm"
 

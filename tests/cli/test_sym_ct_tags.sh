@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_sym_ct_tags.sh — TODO #459: every symmetric reader accepts only
+# tests/cli/test_sym_ct_tags.sh — TODO #459: every symmetric reader accepts only
 # the ciphertext format tags its --algo writes.
 #
 #   hske, hske-nla2 -> tag 0      hske-nla1 -> tags 1, 2      hske-nla3 -> tags 0, 2
@@ -20,9 +20,9 @@
 # accept control that must round-trip the plaintext.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
-source "$ROOT/CliTest/lib_build.sh"
+source "$ROOT/tests/cli/lib_build.sh"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
@@ -30,11 +30,11 @@ pass() { echo "PASS $1"; PASS=$((PASS+1)); }
 fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x HerraduraCli/herradura_cli ] && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x HerraduraCli/herradura_cli_go ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
-if command -v javac >/dev/null 2>&1 && bash bindings/java/build.sh >/dev/null; then
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x bin/herradura_c ] && CLI[c]="$ROOT/bin/herradura_c"
+[ -x bin/herradura_go ] && CLI[go]="$ROOT/bin/herradura_go"
+if command -v javac >/dev/null 2>&1 && bash scripts/build_java.sh >/dev/null; then
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 else echo "NOTE: Java CLI not built (javac absent or the build failed)"; fi
 LANGS=()
 for l in c go py java; do [ -n "${CLI[$l]:-}" ] && LANGS+=("$l"); done
@@ -74,7 +74,7 @@ q $P enc --algo hpke --pubkey "$TMP/h_pub.pem" --in "$TMP/m" --out "$TMP/ct_hpke
 # why the real HPKE ciphertext above is the 3-item unknown-tag case.)
 python3 - "$TMP" <<'EOF' || { fail "fixture: hand-built ciphertexts"; exit 1; }
 import sys
-sys.path.insert(0, 'HerraduraCli')
+sys.path.insert(0, 'src/python')
 from codec import der_seq, der_int, pem_wrap
 t = sys.argv[1]
 L = 'HERRADURA CIPHERTEXT'

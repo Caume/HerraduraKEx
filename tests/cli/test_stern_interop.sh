@@ -6,11 +6,11 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
-PY="$REPO/HerraduraCli/herradura.py"
-C_CLI="$REPO/HerraduraCli/herradura_cli"
-GO_CLI="$REPO/HerraduraCli/herradura_cli_go"
-SUITE="$REPO/Herradura cryptographic suite.py"
+REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
+PY="$REPO/src/python/herradura_cli.py"
+C_CLI="$REPO/bin/herradura_c"
+GO_CLI="$REPO/bin/herradura_go"
+SUITE="$REPO/src/python/herradura_suite.py"
 
 pass=0; fail=0
 PASS() { echo "PASS $*"; pass=$((pass+1)); }

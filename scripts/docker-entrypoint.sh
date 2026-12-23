@@ -2,7 +2,7 @@
 # TODO #139: Docker quickstart entrypoint. Builds every host-portable target
 # (C, Go, ARM Thumb-2, NASM i386 — Python needs no build step; Arduino is
 # excluded, see Dockerfile) and runs a smoke test: the C/Go/Python security
-# test suites plus one CLI integration test (CliTest/test_c_interop.sh,
+# test suites plus one CLI integration test (tests/cli/test_c_interop.sh,
 # which exercises Python<->C interop and therefore needs both built).
 #
 # RUNTIME, measured rather than estimated (TODO #326).  This header used to
@@ -19,7 +19,7 @@
 # caller trade coverage for time.  Their DEFAULTS ARE THE SHIPPED BEHAVIOUR --
 # `docker run` is byte-identical to before this change.
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."   # the repo root: scripts/ is one level down (TODO #472)
 
 # Reduced caps for a caller that wants the SCRIPT exercised rather than the
 # cryptography re-measured -- which is CI's case, since all twelve jobs already
@@ -31,13 +31,13 @@ echo "############################################"
 echo "# HerraduraKEx quickstart — build matrix"
 echo "############################################"
 
-./build_c.sh
+./scripts/build_c.sh
 echo
-./build_go.sh
+./scripts/build_go.sh
 echo
-./build_arm.sh
+./scripts/build_arm.sh
 echo
-./build_asm_i386.sh
+./scripts/build_asm_i386.sh
 
 echo
 echo "############################################"
@@ -45,25 +45,25 @@ echo "# Test suites (capped for a fast smoke run)"
 echo "############################################"
 
 echo "--- C ---"
-./CryptosuiteTests/Herradura_tests_c -r "$ROUNDS" -t "$TIMECAP"
+./bin/herradura_tests_c -r "$ROUNDS" -t "$TIMECAP"
 
 echo "--- Go ---"
-(cd CryptosuiteTests && go run Herradura_tests.go -r "$ROUNDS" -t "$TIMECAP")
+(cd tests/suite && go run herradura_tests.go -r "$ROUNDS" -t "$TIMECAP")
 
 echo "--- Python ---"
-python3 CryptosuiteTests/Herradura_tests.py -r "$ROUNDS" -t "$TIMECAP"
+python3 tests/suite/herradura_tests.py -r "$ROUNDS" -t "$TIMECAP"
 
 echo "--- ARM Thumb-2 (qemu-arm) ---"
-./run_arm.sh tests -r "$ROUNDS" -t "$TIMECAP"
+./scripts/run_arm.sh tests -r "$ROUNDS" -t "$TIMECAP"
 
 echo "--- NASM i386 (qemu-i386) ---"
-./run_asm_i386.sh tests
+./scripts/run_asm_i386.sh tests
 
 echo
 echo "############################################"
 echo "# CLI integration smoke test"
 echo "############################################"
-bash CliTest/test_c_interop.sh
+bash tests/cli/test_c_interop.sh
 
 echo
 echo "All builds and smoke tests completed successfully."

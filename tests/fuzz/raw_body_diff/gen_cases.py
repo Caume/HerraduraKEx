@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Fuzz/raw_body_diff/gen_cases.py — mutated raw-body PEMs for the raw-body
-reader differential (TODO #406; CliTest/test_raw_body_diff.sh drives it).
+"""tests/fuzz/raw_body_diff/gen_cases.py — mutated raw-body PEMs for the raw-body
+reader differential (TODO #406; tests/cli/test_raw_body_diff.sh drives it).
 
     gen_cases.py SEED FIXDIR OUTDIR COUNT HCPROOF_COUNT  >  list
 

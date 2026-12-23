@@ -38,7 +38,7 @@ SEP = "=" * 74
 SEP2 = "-" * 74
 
 _SUITE_PATH = os.path.join(os.path.dirname(__file__), '..',
-                           'Herradura cryptographic suite.py')
+                           'src/python/herradura_suite.py')
 
 
 def _load_suite():

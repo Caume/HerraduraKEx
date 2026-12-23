@@ -245,10 +245,10 @@ def section_2():
     check(not ok(w) and arc(w) == 3, "a hand-chosen 256-bit key, 0x8000...0001, has arc %d and "
           "is refused by nl_v2_key_is_valid since v14.0.0 (it passed before)" % arc(w))
     check(not ok(1 << 255), "0x8000...0000 is in the affine class and is refused")
-    py = BS._src("HerraduraCli/herradura.py")
-    go = BS._src("HerraduraCli/herradura_cli.go")
-    cc = BS._src("HerraduraCli/herradura_cli.c")
-    jv = BS._src("bindings/java/herradurakex/HerraduraCli.java")
+    py = BS._src("src/python/herradura_cli.py")
+    go = BS._src("src/go/cli/herradura_cli.go")
+    cc = BS._src("src/c/herradura_cli.c")
+    jv = BS._src("src/java/herradurakex/HerraduraCli.java")
     hexpy = "if key_str.startswith('0x') or key_str.startswith('0X'):" in py
     hexgo = 'if strings.HasPrefix(strings.ToLower(s), "0x") {' in go
     hexc = "if (load_hex_key(K, path, nbits_out)) return;" in cc

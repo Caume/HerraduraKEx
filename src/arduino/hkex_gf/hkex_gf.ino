@@ -1,8 +1,8 @@
-/*  demos/arduino/hkex_gf/hkex_gf.ino -- HKEX-GF key exchange (Arduino, 32-bit; TODO #425)
+/*  src/arduino/hkex_gf/hkex_gf.ino -- HKEX-GF key exchange (Arduino, 32-bit; TODO #425)
     One algorithm end to end: its sample inputs, every intermediate, and its
     verdict through the shared [FAIL] gate.  The routines are in the Herradura32
-    library (demos/arduino/libraries/Herradura32).  Build: ./build_arduino.sh;
-    run: ./run_arduino.sh suite.  Monitor at 9600 baud.
+    library (src/arduino/libraries/Herradura32).  Build: ./scripts/build_arduino.sh;
+    run: ./scripts/run_arduino.sh suite.  Monitor at 9600 baud.
 */
 #include <Herradura32.h>
 

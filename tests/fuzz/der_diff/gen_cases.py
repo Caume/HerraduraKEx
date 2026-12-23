@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Fuzz/der_diff/gen_cases.py — DER inputs for the DER parser differential
-(TODO #404; CliTest/test_der_reader_diff.sh drives it).
+"""tests/fuzz/der_diff/gen_cases.py — DER inputs for the DER parser differential
+(TODO #404; tests/cli/test_der_reader_diff.sh drives it).
 
     gen_cases.py SEED COUNT  >  cases.hex
 
@@ -24,8 +24,8 @@ import os
 import random
 import sys
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-sys.path.insert(0, os.path.join(ROOT, 'HerraduraCli'))
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
+sys.path.insert(0, os.path.join(ROOT, 'src/python'))
 import codec  # noqa: E402
 
 EDGE = [0x00, 0x01, 0x02, 0x03, 0x04, 0x30, 0x31, 0x7f, 0x80, 0x81, 0x82, 0x83, 0x84, 0x85,

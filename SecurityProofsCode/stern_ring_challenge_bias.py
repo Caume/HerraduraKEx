@@ -166,13 +166,13 @@ def section4_fix_shipped():
     print("  from the digest D, and the same 255-rejection is checked there.")
     print()
     targets = [
-        ("Python suite", "Herradura cryptographic suite.py",
+        ("Python suite", "src/python/herradura_suite.py",
          r"def _ring_challenges\b", r"if byte != 255", r"\ndef "),
-        ("herradura.h", "herradura.h",
+        ("herradura.h", os.path.join("src", "c", "herradura.h"),
          r"static void ring_challenges\s*\(", r"if \(blk\[i\] != 255\)", r"\n\}"),
-        ("Go suite", os.path.join("herradura", "herradura.go"),
+        ("Go suite", os.path.join("src", "go", "herradura", "herradura.go"),
          r"func ringChallenges\b", r"if b != 255", r"\n\}"),
-        ("Java suite", os.path.join("bindings", "java", "herradurakex",
+        ("Java suite", os.path.join("src", "java", "herradurakex",
                                     "SternRing.java"),
          r"static int\[\] challenges\s*\(", r"if \(v != 255\)", r"\n    \}"),
     ]

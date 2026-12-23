@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# CliTest/test_java_interop.sh — TODO #198: Java <-> Python CLI interop for
+# tests/cli/test_java_interop.sh — TODO #198: Java <-> Python CLI interop for
 # the classical quartet, mirroring test_c_interop.sh/test_go_interop.sh's
 # pattern: Python-generated keys/ciphertexts consumed by the Java CLI and
 # vice versa, proving byte-for-byte PEM/DER wire-format compatibility.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 # TODO #370: no JDK is a run that did not happen, not a pass (exit 2;
 # HKX_ALLOW_SKIP=1 to override).
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 hkx_require_built java
 
-bash bindings/java/build.sh >/dev/null
+bash scripts/build_java.sh >/dev/null
 
-CLI_JAVA="java -cp bindings/java herradurakex.HerraduraCli"
-CLI_PY="python3 $ROOT/HerraduraCli/herradura.py"
+CLI_JAVA="java -cp bin/java herradurakex.HerraduraCli"
+CLI_PY="python3 $ROOT/src/python/herradura_cli.py"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

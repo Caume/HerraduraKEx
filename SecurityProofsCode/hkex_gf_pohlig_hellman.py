@@ -65,7 +65,7 @@ RESULTS
     database — which this defeats.
 
 Self-contained (no imports from the suite), per SecurityProofsCode convention; the
-primitives below are transcribed from `Herradura cryptographic suite.py`.
+primitives below are transcribed from `src/python/herradura_suite.py`.
 """
 
 import math

@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# CliTest/test_java_nl_interop.sh — TODO #199: Java <-> Python CLI interop
+# tests/cli/test_java_nl_interop.sh — TODO #199: Java <-> Python CLI interop
 # for the NL/PQC quartet (hkex-rnl, hske-nla1, hske-nla2, hpks-nl, hpke-nl),
 # mirroring test_java_interop.sh's pattern for the classical quartet:
 # Python-generated keys/ciphertexts consumed by the Java CLI and vice versa,
 # proving byte-for-byte PEM/DER wire-format compatibility.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 # TODO #370: no JDK is a run that did not happen, not a pass (exit 2;
 # HKX_ALLOW_SKIP=1 to override).
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 hkx_require_built java
 
-bash bindings/java/build.sh >/dev/null
+bash scripts/build_java.sh >/dev/null
 
-CLI_JAVA="java -cp bindings/java herradurakex.HerraduraCli"
-CLI_PY="python3 $ROOT/HerraduraCli/herradura.py"
+CLI_JAVA="java -cp bin/java herradurakex.HerraduraCli"
+CLI_PY="python3 $ROOT/src/python/herradura_cli.py"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
@@ -62,7 +62,7 @@ $CLI_PY  kex --algo hkex-rnl --our "$TMP/alice.pem" --their "$TMP/bob_resp.pem" 
 # Alice's completed SESSION KEY PEM must carry the identical value.
 python3 - "$TMP/bob_resp.pem" "$TMP/alice_sk.pem" <<'PYEOF'
 import sys
-sys.path.insert(0, "HerraduraCli")
+sys.path.insert(0, "src/python")
 import codec
 bob_label, bob_der = codec.pem_unwrap(open(sys.argv[1]).read())
 alice_label, alice_der = codec.pem_unwrap(open(sys.argv[2]).read())
@@ -86,7 +86,7 @@ $CLI_PY  kex --algo hkex-rnl --their "$TMP/jalice_pub.pem" --out "$TMP/pbob_resp
 $CLI_JAVA kex --algo hkex-rnl --our "$TMP/jalice.pem" --their "$TMP/pbob_resp.pem" --out "$TMP/jalice_sk.pem"
 python3 - "$TMP/pbob_resp.pem" "$TMP/jalice_sk.pem" <<'PYEOF'
 import sys
-sys.path.insert(0, "HerraduraCli")
+sys.path.insert(0, "src/python")
 import codec
 b_label, b_der = codec.pem_unwrap(open(sys.argv[1]).read())
 a_label, a_der = codec.pem_unwrap(open(sys.argv[2]).read())

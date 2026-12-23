@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_sym_width.sh — the WIDTH axis for the 256-fixed symmetric algos,
+# tests/cli/test_sym_width.sh — the WIDTH axis for the 256-fixed symmetric algos,
 # and the raw hex key form (TODO #355, #356).
 #
 # THE CONTRACT.  `hske`, `hske-nla2`, `hske-nla3`, `twk` (both tweak forms),
@@ -16,7 +16,7 @@
 # garbage with exit 0, and the two tweak forms split two against two.  At 224 even a port
 # reading its OWN ciphertext got garbage for A2/A3: NL-FSCX v2's inverse is
 # computed as M^(n/2 - 1), which is M^-1 at powers of two only.  Nothing caught
-# it because every CliTest invocation ran at 256 -- #313's lesson again.
+# it because every tests/cli invocation ran at 256 -- #313's lesson again.
 #
 # THE HEX FORM (TODO #355).  A file holding `0x` + hex digits is a key in all
 # four CLIs (it was Python and Go only).  Its width is the DIGIT COUNT rounded
@@ -33,7 +33,7 @@
 # independently.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 TMP=$(mktemp -d)
@@ -44,12 +44,12 @@ pass() { echo "PASS $1"; PASS=$((PASS+1)); }
 fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x "$ROOT/HerraduraCli/herradura_cli" ]    && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x "$ROOT/HerraduraCli/herradura_cli_go" ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x "$ROOT/bin/herradura_c" ]    && CLI[c]="$ROOT/bin/herradura_c"
+[ -x "$ROOT/bin/herradura_go" ] && CLI[go]="$ROOT/bin/herradura_go"
 if command -v javac >/dev/null 2>&1; then
-    bash bindings/java/build.sh >/dev/null 2>&1
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    bash scripts/build_java.sh >/dev/null 2>&1
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 fi
 
 LANGS=()
@@ -59,7 +59,7 @@ done
 echo "Languages under test: ${LANGS[*]}"
 
 # TODO #229: an unannounced absence reads as full coverage when it is not.
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 for l in c go; do
     [ -n "${CLI[$l]:-}" ] || echo "NOTE: $l CLI absent — $(hkx_why "$l")"
 done
@@ -78,8 +78,8 @@ recovered() { [ -f "$1" ] && head -c ${#WANT} "$1" | grep -q "^$WANT"; }
 # 224-bit one exists at all (no genpkey width produces it: GF_POLY has no 224).
 python3 - "$TMP" <<'PY'
 import sys, random
-sys.path.insert(0, "HerraduraCli")
-import herradura as H
+sys.path.insert(0, "src/python")
+import herradura_cli as H
 tmp = sys.argv[1]
 rnd = random.Random(356)
 for n in (128, 224, 256):

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_arg_hygiene.sh — TODO #381: one rule for the SHAPE of a command
+# tests/cli/test_arg_hygiene.sh — TODO #381: one rule for the SHAPE of a command
 # line, in every CLI.
 #
 # Until #381:
@@ -35,22 +35,22 @@
 #   2. refusals, by name, with no output written and no crash.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 hkx_require_built c go java
 
 PASS=0; FAIL=0
 pass() { PASS=$((PASS+1)); }
 fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
-bash "$ROOT/bindings/java/build.sh" >/dev/null 2>&1 || { echo "FAIL Java build" >&2; exit 1; }
+bash "$ROOT/scripts/build_java.sh" >/dev/null 2>&1 || { echo "FAIL Java build" >&2; exit 1; }
 
 declare -A CLI=(
-    [py]="python3 $ROOT/HerraduraCli/herradura.py"
-    [c]="$ROOT/HerraduraCli/herradura_cli"
-    [go]="$ROOT/HerraduraCli/herradura_cli_go"
-    [java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    [py]="python3 $ROOT/src/python/herradura_cli.py"
+    [c]="$ROOT/bin/herradura_c"
+    [go]="$ROOT/bin/herradura_go"
+    [java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 )
 LANGS=(py c go java)
 CRASH='Traceback \(most recent|Exception in thread|panic:|goroutine [0-9]+ \[|\tat java\.'

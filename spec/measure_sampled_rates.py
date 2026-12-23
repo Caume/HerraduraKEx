@@ -64,7 +64,7 @@ FOUR THINGS TO KNOW BEFORE EXTENDING IT.
     same variable out of every port and refusing a ladder that touches it.
 
 (4) THE MEASUREMENT RUNS THE HARNESS'S OWN CODE, loaded through importlib the
-    way SecurityProofsCode/ loads the suite.  `Herradura_tests.py` keeps LOCAL
+    way SecurityProofsCode/ loads the suite.  `herradura_tests.py` keeps LOCAL
     copies of the Stern signer, verifier and the ZKBoo prover (they are what
     [45], [53] and [22] actually call), so measuring the suite's copies would
     measure a different function -- #306's "the pinned function and the shipped
@@ -110,7 +110,7 @@ def _harness():
     Its __main__ guard means an import runs no test; what we want is its local
     Stern and ZKBoo code, which is the code under measurement.
     """
-    path = os.path.join(ROOT, "CryptosuiteTests", "Herradura_tests.py")
+    path = os.path.join(ROOT, "tests/suite", "herradura_tests.py")
     spec = importlib.util.spec_from_file_location("_h320_tests", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -546,7 +546,7 @@ def _suite():
     place for the divergence it guards (CLAUDE.md's note on [50]).  So the
     measurement has to load the same module the test does.
     """
-    path = os.path.join(ROOT, "Herradura cryptographic suite.py")
+    path = os.path.join(ROOT, "src/python/herradura_suite.py")
     spec = importlib.util.spec_from_file_location("_h322_suite", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

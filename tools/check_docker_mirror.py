@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""TODO #326: hold docker-entrypoint.sh and .github/workflows/ci.yml against each other.
+"""TODO #326: hold scripts/docker-entrypoint.sh and .github/workflows/ci.yml against each other.
 
 ci.yml's own header says the workflow is a "build/test matrix mirroring
-docker-entrypoint.sh's smoke run ... so CI and the scripts can't silently drift
+scripts/docker-entrypoint.sh's smoke run ... so CI and the scripts can't silently drift
 apart".  Nothing compared them, and it HAD drifted: a complete Java port shipped
 at TODO #196-#203 and became a REQUIRED CI job, while the Dockerfile went on
 advertising a "six-language build matrix" that names neither Java nor a reason
@@ -12,7 +12,7 @@ nobody.
 
 The check runs in BOTH directions, because only one of them was ever plausible:
 
-  (a) a target docker-entrypoint.sh runs that NO ci.yml job runs is an error --
+  (a) a target scripts/docker-entrypoint.sh runs that NO ci.yml job runs is an error --
       the quickstart drifting ahead of the matrix that is supposed to mirror it;
 
   (b) a ci.yml job that the entrypoint does NOT cover must carry a reason in
@@ -75,7 +75,7 @@ def asserted_unretracted(text, phrase_re):
 
 ROOT = Path(__file__).resolve().parent.parent
 CI = ROOT / ".github/workflows/ci.yml"
-ENTRY = ROOT / "docker-entrypoint.sh"
+ENTRY = ROOT / "scripts/docker-entrypoint.sh"
 DOCKERFILE = ROOT / "Dockerfile"
 README = ROOT / "README.md"
 CLAUDEMD = ROOT / "CLAUDE.md"
@@ -86,7 +86,7 @@ CLAUDEMD = ROOT / "CLAUDE.md"
 EXEMPT = {
     "native-java": (
         "The image installs no JDK.  Adding default-jdk-headless roughly doubles "
-        "it for a port whose own CliTest scripts are Java-vs-Python interop, which "
+        "it for a port whose own tests/cli scripts are Java-vs-Python interop, which "
         "needs no cross-toolchain and so gains nothing from the container.  This "
         "is the omission TODO #326 found UNSTATED -- the Dockerfile advertised a "
         "'six-language build matrix' and named neither Java nor this reason."
@@ -97,13 +97,13 @@ EXEMPT = {
     ),
     "native-python-cli": (
         "The Python job's non-suite half (TODO #392): the suite demo, examples, "
-        "spec/ checkers and the Python CliTest scripts.  The entrypoint's "
+        "spec/ checkers and the Python tests/cli scripts.  The entrypoint's "
         "Python target is the test suite, which native-python owns; the rest "
         "re-checks sources the image does not change."
     ),
     "native-interop": (
         "Its scripts drive two or more CLIs at once; the entrypoint runs "
-        "CliTest/test_c_interop.sh, which is one of them, as its CLI smoke test.  "
+        "tests/cli/test_c_interop.sh, which is one of them, as its CLI smoke test.  "
         "Running the rest would re-run at full size what the required job already "
         "covers, which is the runtime trap TODO #289 recorded."
     ),
@@ -134,7 +134,7 @@ EXEMPT = {
         "partition (TODO #391); runs no gate of its own."
     ),
     "docker": (
-        "The job that RUNS docker-entrypoint.sh, so it cannot be 'covered by' it "
+        "The job that RUNS scripts/docker-entrypoint.sh, so it cannot be 'covered by' it "
         "without circularity.  Listed rather than special-cased, because the rule "
         "below is exhaustive and caught this job on its first run -- which is the "
         "behaviour wanted: a new job owes a statement either way."
@@ -147,11 +147,11 @@ EXEMPT = {
 # What counts as a target the two sides can be compared on.  Keyed by the
 # ci.yml job that owns it at full size.
 TARGETS = {
-    "native-c": [r"\./build_c\.sh", r"Herradura_tests_c"],
-    "native-go": [r"\./build_go\.sh", r"Herradura_tests\.go"],
-    "native-python": [r"Herradura_tests\.py"],
-    "arm-i386": [r"\./build_arm\.sh", r"\./build_asm_i386\.sh",
-                 r"\./run_arm\.sh", r"\./run_asm_i386\.sh"],
+    "native-c": [r"scripts/build_c\.sh", r"herradura_tests_c"],
+    "native-go": [r"scripts/build_go\.sh", r"herradura_tests\.go"],
+    "native-python": [r"herradura_tests\.py"],
+    "arm-i386": [r"scripts/build_arm\.sh", r"scripts/build_asm_i386\.sh",
+                 r"scripts/run_arm\.sh", r"scripts/run_asm_i386\.sh"],
 }
 
 
@@ -207,7 +207,7 @@ def main():
             in_ci = re.search(pat, ci_code) is not None
             if in_entry and not in_ci:
                 errors.append(
-                    f"(a) docker-entrypoint.sh runs {pat!r} and no ci.yml job does — "
+                    f"(a) scripts/docker-entrypoint.sh runs {pat!r} and no ci.yml job does — "
                     f"the quickstart has drifted AHEAD of the matrix that mirrors it")
             if in_entry:
                 covered.add(job)
@@ -229,7 +229,7 @@ def main():
         if job not in EXEMPT:
             errors.append(
                 f"(b) ci.yml job '{job}' is neither exercised by "
-                f"docker-entrypoint.sh nor listed in EXEMPT with a reason — "
+                f"scripts/docker-entrypoint.sh nor listed in EXEMPT with a reason — "
                 f"say which, do not leave it silent (this is how Java's "
                 f"absence survived)")
 
@@ -268,7 +268,7 @@ def main():
     ent = ENTRY.read_text()
     for i in asserted_unretracted(ent, r"(?i)several minutes \(e\.g\. an ARM SBC\)"):
         errors.append(
-            f"docker-entrypoint.sh:{i} asserts 'several minutes (e.g. an ARM "
+            f"scripts/docker-entrypoint.sh:{i} asserts 'several minutes (e.g. an ARM "
             f"SBC)' without marking it retracted.  Measured at ~75-90 min on "
             f"aarch64, and that figure is the input to whether CI runs this, "
             f"so a stale one argues for the wrong answer")
@@ -277,7 +277,7 @@ def main():
     # vacuous pass).
     if not re.search(r"(?i)~?7[05]\s*-\s*90\s*MINUTES", ent):
         errors.append(
-            "docker-entrypoint.sh does not state the MEASURED runtime.  Removing "
+            "scripts/docker-entrypoint.sh does not state the MEASURED runtime.  Removing "
             "the stale claim is not the same as replacing it -- a reader still "
             "needs the number, and a rule satisfied by deletion checks nothing")
 
@@ -313,7 +313,7 @@ def main():
         print(f"\n*** FAILED: {len(errors)} mirroring problem(s) (TODO #326) ***")
         return 1
 
-    print("\n*** OK: docker-entrypoint.sh and ci.yml agree, and every job is "
+    print("\n*** OK: scripts/docker-entrypoint.sh and ci.yml agree, and every job is "
           "covered or reasoned about ***")
     return 0
 

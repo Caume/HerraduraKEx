@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-# CryptosuiteTests/check_suite_parity.py — TODO #416: hold the Python harness's
+# tests/suite/check_suite_parity.py — TODO #416: hold the Python harness's
 # re-implemented copies to the SHIPPED suite.
 #
-# CryptosuiteTests/Herradura_tests.py is standalone by design: it re-implements
+# tests/suite/herradura_tests.py is standalone by design: it re-implements
 # the suite's primitives rather than importing them, so its [FAIL]-gated numbered
 # tests hold the COPY to its own expectations.  C's harness uses herradura.h, Go's
 # the package and Java's SelfTest the shipped classes; Python is the one port whose
@@ -31,7 +31,7 @@
 #      shipped verifier directly, so a shipped verifier that accepts a bad proof
 #      (as in #409) fails here even though the harness copy shares the bug.  The
 #      exhaustive wrong-witness/true-statement cheat lives in
-#      CliTest/test_wrong_secret_matrix.sh (cheat_sign.py); this is its Python-
+#      tests/cli/test_wrong_secret_matrix.sh (cheat_sign.py); this is its Python-
 #      level, shipped-verifier counterpart.
 #
 # Run by ci.yml's native-python-cli job and tools/check_fast.sh.  Exit 0 iff every
@@ -46,9 +46,9 @@ import warnings
 
 warnings.filterwarnings('ignore')
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HARNESS = os.path.join(ROOT, "CryptosuiteTests", "Herradura_tests.py")
-SUITE = os.path.join(ROOT, "Herradura cryptographic suite.py")
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HARNESS = os.path.join(ROOT, "tests/suite", "herradura_tests.py")
+SUITE = os.path.join(ROOT, "src/python/herradura_suite.py")
 
 
 def _load(path, name):

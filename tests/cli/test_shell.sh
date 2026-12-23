@@ -24,8 +24,8 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(dirname "$0")"
-ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-PY="$ROOT/HerraduraCli/herradura.py"
+ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+PY="$ROOT/src/python/herradura_cli.py"
 
 if [ $# -eq 0 ]; then
     . "$SCRIPT_DIR/lib_build.sh"
@@ -60,14 +60,14 @@ fi
 # PBKDF2 is ~100x slower than the compiled CLIs').
 SLOW=40000
 case "$1" in
-    python) CLI=(python3 "$PY"); NAME=herradura; USAGE_RE='^usage: herradura'
+    python) CLI=(python3 "$PY"); NAME=herradura_py; USAGE_RE='^usage: herradura_py'
             MISSING='c1: No such file'; SLOW=1500 ;;
-    c)      CLI=("${HKX_C_CLI:-$ROOT/HerraduraCli/herradura_cli}"); NAME=herradura_cli
-            USAGE_RE='^Herradura Cryptographic Suite CLI'; MISSING='cannot open: ag' ;;
-    go)     CLI=("${HKX_GO_CLI:-$ROOT/HerraduraCli/herradura_cli_go}"); NAME=herradura_cli_go
-            USAGE_RE='^Usage: herradura_cli_go'; MISSING='open ag: no such file' ;;
-    java)   CLI=(java -cp "$ROOT/bindings/java" herradurakex.HerraduraCli); NAME=herradurakex
-            USAGE_RE='^usage: herradurakex'; MISSING=': c1' ;;
+    c)      CLI=("${HKX_C_CLI:-$ROOT/bin/herradura_c}"); NAME=herradura_c
+            USAGE_RE='^Usage: herradura_c '; MISSING='cannot open: ag' ;;
+    go)     CLI=("${HKX_GO_CLI:-$ROOT/bin/herradura_go}"); NAME=herradura_go
+            USAGE_RE='^Usage: herradura_go'; MISSING='open ag: no such file' ;;
+    java)   CLI=(java -cp "$ROOT/bin/java" herradurakex.HerraduraCli); NAME=herradura_java
+            USAGE_RE='^Usage: herradura_java '; MISSING=': c1' ;;
     *)      echo "usage: $0 [python|c|go|java]" >&2; exit 2 ;;
 esac
 CLI_JSON=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "${CLI[@]}")

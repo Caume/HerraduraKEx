@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# CliTest/test_go_interop.sh — Go↔Python and Go↔C interop: encfile, sign/verify, dgst
+# tests/cli/test_go_interop.sh — Go↔Python and Go↔C interop: encfile, sign/verify, dgst
 set -euo pipefail
 
-CLI_GO="$(dirname "$0")/../HerraduraCli/herradura_cli_go"
-CLI_C="$(dirname "$0")/../HerraduraCli/herradura_cli"
-CLI_PY="python3 $(dirname "$0")/../HerraduraCli/herradura.py"
+CLI_GO="$(dirname "$0")/../../bin/herradura_go"
+CLI_C="$(dirname "$0")/../../bin/herradura_c"
+CLI_PY="python3 $(dirname "$0")/../../src/python/herradura_cli.py"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

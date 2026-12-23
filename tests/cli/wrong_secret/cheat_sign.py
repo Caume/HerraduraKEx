@@ -1,4 +1,4 @@
-"""CliTest/wrong_secret/cheat_sign.py TRUE_KEY -- CLI-ARGS...  -- TODO #410.
+"""tests/cli/wrong_secret/cheat_sign.py TRUE_KEY -- CLI-ARGS...  -- TODO #410.
 
 Run the Python CLI's own command (sign / cred-prove) with the suite patched so
 that the prover works against TRUE_KEY's PUBLIC statement while the key it is
@@ -10,10 +10,10 @@ reaches the verifier with it.  Passed TRUE_KEY itself, it is the control: the
 patched prover must still produce what every verifier accepts.
 """
 import os, sys, inspect
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'HerraduraCli'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'src/python'))
 true_key = sys.argv[1]; assert sys.argv[2] == '--'
-sys.argv = ['herradura.py'] + sys.argv[3:]
-import herradura as H, codec
+sys.argv = ['herradura_cli.py'] + sys.argv[3:]
+import herradura_cli as H, codec
 S = H._suite_mod
 FIRED = []
 def counted(f):                            # the patch must be REACHED, or the probe
@@ -23,7 +23,7 @@ def counted(f):                            # the patch must be REACHED, or the p
 label, der = codec.pem_unwrap(open(true_key).read())
 if 'STERN' in label:                       # short form: sign against the TRUE syndrome
     e1, seed1, n1 = codec.der_parse_seq(der)[:3]
-    orig = S._stern_syndrome                # the short form's signer calls it (herradura.py)
+    orig = S._stern_syndrome                # the short form's signer calls it (herradura_cli.py)
     S._stern_syndrome = counted(lambda seed, e, n, k: orig(seed1, e1, n, k))
 elif 'HKEX-RNL' in label:                  # rnl-sigma: prove against the TRUE C
     s1, m1, n1, _ = H._decode_rnl_privkey(codec.der_parse_seq(der))

@@ -13,7 +13,7 @@
  * Build: gcc -O2 -o dudect_timing_audit SecurityProofsCode/dudect_timing_audit.c
  * Run:   ./dudect_timing_audit [rounds]
  */
-#include "../herradura.h"
+#include "../src/c/herradura.h"
 #include <time.h>
 #include <math.h>
 

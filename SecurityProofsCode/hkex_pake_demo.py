@@ -85,7 +85,7 @@ from pathlib import Path
 
 # ── Load suite ────────────────────────────────────────────────────────────────
 
-_SUITE_PATH = Path(__file__).parent.parent / "Herradura cryptographic suite.py"
+_SUITE_PATH = Path(__file__).parent.parent / "src/python/herradura_suite.py"
 _spec = importlib.util.spec_from_file_location("herradura_suite", _SUITE_PATH)
 _mod  = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_mod)

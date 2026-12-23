@@ -1,37 +1,37 @@
 #!/usr/bin/env python3
-# HerraduraCli/herradura.py — OpenSSL-style CLI for the Herradura Cryptographic Suite
+# src/python/herradura_cli.py — OpenSSL-style CLI for the Herradura Cryptographic Suite
 #
 # Usage examples:
-#   python3 herradura.py genpkey --algo hkex-gf  --bits 256 --out alice.pem
-#   python3 herradura.py pkey    --in alice.pem --pubout --out alice_pub.pem
-#   python3 herradura.py kex     --algo hkex-gf  --our alice.pem --their bob_pub.pem --out sk.pem
-#   python3 herradura.py kex     --algo hkex-gf  --our alice.pem --their bob_pub.pem --kdf hfscx-256 --out sk.pem
-#   python3 herradura.py enc     --algo hske      --key sk.pem --in msg.bin --out cipher.pem
-#   python3 herradura.py dec     --algo hske      --key sk.pem --in cipher.pem --out plain.bin
-#   python3 herradura.py enc     --algo hske-duplex --key sk.pem --in msg.bin --ad hdr --out cipher.pem
-#   python3 herradura.py dec     --algo hske-duplex --key sk.pem --in cipher.pem --ad hdr --out plain.bin
-#   python3 herradura.py sign    --algo hpks      --key sig.pem --in msg.bin --out s.pem
-#   python3 herradura.py sign    --algo hpks-nl   --key sig.pem --in large.bin --digest hfscx-256 --out s.pem
-#   python3 herradura.py genpkey --algo hpks-wots --out otk.pem            # ONE-TIME key
-#   python3 herradura.py sign    --algo hpks-wots --key otk.pem --in msg.bin --out s.pem  # signs once
-#   python3 herradura.py sign    --algo hpks-ring --key m1.pem --ring m0_pub.pem,m1_pub.pem,m2_pub.pem --in msg.bin --out s.pem
-#   python3 herradura.py verify  --algo hpks-ring --ring m0_pub.pem,m1_pub.pem,m2_pub.pem --in msg.bin --sig s.pem
-#   python3 herradura.py verify  --algo hpks      --pubkey sig.pem --in msg.bin --sig s.pem
-#   python3 herradura.py verify  --algo hpks-nl   --pubkey pub.pem --in large.bin --digest hfscx-256 --sig s.pem
-#   python3 herradura.py dgst                     --in file.bin               # hex to stdout
-#   python3 herradura.py dgst    --algo hfscx-256 --in file.bin --out d.pem   # PEM digest file
-#   python3 herradura.py rand    --seed seed.bin  --bytes 64 --hex            # deterministic bytes
-#   python3 herradura.py rand    --state st.pem   --bytes 64 --out r.bin      # resume DRBG stream
-#   python3 herradura.py encfile --algo hske-nla1 --key sk.pem --in large.bin --out cipher.hkx
-#   python3 herradura.py decfile --algo hske-nla1 --key sk.pem --in cipher.hkx --out plain.bin
+#   python3 herradura_cli.py genpkey --algo hkex-gf  --bits 256 --out alice.pem
+#   python3 herradura_cli.py pkey    --in alice.pem --pubout --out alice_pub.pem
+#   python3 herradura_cli.py kex     --algo hkex-gf  --our alice.pem --their bob_pub.pem --out sk.pem
+#   python3 herradura_cli.py kex     --algo hkex-gf  --our alice.pem --their bob_pub.pem --kdf hfscx-256 --out sk.pem
+#   python3 herradura_cli.py enc     --algo hske      --key sk.pem --in msg.bin --out cipher.pem
+#   python3 herradura_cli.py dec     --algo hske      --key sk.pem --in cipher.pem --out plain.bin
+#   python3 herradura_cli.py enc     --algo hske-duplex --key sk.pem --in msg.bin --ad hdr --out cipher.pem
+#   python3 herradura_cli.py dec     --algo hske-duplex --key sk.pem --in cipher.pem --ad hdr --out plain.bin
+#   python3 herradura_cli.py sign    --algo hpks      --key sig.pem --in msg.bin --out s.pem
+#   python3 herradura_cli.py sign    --algo hpks-nl   --key sig.pem --in large.bin --digest hfscx-256 --out s.pem
+#   python3 herradura_cli.py genpkey --algo hpks-wots --out otk.pem            # ONE-TIME key
+#   python3 herradura_cli.py sign    --algo hpks-wots --key otk.pem --in msg.bin --out s.pem  # signs once
+#   python3 herradura_cli.py sign    --algo hpks-ring --key m1.pem --ring m0_pub.pem,m1_pub.pem,m2_pub.pem --in msg.bin --out s.pem
+#   python3 herradura_cli.py verify  --algo hpks-ring --ring m0_pub.pem,m1_pub.pem,m2_pub.pem --in msg.bin --sig s.pem
+#   python3 herradura_cli.py verify  --algo hpks      --pubkey sig.pem --in msg.bin --sig s.pem
+#   python3 herradura_cli.py verify  --algo hpks-nl   --pubkey pub.pem --in large.bin --digest hfscx-256 --sig s.pem
+#   python3 herradura_cli.py dgst                     --in file.bin               # hex to stdout
+#   python3 herradura_cli.py dgst    --algo hfscx-256 --in file.bin --out d.pem   # PEM digest file
+#   python3 herradura_cli.py rand    --seed seed.bin  --bytes 64 --hex            # deterministic bytes
+#   python3 herradura_cli.py rand    --state st.pem   --bytes 64 --out r.bin      # resume DRBG stream
+#   python3 herradura_cli.py encfile --algo hske-nla1 --key sk.pem --in large.bin --out cipher.hkx
+#   python3 herradura_cli.py decfile --algo hske-nla1 --key sk.pem --in cipher.hkx --out plain.bin
 #
 # HKEX-RNL key exchange (2-round — Bob responds first, then Alice completes):
 #   # Step 1: Bob responds to Alice's public key.  NO --our, and one is refused
 #   #         (TODO #456): Bob's RNL private key is sampled for this handshake.
-#   python3 herradura.py kex --algo hkex-rnl --their alice_pub.pem \
+#   python3 herradura_cli.py kex --algo hkex-rnl --their alice_pub.pem \
 #                            --out bob_session.pem
 #   # Step 2: Alice completes using Bob's response
-#   python3 herradura.py kex --algo hkex-rnl --our alice.pem --their bob_session.pem \
+#   python3 herradura_cli.py kex --algo hkex-rnl --our alice.pem --their bob_session.pem \
 #                            --out alice_session.pem
 #
 # HPKE-Stern-F is a KEM demo: e' is embedded in ciphertext (brute-force decap).
@@ -5435,7 +5435,7 @@ def _retired_hpke_stern(algo):
 
 def build_parser():
     p = argparse.ArgumentParser(
-        prog='herradura',
+        prog='herradura_py',
         description='Herradura Cryptographic Suite CLI.  Run with no arguments on a '
                     'terminal, or as `herradura shell` / `herradura -i`, for the '
                     'interactive shell (TODO #467).',
@@ -5858,7 +5858,7 @@ _IN_SHELL = False
 
 
 def _run_shell():
-    """Start the interactive shell (HerraduraCli/herradura_shell.py).  It refuses unless
+    """Start the interactive shell (src/python/herradura_shell.py).  It refuses unless
     stdin and stdout are both terminals."""
     import herradura_shell as shell
     sys.exit(shell.run(sys.modules[__name__]))
@@ -5889,7 +5889,7 @@ def main(argv=None):
     except ValueError as e:
         # ValueError is the codec's declared "this artifact is malformed"
         # signal.  A rejection has to reach the user as a one-line diagnostic,
-        # not a traceback (TODO #275 / CliTest/lib_malformed.sh).  Deliberately
+        # not a traceback (TODO #275 / tests/cli/lib_malformed.sh).  Deliberately
         # narrow: every other exception still surfaces with its traceback, so
         # this cannot tidy away a genuine bug.
         print(f"error: {e}", file=sys.stderr)

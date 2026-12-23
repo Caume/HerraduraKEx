@@ -1,5 +1,5 @@
-/*  herradura/codec.go — Base64, PEM, and minimal DER codec
-    v1.5.27: Go port of HerraduraCli/herradura_codec.h.
+/*  src/go/herradura/codec.go — Base64, PEM, and minimal DER codec
+    v1.5.27: Go port of src/c/herradura_codec.h.
 
     PEM output is byte-for-byte compatible with Python (76-char base64 lines,
     matching base64.encodebytes) and the C herradura_codec.h implementation.
@@ -18,7 +18,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// PEM label constants — must match Python herradura.py and herradura_codec.h
+// PEM label constants — must match Python herradura_cli.py and herradura_codec.h
 // ---------------------------------------------------------------------------
 
 const (

@@ -5,19 +5,19 @@
 # Dependencies:
 #   qemu-i386   — sudo apt-get install -y qemu-user
 #
-# Build first with: ./build_asm_i386.sh
+# Build first with: ./scripts/build_asm_i386.sh
 #
 # Usage:
-#   ./run_asm_i386.sh                         # run every demo, then the tests
-#   ./run_asm_i386.sh suite                   # run every demo (demos/i386/*, TODO #425)
-#   ./run_asm_i386.sh suite hpks hske         # run the named demo(s) only
-#   ./run_asm_i386.sh tests [-r N] [-t S]     # run tests
+#   ./scripts/run_asm_i386.sh                         # run every demo, then the tests
+#   ./scripts/run_asm_i386.sh suite                   # run every demo (src/i386/*, TODO #425)
+#   ./scripts/run_asm_i386.sh suite hpks hske         # run the named demo(s) only
+#   ./scripts/run_asm_i386.sh tests [-r N] [-t S]     # run tests
 #
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."   # the repo root: scripts/ is one level down (TODO #472)
 
-DEMO_DIR="demos/i386"
-TESTS_BIN="CryptosuiteTests/Herradura_tests_i386"
+DEMO_DIR="bin/demos"   # the built demos (scripts/build_asm_i386.sh)
+TESTS_BIN="bin/herradura_tests_i386"
 
 # ── dependency check ──────────────────────────────────────────────────────────
 if ! command -v qemu-i386 &>/dev/null; then
@@ -27,7 +27,7 @@ if ! command -v qemu-i386 &>/dev/null; then
 fi
 
 if [ ! -f "${TESTS_BIN}" ]; then
-    echo "ERROR: binaries not found — run ./build_asm_i386.sh first."
+    echo "ERROR: binaries not found — run ./scripts/build_asm_i386.sh first."
     exit 1
 fi
 
@@ -42,7 +42,7 @@ run_demos() {
         done
     fi
     if (( ${#NAMES[@]} == 0 )); then
-        echo "ERROR: no demo binaries in ${DEMO_DIR} — run ./build_asm_i386.sh first."
+        echo "ERROR: no demo binaries in ${DEMO_DIR} — run ./scripts/build_asm_i386.sh first."
         exit 1
     fi
     for N in "${NAMES[@]}"; do

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# CliTest/test_zkp_rnl.sh — Python CLI: ZKP-RNL (Ring-LWR Sigma-protocol) sign/verify round-trip
+# tests/cli/test_zkp_rnl.sh — Python CLI: ZKP-RNL (Ring-LWR Sigma-protocol) sign/verify round-trip
 set -euo pipefail
 
-CLI="python3 $(dirname "$0")/../HerraduraCli/herradura.py"
+CLI="python3 $(dirname "$0")/../../src/python/herradura_cli.py"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0

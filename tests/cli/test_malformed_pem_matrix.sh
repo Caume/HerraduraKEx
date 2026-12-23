@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_malformed_pem_matrix.sh — TODO #240: the four CLIs must agree
+# tests/cli/test_malformed_pem_matrix.sh — TODO #240: the four CLIs must agree
 # about which artifacts are malformed.
 #
 # TODO #239 range-checked every PEM field that sizes an allocation in the C CLI
@@ -14,7 +14,7 @@
 # one another accepts.  Every case is generated ONCE with the Python CLI and fed
 # to all four, so the fixtures themselves are cross-language.
 #
-# The case table lives in CliTest/lib_malformed.sh, shared with
+# The case table lives in tests/cli/lib_malformed.sh, shared with
 # test_weak_key_rejection.sh (which runs the same cases against the C CLI alone,
 # and therefore also under the sanitizers job, where TODO #239's stack overflow
 # is visible).
@@ -29,7 +29,7 @@
 # for any message under any key.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 TMP=$(mktemp -d)
@@ -40,14 +40,14 @@ pass() { echo "PASS $1"; PASS=$((PASS+1)); }
 fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x "$ROOT/HerraduraCli/herradura_cli" ]    && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x "$ROOT/HerraduraCli/herradura_cli_go" ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x "$ROOT/bin/herradura_c" ]    && CLI[c]="$ROOT/bin/herradura_c"
+[ -x "$ROOT/bin/herradura_go" ] && CLI[go]="$ROOT/bin/herradura_go"
 if command -v javac >/dev/null 2>&1; then
-    bash bindings/java/build.sh >/dev/null 2>&1
+    bash scripts/build_java.sh >/dev/null 2>&1
     # -Xmx is the JVM's version of the address-space cap the other three get
     # from ulimit -v; see lib_malformed.sh's HKX_MAL_VLIMIT note.
-    CLI[java]="java -Xmx1g -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    CLI[java]="java -Xmx1g -cp $ROOT/bin/java herradurakex.HerraduraCli"
 fi
 
 LANGS=()
@@ -57,13 +57,13 @@ done
 echo "Languages under test: ${LANGS[*]}"
 
 # TODO #229: an unannounced absence reads as full coverage when it is not.
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 for l in c go; do
     [ -n "${CLI[$l]:-}" ] || echo "NOTE: $l CLI absent — $(hkx_why "$l")"
 done
 [ -n "${CLI[java]:-}" ] || echo "NOTE: java CLI absent — javac is not installed"
 
-. "$ROOT/CliTest/lib_malformed.sh"
+. "$ROOT/tests/cli/lib_malformed.sh"
 HKX_MAL_ROOT="$ROOT"
 HKX_MAL_DIR="$TMP"
 hkx_mal_fixtures "$TMP"

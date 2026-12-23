@@ -5,19 +5,19 @@
 # Dependencies:
 #   qemu-arm   — sudo apt-get install -y qemu-user
 #
-# Build first with: ./build_arm.sh
+# Build first with: ./scripts/build_arm.sh
 #
 # Usage:
-#   ./run_arm.sh                         # run every demo, then the tests
-#   ./run_arm.sh suite                   # run every demo (demos/arm/*, TODO #425)
-#   ./run_arm.sh suite hpks hske         # run the named demo(s) only
-#   ./run_arm.sh tests [-r N] [-t S]     # run tests
+#   ./scripts/run_arm.sh                         # run every demo, then the tests
+#   ./scripts/run_arm.sh suite                   # run every demo (src/arm/*, TODO #425)
+#   ./scripts/run_arm.sh suite hpks hske         # run the named demo(s) only
+#   ./scripts/run_arm.sh tests [-r N] [-t S]     # run tests
 #
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."   # the repo root: scripts/ is one level down (TODO #472)
 
-DEMO_DIR="demos/arm"
-TESTS_BIN="CryptosuiteTests/Herradura_tests_arm"
+DEMO_DIR="bin/demos"   # the built demos (scripts/build_arm.sh)
+TESTS_BIN="bin/herradura_tests_arm"
 ARM_SYSROOT="/usr/arm-linux-gnueabi"
 
 # ── dependency check ──────────────────────────────────────────────────────────
@@ -28,7 +28,7 @@ if ! command -v qemu-arm &>/dev/null; then
 fi
 
 if [ ! -f "${TESTS_BIN}" ]; then
-    echo "ERROR: binaries not found — run ./build_arm.sh first."
+    echo "ERROR: binaries not found — run ./scripts/build_arm.sh first."
     exit 1
 fi
 
@@ -43,7 +43,7 @@ run_demos() {
         done
     fi
     if (( ${#NAMES[@]} == 0 )); then
-        echo "ERROR: no demo binaries in ${DEMO_DIR} — run ./build_arm.sh first."
+        echo "ERROR: no demo binaries in ${DEMO_DIR} — run ./scripts/build_arm.sh first."
         exit 1
     fi
     for N in "${NAMES[@]}"; do

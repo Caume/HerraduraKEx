@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_numeric_flags.sh — TODO #380: every numeric flag is a decimal
+# tests/cli/test_numeric_flags.sh — TODO #380: every numeric flag is a decimal
 # integer in a stated range, parsed the same way by all four CLIs.
 #
 # Until #380 no CLI had one strict parser.  C mixed atoi and strtol with no
@@ -26,22 +26,22 @@
 #      with no output written and no crash.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 hkx_require_built c go java
 
 PASS=0; FAIL=0
 pass() { PASS=$((PASS+1)); }
 fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
-bash "$ROOT/bindings/java/build.sh" >/dev/null 2>&1 || { echo "FAIL Java build" >&2; exit 1; }
+bash "$ROOT/scripts/build_java.sh" >/dev/null 2>&1 || { echo "FAIL Java build" >&2; exit 1; }
 
 declare -A CLI=(
-    [py]="python3 $ROOT/HerraduraCli/herradura.py"
-    [c]="$ROOT/HerraduraCli/herradura_cli"
-    [go]="$ROOT/HerraduraCli/herradura_cli_go"
-    [java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    [py]="python3 $ROOT/src/python/herradura_cli.py"
+    [c]="$ROOT/bin/herradura_c"
+    [go]="$ROOT/bin/herradura_go"
+    [java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 )
 LANGS=(py c go java)
 # A refusal is immediate; an answer that takes this long is the bug (Python

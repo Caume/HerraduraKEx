@@ -1,12 +1,12 @@
 /* libFuzzer harness for herradura_codec.h's pem_unwrap (PEM parsing + base64
- * decode). Build: clang -fsanitize=fuzzer,address,undefined -I.. -o fuzz_pem_unwrap fuzz_pem_unwrap.c
- * Run:   ./fuzz_pem_unwrap corpus/pem_unwrap
+ * decode). Build: clang -fsanitize=fuzzer,address,undefined -o ../../bin/fuzz/fuzz_pem_unwrap fuzz_pem_unwrap.c
+ * Run:   ../../bin/fuzz/fuzz_pem_unwrap corpus/pem_unwrap
  */
 #include <stdint.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../HerraduraCli/herradura_codec.h"
+#include "../../src/c/herradura_codec.h"
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {

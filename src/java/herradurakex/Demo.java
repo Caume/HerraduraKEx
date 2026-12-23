@@ -44,7 +44,7 @@ import java.util.List;
  * counter-mode construction) — none of these are ported to Java at all, a
  * pre-existing gap outside TODO #260's seven-primitive scope.
  *
- * <p>Usage: {@code java -cp bindings/java herradurakex.Demo}
+ * <p>Usage: {@code java -cp bin/java herradurakex.Demo}
  */
 public final class Demo {
     private Demo() { }

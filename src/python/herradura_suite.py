@@ -27,7 +27,7 @@
     --- v1.7.3: NumPy NTT acceleration — ~10× speedup on _rnl_poly_mul (TODO #40) ---
     --- v1.5.41: rnl_lift centered rounding across all targets (TODO #37) ---
     --- v1.5.40: Constant-time audit — branchless stern_apply_perm + non-CT docs (TODO #41) ---
-    --- v1.5.23: HerraduraCli — OpenSSL-style Python CLI (TODO #25); CliTest shell test suite ---
+    --- v1.5.23: HerraduraCli — OpenSSL-style Python CLI (TODO #25); tests/cli shell test suite ---
     --- v1.5.20: HPKE-Stern-F N=256 known-e' demo; multi-size standardization ---
     --- v1.5.18: HPKS-Stern-F / HPKE-Stern-F — code-based PQC (SD + NL-FSCX v1 PRF) ---
 
@@ -141,7 +141,7 @@
         import importlib.util, pathlib
         _spec = importlib.util.spec_from_file_location(
             "herradura",
-            pathlib.Path(__file__).parent / "Herradura cryptographic suite.py")
+            pathlib.Path(__file__).parent / "src/python/herradura_suite.py")
         h = importlib.util.module_from_spec(_spec)
         _spec.loader.exec_module(h)
 
@@ -193,7 +193,7 @@ import warnings
 # fail).  A text gate on that prefix would either miss failures or
 # false-positive on expected ones.
 #
-# The fix mirrors CryptosuiteTests/Herradura_tests.py (TODO #233): print() is
+# The fix mirrors tests/suite/herradura_tests.py (TODO #233): print() is
 # shadowed to scan every line for an explicit "[FAIL]" marker, which every
 # genuine-failure branch below now carries, so this demo exits non-zero on a
 # wrong verdict, not only on a crash.  One branch is deliberately NOT tagged
@@ -1444,7 +1444,7 @@ def hfscx_256(data: bytes, *, iv: BitArray | None = None) -> bytes:
     # than through BitArray, whose per-op construction and width checks made
     # HFSCX-256 nearly all of an HCRED proof's time.  Bit-exact with
     # nl_fscx_revolve_v1(block, state, steps) ^ block; the HFSCX-256 KAT
-    # vectors and CliTest/test_digest_matrix.sh hold it to the other ports.
+    # vectors and tests/cli/test_digest_matrix.sh hold it to the other ports.
     st = state.uint
     for off in range(0, len(padded), blen):
         st = _hfscx256_compress(st, int.from_bytes(padded[off:off + blen], 'big'), steps)
@@ -1672,7 +1672,7 @@ def rnl_validate_m_blind(poly, q=None):
     TODO #261: C (`rnl_validate_m_blind`, herradura.h), Go (`RnlValidateMBlind`)
     and Java (`HerraduraNl.rnlValidateMBlind`) all carried this in the SUITE,
     where any caller reaches it; Python had it only as a private copy inside
-    `HerraduraCli/herradura.py`, so a Python caller using the suite directly
+    `src/python/herradura_cli.py`, so a Python caller using the suite directly
     -- the pedagogical reference path, and what docs/examples/hello_herradura.py
     demonstrates -- had no access to it.  The CLI now calls this one, so the
     thresholds live in a single place per language rather than two in Python.
@@ -1715,8 +1715,8 @@ def rnl_contributory_kdf(k_raw_int, n_bits, n_a, n_b):
     one -- it derives the session key rather than screening an input.  C
     (`rnl_contributory_kdf`, herradura.h) and Java
     (`HerraduraNl.rnlContributoryKdf`) kept it in the SUITE; Go and Python kept
-    private copies inside `HerraduraCli/herradura_cli.go` and
-    `HerraduraCli/herradura.py`, so in two of the four languages a caller using
+    private copies inside `src/go/cli/herradura_cli.go` and
+    `src/python/herradura_cli.py`, so in two of the four languages a caller using
     the suite directly -- docs/examples/hello_herradura.py's path -- could
     complete an HKEX-RNL exchange and then derive the session key some other
     way, with nothing to point at the divergence.  Both CLIs now call this.
@@ -5484,7 +5484,7 @@ def drbg_reseed(drbg: HDrbg, entropy: bytes) -> None:
 # rnl_kdf_seed is the KDF degeneracy guard of TODO #38: seed = ROL(k, n/8) XOR
 # RNL_KDF_DC.  C has had ba_rnl_kdf_seed and Go RnlKdfSeed since v1.8.0; Python
 # wrote the expression out at each use, three times in this file and four in
-# HerraduraCli/herradura.py, which is the second-copy-of-a-derivation class
+# src/python/herradura_cli.py, which is the second-copy-of-a-derivation class
 # TODO #312 closed.
 #
 # hske_nla1_encrypt is HSKE-NL-A1's plain (unauthenticated) counter mode:
@@ -5953,7 +5953,7 @@ def _hpake_rnl_kdf(K_raw: 'BitArray') -> bytes:
 def _hpake_contributory_kdf(k_raw_bytes: bytes, n_a: bytes, n_b: bytes) -> bytes:
     """Binds K_raw to per-session nonces contributed by both parties — the
     same TODO #89 hardening plain HKEX-RNL applies via
-    HerraduraCli/herradura.py's _rnl_contributory_kdf: even if one side's RNG
+    src/python/herradura_cli.py's _rnl_contributory_kdf: even if one side's RNG
     is weak or backdoored (weakening its blinding polynomial and thus
     K_raw), the other side's nonce still contributes independent entropy to
     the derived key.  n_a and n_b must each be 32 bytes.
@@ -6735,7 +6735,7 @@ def main():
         print("[FAIL] aPAKE login with wrong password ACCEPTED (security failure)!")
 
     # Failure gate (TODO #259).  Exit non-zero if any check reported [FAIL],
-    # mirroring CryptosuiteTests/Herradura_tests.py's TODO #233 gate.
+    # mirroring tests/suite/herradura_tests.py's TODO #233 gate.
     if g_failures:
         _emit(f"\n*** FAILED: {g_failures} check(s) reported [FAIL] ***")
         for line in g_fail_lines:

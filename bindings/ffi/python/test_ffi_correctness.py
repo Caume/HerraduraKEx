@@ -2,7 +2,7 @@
 produce byte-identical output to the native Python suite for the same
 inputs, across the classical v1.4.0 quartet (HKEX-GF, HSKE, HPKS, HPKE).
 
-Requires bindings/ffi/libherradura_ffi.so built (bash bindings/ffi/build.sh).
+Requires bin/libherradura_ffi.so built (bash bindings/ffi/build.sh).
 
 Run: python3 bindings/ffi/python/test_ffi_correctness.py
 """
@@ -12,7 +12,7 @@ import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
-sys.path.insert(0, os.path.join(_HERE, "..", "..", "..", "HerraduraCli"))
+sys.path.insert(0, os.path.join(_HERE, "..", "..", "..", "src/python"))
 
 from herradura_ffi import Herradura, KEYBYTES  # noqa: E402
 import primitives as P  # noqa: E402

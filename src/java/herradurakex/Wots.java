@@ -7,7 +7,7 @@ import java.util.Arrays;
  * TODO #201: pure-Java port of HPKS-WOTS-F, the suite's Winternitz
  * one-time signature scheme (TODO #97/#102/#120).
  *
- * Byte-for-byte port of "Herradura cryptographic suite.py"'s
+ * Byte-for-byte port of "src/python/herradura_suite.py"'s
  * _wots_h / _wots_chain / _wots_msg_to_digits / _wots_leaf_seed /
  * hpks_wots_keygen / hpks_wots_sign / hpks_wots_recover_pk /
  * hpks_wots_verify / _wots_pk_bytes.

@@ -11,10 +11,10 @@ than exiting cleanly. All three CLIs use a graceful `die()`/`exit(1)` path on
 recognized errors, so any signal is a genuine bug, not expected behavior.
 
 The C binary is built with -fsanitize=address,undefined (see
-Fuzz/herradura_cli_asan) so memory-safety bugs surface as ASan aborts instead
+tests/fuzz/herradura_c_asan) so memory-safety bugs surface as ASan aborts instead
 of silently corrupting memory and returning 0.
 
-Usage: python3 Fuzz/fuzz_cli_args.py [--trials N] [--seconds S]
+Usage: python3 tests/fuzz/fuzz_cli_args.py [--trials N] [--seconds S]
 """
 import argparse
 import json
@@ -26,12 +26,12 @@ import subprocess
 import sys
 import tempfile
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 CLIS = {
-    "c":      [os.path.join(REPO, "Fuzz", "herradura_cli_asan")],
-    "go":     [os.path.join(REPO, "HerraduraCli", "herradura_cli_go")],
-    "python": [sys.executable, os.path.join(REPO, "HerraduraCli", "herradura.py")],
+    "c":      [os.path.join(REPO, "bin", "fuzz", "herradura_c_asan")],
+    "go":     [os.path.join(REPO, "bin", "herradura_go")],
+    "python": [sys.executable, os.path.join(REPO, "src", "python", "herradura_cli.py")],
 }
 
 SUBCOMMANDS = ["genpkey", "pkey", "kex", "enc", "dec", "sign", "verify",
@@ -81,7 +81,7 @@ def random_file_pool(tmpdir, count=12):
     # TODO #367: structurally valid PEM/DER with the wrong number of items, for
     # every DER-SEQUENCE label the spec lists -- the shape that reached unchecked
     # indexing in the Go and Python decoders.  0, min-1 and max+1 small INTEGERs.
-    sys.path.insert(0, os.path.join(REPO, "HerraduraCli"))
+    sys.path.insert(0, os.path.join(REPO, "src/python"))
     from codec import der_int, der_seq, pem_wrap
     spec = json.load(open(os.path.join(REPO, "spec", "herradura-protocol-spec.json")))
     for row in spec["pem_der_items"]:

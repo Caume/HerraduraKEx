@@ -50,10 +50,10 @@ final class Shell {
     private Shell() { }
 
     /** Held to the current release by spec/check_docs_consistency.py A5 (TODO #363). */
-    static final String VERSION_BANNER = "Herradura Suite CLI v24.1.1";
+    static final String VERSION_BANNER = "Herradura Suite CLI v25.0.0";
     static final String VERSION = VERSION_BANNER.substring("Herradura Suite CLI v".length());
     static final String TARGET = "java";
-    static final String PROG = "herradurakex";
+    static final String PROG = "herradura_java";
     static final String STTY = "/bin/stty";
 
     private static final int NONE = 0, T16 = 1, T256 = 2, TRUE = 3;

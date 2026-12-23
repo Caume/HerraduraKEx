@@ -34,7 +34,7 @@ import importlib.util, os, math, sys, time
 from pathlib import Path
 
 # ── suite import ──────────────────────────────────────────────────────────────
-_SUITE = Path(__file__).parent.parent / "Herradura cryptographic suite.py"
+_SUITE = Path(__file__).parent.parent / "src/python/herradura_suite.py"
 _spec  = importlib.util.spec_from_file_location("herradura", _SUITE)
 _mod   = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_mod)

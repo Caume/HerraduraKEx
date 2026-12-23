@@ -608,7 +608,7 @@ def _suite_fresh_functions():
     "calls something called keygen" regex flagged were locally-defined helpers
     taking a seeded rng; this finds exactly the three that are real.
     """
-    path = os.path.join(os.path.dirname(HERE), "Herradura cryptographic suite.py")
+    path = os.path.join(os.path.dirname(HERE), "src/python/herradura_suite.py")
     try:
         with open(path, encoding="utf-8") as fh:
             src = fh.read()

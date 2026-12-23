@@ -117,10 +117,10 @@ def _p(*parts):
 
 
 SPEC_PATH = _p("spec", "herradura-protocol-spec.json")
-HEADER = _p("herradura.h")
+HEADER = _p("src", "c", "herradura.h")
 README = _p("README.md")
 INTRO = _p("docs", "INTRODUCTION.md")
-JAVA_README = _p("bindings", "java", "README.md")
+JAVA_README = _p("src", "java", "README.md")
 CHANGELOG = _p("CHANGELOG.md")
 # Check D reaches SECURITY.md too since TODO #297: that file carries prose
 # claims ABOUT PROTOCOL PROPERTIES, and one of them ("only the former
@@ -130,7 +130,7 @@ CHANGELOG = _p("CHANGELOG.md")
 SECURITY = _p("SECURITY.md")
 MIGRATING = _p("MIGRATING.md")
 PYPROJECT = _p("pyproject.toml")
-PKG_INIT = _p("herradurakex/__init__.py")
+PKG_INIT = _p("src/python/herradurakex/__init__.py")
 
 FAILURES = []
 
@@ -195,10 +195,9 @@ _BANNER_VER_RE = re.compile(
 
 def _VERSIONED_SOURCES():
     import glob
-    pats = ["Herradura cryptographic suite.*", "CryptosuiteTests/Herradura_tests.*",
-            "HerraduraCli/*.py", "HerraduraCli/*.c", "HerraduraCli/*.h",
-            "HerraduraCli/*.go", "herradura.h", "herradura/*.go",
-            "bindings/java/herradurakex/*.java"]
+    pats = ["src/c/*.c", "src/c/*.h", "src/go/*.go", "src/go/herradura/*.go",
+            "src/go/cli/*.go", "src/python/*.py", "tests/suite/herradura_tests.*",
+            "src/java/herradurakex/*.java"]
     out = []
     for pat in pats:
         for f in sorted(glob.glob(os.path.join(REPO, pat))):
@@ -252,9 +251,9 @@ def check_versions():
     # because A3 read pyproject.toml alone.
     m = re.search(r'^__version__\s*=\s*"%s"' % _VER, read(PKG_INIT), re.M)
     if not m:
-        fail("A", "herradurakex/__init__.py: no '__version__ = \"X.Y.Z\"' line found")
+        fail("A", "src/python/herradurakex/__init__.py: no '__version__ = \"X.Y.Z\"' line found")
     elif ".".join(m.groups()) != latest_s:
-        fail("A", "herradurakex/__init__.py declares __version__ %s; newest CHANGELOG.md "
+        fail("A", "src/python/herradurakex/__init__.py declares __version__ %s; newest CHANGELOG.md "
                   "entry is %s" % (".".join(m.groups()), latest_s))
 
     # A5: no shipped program prints a version but the current one (TODO #363).
@@ -361,7 +360,7 @@ DOC_PARAMS = [
     ("QCMDPC_T", INTRO,
      r"BIKE-128's parameters \(r = \d+, d = \d+, t = (\d+)\)",
      "QC-MDPC error weight t, INTRODUCTION Stern section"),
-    # bindings/java/README.md is not one of the two front doors, but it quotes
+    # src/java/README.md is not one of the two front doors, but it quotes
     # the same three constants for the Java port and drifted with the others.
     ("QCMDPC_R", JAVA_README,
      r"BIKE-128 parameters r=(\d+)/d=\d+/t=\d+",
@@ -1265,10 +1264,10 @@ def check_llms_synopses(spec, llms):
     fm = spec.get("cli_flag_matrix", {})
     lines = llms.split("\n")
     try:
-        start = next(i for i, l in enumerate(lines) if l.startswith("## HerraduraCli"))
+        start = next(i for i, l in enumerate(lines) if l.startswith("## The CLIs"))
         end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith("## "))
     except StopIteration:
-        fail("F", "llms.txt: no '## HerraduraCli' section -- synopsis check is vacuous")
+        fail("F", "llms.txt: no '## The CLIs' section -- synopsis check is vacuous")
         return 0
     count = 0
     for i in range(start, end):
@@ -1336,8 +1335,8 @@ def check_help_key_notes(spec):
         return
     rx = re.compile(r"\b([a-z][\w-]*):\s+key = ([a-z][\w-]*) private key")
     seen = 0
-    for rel in ("HerraduraCli/herradura_cli.c", "HerraduraCli/herradura_cli.go",
-                "HerraduraCli/herradura.py", "bindings/java/herradurakex/HerraduraCli.java"):
+    for rel in ("src/c/herradura_cli.c", "src/go/cli/herradura_cli.go",
+                "src/python/herradura_cli.py", "src/java/herradurakex/HerraduraCli.java"):
         for lineno, line in enumerate(read(os.path.join(REPO, rel)).splitlines(), 1):
             for m in rx.finditer(line):
                 algo, key = m.groups()

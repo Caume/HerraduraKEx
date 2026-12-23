@@ -1,6 +1,6 @@
 {
   "$schema": "HerraduraKEx classical-quartet KAT vectors (TODO #190)",
-  "suite_reference": "Herradura cryptographic suite.py",
+  "suite_reference": "src/python/herradura_suite.py",
   "hkex_gf": {
     "description": "HKEX-GF Diffie-Hellman key agreement over GF(2^256)*",
     "n": 256,

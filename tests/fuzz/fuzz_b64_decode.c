@@ -1,11 +1,11 @@
 /* libFuzzer harness for herradura_codec.h's b64_decode.
- * Build: clang -fsanitize=fuzzer,address,undefined -I.. -o fuzz_b64_decode fuzz_b64_decode.c
- * Run:   ./fuzz_b64_decode corpus/b64_decode
+ * Build: clang -fsanitize=fuzzer,address,undefined -o ../../bin/fuzz/fuzz_b64_decode fuzz_b64_decode.c
+ * Run:   ../../bin/fuzz/fuzz_b64_decode corpus/b64_decode
  */
 #include <stdint.h>
 #include <stddef.h>
 #include <stdlib.h>
-#include "../HerraduraCli/herradura_codec.h"
+#include "../../src/c/herradura_codec.h"
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {

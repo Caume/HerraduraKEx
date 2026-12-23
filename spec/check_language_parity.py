@@ -14,8 +14,8 @@ asymmetry into a CI failure instead of a fact only a source read would find.
 WHAT IT CHECKS.
 
   1. NUMBERED-TEST CONTIGUITY, per language.  C/Go/Python/Java each print a
-     stable `[N]` marker per named test (`CryptosuiteTests/Herradura_tests.*`,
-     `bindings/java/herradurakex/SelfTest.java`) — CLAUDE.md's Testing section
+     stable `[N]` marker per named test (`tests/suite/herradura_tests.*`,
+     `src/java/herradurakex/SelfTest.java`) — CLAUDE.md's Testing section
      and CHANGELOG.md cite these numbers as permanent IDs ("test [45] runs its
      Stern-F sub-check at rounds=32").  A stable-ID scheme with a hole in it
      (a number skipped, or reused) silently breaks every future citation of
@@ -93,15 +93,15 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # anything.
 NUMBERED_TEST_FILES = {
     "c": (
-        (os.path.join(REPO, "CryptosuiteTests", "Herradura_tests.c"),),
+        (os.path.join(REPO, "tests/suite", "herradura_tests.c"),),
         re.compile(r'printf\("\[(\d+)\]'),
     ),
     "go": (
-        (os.path.join(REPO, "CryptosuiteTests", "Herradura_tests.go"),),
+        (os.path.join(REPO, "tests/suite", "herradura_tests.go"),),
         re.compile(r'fmt\.Print(?:ln|f)\("\[(\d+)\]'),
     ),
     "python": (
-        (os.path.join(REPO, "CryptosuiteTests", "Herradura_tests.py"),),
+        (os.path.join(REPO, "tests/suite", "herradura_tests.py"),),
         re.compile(r'print\(f?"\[(\d+)\]'),
     ),
     "java": (
@@ -113,8 +113,8 @@ NUMBERED_TEST_FILES = {
         # it prints its [36] HEADER first, as every benchmark in every port
         # does, and then a trailing PASS/FAIL [36] for its control, so the
         # header is not a second marker.
-        (os.path.join(REPO, "bindings", "java", "herradurakex", "SelfTest.java"),
-         os.path.join(REPO, "bindings", "java", "herradurakex", "Bench.java")),
+        (os.path.join(REPO, "src", "java", "herradurakex", "SelfTest.java"),
+         os.path.join(REPO, "src", "java", "herradurakex", "Bench.java")),
         re.compile(r'println\("PASS \[(\d+)\]'),
     ),
 }
@@ -3116,7 +3116,7 @@ def check_argued_evidence(errors, ptables):
 # ── Part 7/7: the harnesses this axis does NOT read ──────────────────────
 #
 # TODO #323.  Parts 1/7 through 6/7 read exactly four files -- the three in
-# NUMBERED_TEST_FILES plus SelfTest.java -- and `Herradura_tests.{s,asm,ino}`
+# NUMBERED_TEST_FILES plus SelfTest.java -- and `herradura_tests.{s,asm,ino}`
 # appear nowhere in spec/.  There was no sentence anywhere saying why, which is
 # not a scope decision but an unexamined boundary: TODO #306's finding, that
 # WHICH CODE THE CENSUS READS is prior to everything the census says, and
@@ -3152,7 +3152,7 @@ def check_argued_evidence(errors, ptables):
 # resolves nowhere: a silently missing title SHRINKS the screen.
 #
 # (2) ONE TEST NUMBER IS SAMPLED IN TWO HARNESSES AND DETERMINISTIC IN THE
-# THIRD.  `Herradura_tests.ino` sets `prng_state = 0x12345678UL` and `setup()`
+# THIRD.  `herradura_tests.ino` sets `prng_state = 0x12345678UL` and `setup()`
 # only opens the UART -- an AVR has no entropy source -- so it is never
 # reseeded and its 18 verdicts are identical on every run.  Its false-failure
 # rate is exactly ZERO and it cannot contribute to the budget.  That is the
@@ -3200,7 +3200,7 @@ def check_argued_evidence(errors, ptables):
 
 _REDUCED_HARNESSES = {
     "arm": {
-        "path": os.path.join(REPO, "CryptosuiteTests", "Herradura_tests.s"),
+        "path": os.path.join(REPO, "tests/suite", "herradura_tests.s"),
         # Leading marker, as in C/Go/Python -- the header printf comes first,
         # so a forward slice is correct here and Java's trailing-marker hazard
         # (#322's third derivation limit) does not arise.
@@ -3218,7 +3218,7 @@ _REDUCED_HARNESSES = {
         "trials": re.compile(r'cmp\s+r11,\s*#(\d+)\b'),
     },
     "i386": {
-        "path": os.path.join(REPO, "CryptosuiteTests", "Herradura_tests.asm"),
+        "path": os.path.join(REPO, "tests/suite", "herradura_tests.asm"),
         "marker": re.compile(r'mov\s+eax,\s*t(\d+)_hdr\b'),
         "title": r't%d_hdr\s+db\s+"([^"]*)"',
         "line_comment": re.compile(r';[^\n]*'),
@@ -3230,7 +3230,7 @@ _REDUCED_HARNESSES = {
         "trials": re.compile(r'cmp\s+ebp,\s*(\d+)\b'),
     },
     "arduino": {
-        "path": os.path.join(REPO, "CryptosuiteTests", "Herradura_tests.ino"),
+        "path": os.path.join(REPO, "tests/suite", "herradura_tests.ino"),
         # F("...") too: a literal belongs in flash (CLAUDE.md), and [13] is one.
         "marker": re.compile(r'Serial\.println\((?:F\()?"\[(\d+)\]'),
         # The println IS the title, so it is inside the slice already and
@@ -3836,7 +3836,7 @@ def check_shared_numbering(errors, numbers):
 
 # ── Part 3: suite-internal (non-CLI) primitive manifest ─────────────────
 # C/Go/Python each keep their whole suite in one file, so a single path
-# suffices; Java (bindings/java/herradurakex/) is split one class per
+# suffices; Java (src/java/herradurakex/) is split one class per
 # protocol family instead, so its entry is every *.java SUITE file in that
 # directory concatenated — a marker regex can then target whichever class
 # actually holds it (Hcred.java, Herradura.java, Xmss.java, Ratchet.java,
@@ -3846,34 +3846,34 @@ def check_shared_numbering(errors, numbers):
 # Java entry used to be *every* .java file in the directory, which quietly
 # included HerraduraCli.java, Codec.java and the three test drivers.  That is
 # the exact hole `rnl-validate-m-blind`'s comment describes from the other
-# side: Python's copy of that validator lived in `HerraduraCli/herradura.py`
+# side: Python's copy of that validator lived in `src/python/herradura_cli.py`
 # and not in the suite, so the entry had to be "deliberately anchored at the
 # SUITE files" to catch it — while the same manifest would have scored a
 # Java primitive found ONLY in HerraduraCli.java as present.  The layers are
 # now separated in both directions.  Codec.java is excluded on the same
 # where-do-the-others-keep-it rule, not as a judgement about its contents:
-# C and Python keep their codecs in HerraduraCli/ (`herradura_codec.h`,
+# C and Python keep their codecs beside their CLIs (`src/c/herradura_codec.h`,
 # `codec.py`), so wire-format code is CLI-layer everywhere else and a
 # manifest reading it here would compare unlike trees.
 JAVA_NON_SUITE = {
-    "HerraduraCli.java",   # CLI layer; C/Go/Python's equivalents live in HerraduraCli/
+    "HerraduraCli.java",   # CLI layer; C/Go/Python's equivalents live in src/{c,go/cli,python}/
     "Codec.java",          # PEM/DER wire format; ditto (herradura_codec.h, codec.py)
     "KeyLabelTable.java",  # generated CLI tables (key labels, DER items, field
                            # caps -- TODO #366/#367/#372); C's key_label_table.h
                            # and Go/Python's generated regions are CLI-layer too
     "Shell.java",          # the interactive shell (TODO #471); C/Go/Python's
-                           # herradura_shell.{h,go,py} live in HerraduraCli/
+                           # herradura_shell.{h,go,py} live in src/{c,go/cli,python}/
     "ShellTable.java",     # its generated table; C's herradura_shell_table.h
                            # is CLI-layer too
     "SelfTest.java",       # test driver, counted by Part 1 instead
     "Bench.java",          # benchmark driver (TODO #333), counted by Part 1
                            # instead -- the Java counterpart of
-                           # CryptosuiteTests/Herradura_tests.{c,go,py}'s
+                           # tests/suite/herradura_tests.{c,go,py}'s
                            # [32]-[43]+[54] half, which lives outside every
                            # port's suite file for the same reason
     "Demo.java",           # suite walkthrough
     "CodecTest.java",      # test driver
-    "KatVerify.java",      # KAT consumer, the Java counterpart of KAT/verify_kat.go
+    "KatVerify.java",      # KAT consumer, the Java counterpart of tests/kat/verify_kat_go.go
     "VerifyBitArray.java", # KAT/bitarray.json consumer (TODO #314 pass 5), the
                            # Java counterpart of KAT/verify_bitarray_{c.c,go.go,py.py}
     "Json.java",           # the dependency-free JSON reader those two share;
@@ -3881,12 +3881,12 @@ JAVA_NON_SUITE = {
 }
 
 SUITE_FILES = {
-    "c": os.path.join(REPO, "herradura.h"),
-    "go": os.path.join(REPO, "herradura", "herradura.go"),
-    "python": os.path.join(REPO, "Herradura cryptographic suite.py"),
+    "c": os.path.join(REPO, "src", "c", "herradura.h"),
+    "go": os.path.join(REPO, "src", "go", "herradura", "herradura.go"),
+    "python": os.path.join(REPO, "src/python/herradura_suite.py"),
     "java": sorted(
-        os.path.join(REPO, "bindings", "java", "herradurakex", f)
-        for f in os.listdir(os.path.join(REPO, "bindings", "java", "herradurakex"))
+        os.path.join(REPO, "src", "java", "herradurakex", f)
+        for f in os.listdir(os.path.join(REPO, "src", "java", "herradurakex"))
         if f.endswith(".java") and f not in JAVA_NON_SUITE
     ),
 }
@@ -4007,7 +4007,7 @@ PRIMITIVES = {
     },
     # ── TODO #261 (v6.0.4): the haccum family's other four members ───────
     # Unlike the validators below, these ARE behaviourally covered already:
-    # CliTest/test_cross_lang_matrix.sh runs a 4x4 hpks-xmss sign/verify
+    # tests/cli/test_cross_lang_matrix.sh runs a 4x4 hpks-xmss sign/verify
     # matrix, and an XMSS signature is a haccum root plus an authentication
     # path, so all 16 ordered pairs agreeing means leaf, node, root and
     # prove agree across the four languages. These entries are therefore
@@ -4044,7 +4044,7 @@ PRIMITIVES = {
     # over the rest of the unguarded sweep. A validator only ever REJECTS
     # inputs that a correct test never produces, so its absence is invisible
     # to every behavioural test in the repo: delete gf_pub_is_valid from one
-    # language and `CliTest/test_cross_lang_matrix.sh`, the KAT vectors and
+    # language and `tests/cli/test_cross_lang_matrix.sh`, the KAT vectors and
     # all 181 numbered tests still pass, because every artifact they exchange
     # is well-formed by construction. `spec/generate_spec.py --check` cannot
     # see them either -- no `--algo` tag reaches a validator. A manifest entry
@@ -4076,7 +4076,7 @@ PRIMITIVES = {
         # at n = 32 and 3 at n = 128 (all of GF(2^n)* at 64 and 256).  HPKS
         # signers reduce s below it and verifiers refuse s at or above it, so a
         # port without it accepts s + ord(g) as a second encoding.  The same
-        # four-entry table in all four; CliTest/test_hpks_s_bound.sh checks it
+        # four-entry table in all four; tests/cli/test_hpks_s_bound.sh checks it
         # is the EXACT order, from 2^n - 1's factorisation.
         "c": r"static void gf_gen_order_w\(",
         "go": r"func GfGenOrder\(",
@@ -4209,13 +4209,13 @@ PRIMITIVES = {
     },
     # ── TODO #261 (v6.0.0): the tags Java was missing, now ported ────────
     # These ARE CLI-reachable, so generate_spec.py's cli_support column is the
-    # primary guard and CliTest/test_zkp_hybrid_family.sh is the behavioural
+    # primary guard and tests/cli/test_zkp_hybrid_family.sh is the behavioural
     # one.  They are listed here too because cli_support checks each CLI's
     # DISPATCH source, not the suite behind it: a CLI that still parsed the tag
     # while its primitive was deleted or renamed would keep that column green.
     #
     # `hybrid-rnl-stern`'s combiner is deliberately NOT here.  It lives in the
-    # CLI layer in three of the four languages (herradura_cli.c, herradura.py),
+    # CLI layer in three of the four languages (herradura_cli.c, herradura_cli.py),
     # not in the suite files this manifest reads, so an entry for it would be
     # checking the wrong files.  The 4x4 session-key comparison in
     # test_zkp_hybrid_family.sh is what guards it.
@@ -4257,7 +4257,7 @@ PRIMITIVES = {
         # NOT a missing-algorithm gap but a PLACEMENT one, which is a shape this
         # manifest had not caught before: C, Go and Java all had it in the SUITE,
         # where any caller reaches it; Python had it only as a private copy inside
-        # HerraduraCli/herradura.py, so the pedagogical suite path (what
+        # src/python/herradura_cli.py, so the pedagogical suite path (what
         # docs/examples/hello_herradura.py shows) could not reach it, and the
         # thresholds lived in two places in that one language.  The regexes below
         # are therefore deliberately anchored at the SUITE files -- pointing
@@ -4464,7 +4464,7 @@ PRIMITIVES = {
     },
     # ── ZKBoo / ZKB++ internals (nl-zkboo, nl-zkbpp) (TODO #261, v6.1.0) ────
     # The (2,3)-decomposition steps under the two tags Java gained in v6.0.0. The
-    # 4x4 matrix in CliTest/test_zkp_hybrid_family.sh is the behavioural guard;
+    # 4x4 matrix in tests/cli/test_zkp_hybrid_family.sh is the behavioural guard;
     # these entries say WHICH function each language must still have when a future
     # refactor moves the matrix's failure somewhere less specific.
     "zkp-nl-h": {
@@ -4502,7 +4502,7 @@ PRIMITIVES = {
             "Python's _pack_view/_unpack_view are nested inside zkp_nl_prove "
             "rather than module-level, so no top-level marker can name them; "
             "the packing is pinned four ways by "
-            "CliTest/test_zkp_hybrid_family.sh's 4x4 nl-zkboo matrix",
+            "tests/cli/test_zkp_hybrid_family.sh's 4x4 nl-zkboo matrix",
         "c": r"static void zkp_nl_pack_view\(",
         "go": r"^func zkpNlPackView\(",
         "java": r"ZkpNl.java::private static byte\[\] packView\(",
@@ -4775,7 +4775,7 @@ PRIMITIVES = {
     # asymmetry these entries do NOT flag, because it is intended: since TODO #235
     # a decapsulation failure is an implicit rejection, so a divergence here is a
     # SILENT wrong session key rather than an error -- which is why
-    # CliTest/lib_dfr.sh compares bytes and why qcmdpc-kem-key is listed.
+    # tests/cli/lib_dfr.sh compares bytes and why qcmdpc-kem-key is listed.
     "qcp-mul": {
         "c": r"static void qcp_mul\(",
         "go": r"^func QcMdpcMul\(",
@@ -5376,7 +5376,7 @@ PRIMITIVES = {
     # TODO #369: HFSCX-256's MMO compression on four 64-bit words.  Each port
     # replaced its BitArray loop with it -- 90% of an HCRED proof's time in Go
     # was BitArray allocation -- and each is held bit-exact by the HFSCX-256
-    # KAT vectors and CliTest/test_digest_matrix.sh.
+    # KAT vectors and tests/cli/test_digest_matrix.sh.
     "hfscx-256-compress": {
         "c": r"static void _hfscx256_compress\(",
         "go": r"^func hfscx256Compress\(",
@@ -5956,7 +5956,7 @@ def check_primitives(errors):
                 continue
             hits = len(re.findall(regex, haystack, re.M))
             if where:
-                rel = os.path.join("bindings", "java", "herradurakex", where)
+                rel = os.path.join("src", "java", "herradurakex", where)
             else:
                 paths = SUITE_FILES[lang]
                 paths = [paths] if isinstance(paths, str) else paths
@@ -6024,10 +6024,10 @@ def check_primitives(errors):
 # reconciled by a normaliser that would be guessing. The cross-language claim
 # stays where it belongs, in PRIMITIVES' four cells.
 CLI_SOURCES = {
-    "c": [os.path.join(REPO, "HerraduraCli", "herradura_cli.c")],
-    "go": [os.path.join(REPO, "HerraduraCli", "herradura_cli.go")],
-    "python": [os.path.join(REPO, "HerraduraCli", "herradura.py")],
-    "java": [os.path.join(REPO, "bindings", "java", "herradurakex", "HerraduraCli.java")],
+    "c": [os.path.join(REPO, "src", "c", "herradura_cli.c")],
+    "go": [os.path.join(REPO, "src", "go", "cli", "herradura_cli.go")],
+    "python": [os.path.join(REPO, "src", "python", "herradura_cli.py")],
+    "java": [os.path.join(REPO, "src", "java", "herradurakex", "HerraduraCli.java")],
 }
 
 # Top-level function declarations, per language. Deliberately narrow:
@@ -6414,7 +6414,7 @@ def check_census(errors):
 # is 20 in all four languages and, until TODO #278, was enforced at genpkey by
 # two of them -- Python's and Java's own comments called the constant "genpkey's
 # --xmss-height cap" and neither applied it there.  Nothing here could have
-# found that; CliTest/test_param_bounds.sh runs the four CLIs, which can.
+# found that; tests/cli/test_param_bounds.sh runs the four CLIs, which can.
 
 
 _PARAM_VALUE = re.compile(r"[0-9A-Za-z_+\-*/() .,]+$")
@@ -6640,7 +6640,7 @@ PARAMETERS = {
     "sdf-max-rounds": (["SDF_MAX_ROUNDS", "SdfMaxRounds", None, None], "local",
                        "bound on a round count decoded from a PEM.  Python and Java "
                        "keep it in their CLI and codec layers respectively "
-                       "(HerraduraCli/herradura.py's _SDF_MAX_ROUNDS, Codec.java's "
+                       "(src/python/herradura_cli.py's _SDF_MAX_ROUNDS, Codec.java's "
                        "SDF_MAX_ROUNDS), both at 4096; it is a wire-decode bound, so "
                        "that is arguably its right home and C and Go are the outliers"),
     "sdf-synbytes": (["SDF_SYNBYTES", None, None, None], "local",
@@ -7166,12 +7166,12 @@ def check_parameters(errors):
 # mistakes here were made on the way in and are recorded rather than smoothed
 # over.
 PARAM_USE_CORPUS = {
-    "c": [("herradura.h",), ("Herradura cryptographic suite.c",),
-          ("HerraduraCli", "herradura_cli.c"), ("HerraduraCli", "herradura_codec.h")],
-    "go": [("herradura", "herradura.go"), ("Herradura cryptographic suite.go",),
-           ("herradura", "codec.go"), ("HerraduraCli", "herradura_cli.go")],
-    "python": [("Herradura cryptographic suite.py",), ("HerraduraCli", "herradura.py"),
-               ("HerraduraCli", "codec.py"), ("HerraduraCli", "primitives.py")],
+    "c": [("src", "c", "herradura.h"), ("src/c/herradura_suite.c",),
+          ("src", "c", "herradura_cli.c"), ("src", "c", "herradura_codec.h")],
+    "go": [("src", "go", "herradura", "herradura.go"), ("src/go/herradura_suite.go",),
+           ("src", "go", "herradura", "codec.go"), ("src", "go", "cli", "herradura_cli.go")],
+    "python": [("src/python/herradura_suite.py",), ("src", "python", "herradura_cli.py"),
+               ("src", "python", "codec.py"), ("src", "python", "primitives.py")],
     # java: every herradurakex/*.java, JAVA_NON_SUITE included -- HerraduraCli.java
     # and Codec.java are this language's CLI and codec layer, so they are
     # consumers here even though the parity extractor does not read them.
@@ -7217,7 +7217,7 @@ def _param_use_corpus():
                 text = _strip_comments(text)
             chunks.append(text)
         out[lang] = "\n".join(chunks)
-    jdir = os.path.join(REPO, "bindings", "java", "herradurakex")
+    jdir = os.path.join(REPO, "src", "java", "herradurakex")
     jtexts = []
     for f in sorted(os.listdir(jdir)):
         if f.endswith(".java"):
@@ -7700,7 +7700,7 @@ REPLAY_COVERAGE = {
         "reason":
             "One AEAD nonce.  C and Go are absent because they take it as a "
             "parameter, which is the shape TODO #268 pinned directly: "
-            "CliTest/test_aead.sh is a 4x4 matrix over the resulting "
+            "tests/cli/test_aead.sh is a 4x4 matrix over the resulting "
             "ciphertext",
         "c": None, "go": None, "python": "hske_nl_aead_encrypt",
         "java": "HerraduraNl.java::hskeNlAeadEncrypt",
@@ -7712,7 +7712,7 @@ REPLAY_COVERAGE = {
             "parameter and their CLIs draw it; Python lets the suite draw its own "
             "and returns it, as hske_nl_aead_encrypt does.  The ciphertext under "
             "a fixed nonce is pinned by the [28]/[33] vector, and "
-            "CliTest/test_aead.sh is a 4x4 matrix over the CLI artifact",
+            "tests/cli/test_aead.sh is a 4x4 matrix over the CLI artifact",
         "c": None, "go": None, "python": "hske_nla3_aead_encrypt",
         "java": None,
     },
@@ -7729,7 +7729,7 @@ REPLAY_COVERAGE = {
         "status": "unpinned",
         "reason":
             "A file-level IV, drawn once and written to the header; the "
-            "round-trip is what CliTest/test_encfile.sh checks and the "
+            "round-trip is what tests/cli/test_encfile.sh checks and the "
             "construction under it is pinned by test [19]'s vectors",
         "c": None, "go": None, "python": None,
         "java": "Hfscx256.java::encFile",
@@ -7751,7 +7751,7 @@ REPLAY_COVERAGE = {
             "Threshold signing draws two nonces PER SIGNER (MuSig2, TODO #466) and the operation is "
             "interactive -- a replay would pin a chosen signer ordering, not a "
             "consumption order, and the aggregate it produces is checked by "
-            "CliTest's threshold matrix",
+            "tests/cli's threshold matrix",
         "c": "hpkst_sign", "go": "HpkstSign", "python": "hpkst_sign",
         "java": "HpksT.java::sign",
     },
@@ -7770,7 +7770,7 @@ REPLAY_COVERAGE = {
         "reason":
             "aPAKE registration draws a salt, which travels to the verifier "
             "and is therefore an argument the protocol already carries; the "
-            "4x4 aPAKE block of CliTest/test_cross_lang_matrix.sh runs it",
+            "4x4 aPAKE block of tests/cli/test_cross_lang_matrix.sh runs it",
         "c": "hpake_register", "go": "HpakeRegister",
         "python": "hpake_register", "java": "Hpake.java::register",
     },
@@ -7957,19 +7957,19 @@ RANDOMNESS_RAW_PATTERNS = {
 # the accounting, and the accounting is the thing that was missing: which draw,
 # in which ports, and what -- if anything -- compares it across them.
 CLI_CORPUS = {
-    "c": [(("HerraduraCli", "herradura_cli.c"),
+    "c": [(("src", "c", "herradura_cli.c"),
            r"^(?:static\s+)?(?:inline\s+)?[\w \*]+?\b(\w+)\s*\(", r"^\}"),
-          (("HerraduraCli", "herradura_codec.h"),
+          (("src", "c", "herradura_codec.h"),
            r"^(?:static\s+)?(?:inline\s+)?[\w \*]+?\b(\w+)\s*\(", r"^\}")],
-    "go": [(("HerraduraCli", "herradura_cli.go"),
+    "go": [(("src", "go", "cli", "herradura_cli.go"),
             r"^func\s+(?:\([^)]*\)\s*)?(\w+)\s*\(", r"^\}")],
-    "python": [(("HerraduraCli", "herradura.py"), None, None),
-               (("HerraduraCli", "codec.py"), None, None),
-               (("HerraduraCli", "primitives.py"), None, None)],
-    "java": [(("bindings", "java", "herradurakex", "HerraduraCli.java"),
+    "python": [(("src", "python", "herradura_cli.py"), None, None),
+               (("src", "python", "codec.py"), None, None),
+               (("src", "python", "primitives.py"), None, None)],
+    "java": [(("src", "java", "herradurakex", "HerraduraCli.java"),
               r"^    (?:public |private |protected )?static "
               r"[\w\[\]<>., ]*?\b(\w+)\s*\(", r"^    \}"),
-             (("bindings", "java", "herradurakex", "Codec.java"),
+             (("src", "java", "herradurakex", "Codec.java"),
               r"^    (?:public |private |protected )?static "
               r"[\w\[\]<>., ]*?\b(\w+)\s*\(", r"^    \}")],
 }
@@ -7993,9 +7993,9 @@ RANDOMNESS_CLI_CENSUS = {
         "herradura_cli.go::encryptPEMText",
     ],
     "python": [
-        "herradura.py::_encrypt_pem", "herradura.py::cmd_enc",
-        "herradura.py::cmd_encfile", "herradura.py::cmd_genpkey",
-        "herradura.py::cmd_kex", "herradura.py::cmd_threshold_commit",
+        "herradura_cli.py::_encrypt_pem", "herradura_cli.py::cmd_enc",
+        "herradura_cli.py::cmd_encfile", "herradura_cli.py::cmd_genpkey",
+        "herradura_cli.py::cmd_kex", "herradura_cli.py::cmd_threshold_commit",
     ],
     "java": [
         "HerraduraCli.java::cmdEnc", "HerraduraCli.java::cmdGenpkey",
@@ -8060,7 +8060,7 @@ CLI_DRAW_COVERAGE = {
             "the salt, and no path from the CLI's own draw reaches the vector",
         "c": ("herradura_cli.c::encrypt_pem_text_to_file", 1),
         "go": ("herradura_cli.go::encryptPEMText", 1),
-        "python": ("herradura.py::_encrypt_pem", 1),
+        "python": ("herradura_cli.py::_encrypt_pem", 1),
         "java": ("HerraduraCli.java::encryptPemText", 1),
     },
     "pem_envelope_nonce": {
@@ -8089,7 +8089,7 @@ CLI_DRAW_COVERAGE = {
             "is the PARAMETERS axis's `bits` row, not this one",
         "c": ("herradura_cli.c::cmd_genpkey", 1),
         "go": ("herradura_cli.go::cmdGenpkey", 1),
-        "python": ("herradura.py::cmd_genpkey", 1),
+        "python": ("herradura_cli.py::cmd_genpkey", 1),
         "java": ("HerraduraCli.java::cmdGenpkey", 1),
     },
     "rnl_kex_nonce_a": {
@@ -8102,7 +8102,7 @@ CLI_DRAW_COVERAGE = {
             "the peer sent",
         "c": ("herradura_cli.c::cmd_genpkey", 1),
         "go": ("herradura_cli.go::cmdGenpkey", 1),
-        "python": ("herradura.py::cmd_genpkey", 1),
+        "python": ("herradura_cli.py::cmd_genpkey", 1),
         "java": ("HerraduraCli.java::cmdGenpkey", 1),
     },
     "hcred_seed_h": {
@@ -8114,7 +8114,7 @@ CLI_DRAW_COVERAGE = {
             "functions from this census until the pattern was widened",
         "c": ("herradura_cli.c::cmd_genpkey", 1),
         "go": ("herradura_cli.go::cmdGenpkey", 1),
-        "python": ("herradura.py::cmd_genpkey", 1),
+        "python": ("herradura_cli.py::cmd_genpkey", 1),
         "java": ("HerraduraCli.java::cmdGenpkey", 1),
     },
     "hash_sig_master_seed": {
@@ -8128,7 +8128,7 @@ CLI_DRAW_COVERAGE = {
             "pair, the sixth spelling this item added to the patterns",
         "c": ("herradura_cli.c::cmd_genpkey", 2),
         "go": ("herradura_cli.go::cmdGenpkey", 2),
-        "python": ("herradura.py::cmd_genpkey", 2),
+        "python": ("herradura_cli.py::cmd_genpkey", 2),
         "java": ("HerraduraCli.java::cmdGenpkey", 2),
     },
     "qcmdpc_keygen_prf_seed": {
@@ -8156,7 +8156,7 @@ CLI_DRAW_COVERAGE = {
             "hybrid one are separate rows rather than a count of two",
         "c": ("herradura_cli.c::cmd_kex", 1),
         "go": ("herradura_cli.go::cmdKex", 1),
-        "python": ("herradura.py::cmd_kex", 1),
+        "python": ("herradura_cli.py::cmd_kex", 1),
         "java": ("HerraduraCli.java::cmdKexRnl", 1),
     },
     "hybrid_kex_nonce_b": {
@@ -8170,7 +8170,7 @@ CLI_DRAW_COVERAGE = {
             "peers with different keys and no error",
         "c": ("herradura_cli.c::cmd_kex", 1),
         "go": ("herradura_cli.go::cmdKex", 1),
-        "python": ("herradura.py::cmd_kex", 1),
+        "python": ("herradura_cli.py::cmd_kex", 1),
         "java": ("HerraduraCli.java::cmdKexHybrid", 1),
     },
     "hybrid_kem_prf_seed": {
@@ -8198,7 +8198,7 @@ CLI_DRAW_COVERAGE = {
             "operation -- C drew 32 and kept a prefix until that pass",
         "c": ("herradura_cli.c::cmd_enc", 1),
         "go": ("herradura_cli.go::cmdEnc", 1),
-        "python": ("herradura.py::cmd_enc", 1),
+        "python": ("herradura_cli.py::cmd_enc", 1),
         "java": ("HerraduraCli.java::cmdEnc", 1),
     },
     "hske_nla3_aead_nonce": {
@@ -8240,7 +8240,7 @@ CLI_DRAW_COVERAGE = {
             "exactly this reason",
         "c": ("herradura_cli.c::cmd_enc", 1),
         "go": ("herradura_cli.go::cmdEnc", 1),
-        "python": ("herradura.py::cmd_enc", 3),
+        "python": ("herradura_cli.py::cmd_enc", 3),
         "java": None,
     },
     "qcmdpc_encap_prf_seed": {
@@ -8266,7 +8266,7 @@ CLI_DRAW_COVERAGE = {
             "is the second of the two sites the case-blind pattern missed",
         "c": ("herradura_cli.c::cmd_threshold_commit", 2),
         "go": ("herradura_cli.go::cmdThresholdCommit", 2),
-        "python": ("herradura.py::cmd_threshold_commit", 2),
+        "python": ("herradura_cli.py::cmd_threshold_commit", 2),
         "java": ("HerraduraCli.java::cmdThresholdCommit", 2),
     },
 
@@ -8280,7 +8280,7 @@ CLI_DRAW_COVERAGE = {
             "three draw it in the CLI and pass it down",
         "c": ("herradura_cli.c::cmd_encfile", 1),
         "go": ("herradura_cli.go::cmdEncfile", 1),
-        "python": ("herradura.py::cmd_encfile", 1),
+        "python": ("herradura_cli.py::cmd_encfile", 1),
         "java": None,
     },
 }
@@ -8534,20 +8534,20 @@ def _suite_bodies(lang):
 
     if lang == "c":
         for n, b in _brace_bodies(
-                _slurp(os.path.join(REPO, "herradura.h")),
+                _slurp(os.path.join(REPO, "src", "c", "herradura.h")),
                 r"^static\s+(?:inline\s+)?[\w \*]+?\b(\w+)\s*\("):
             add(n, b)
     elif lang == "go":
         for n, b in _brace_bodies(
-                _slurp(os.path.join(REPO, "herradura", "herradura.go")),
+                _slurp(os.path.join(REPO, "src", "go", "herradura", "herradura.go")),
                 r"^func\s+(?:\([^)]*\)\s*)?(\w+)\s*\("):
             add(n, b)
     elif lang == "python":
         for n, b in _py_bodies(
-                _slurp(os.path.join(REPO, "Herradura cryptographic suite.py"))):
+                _slurp(os.path.join(REPO, "src/python/herradura_suite.py"))):
             add(n, b)
     else:
-        jdir = os.path.join(REPO, "bindings", "java", "herradurakex")
+        jdir = os.path.join(REPO, "src", "java", "herradurakex")
         for path in sorted(glob.glob(os.path.join(jdir, "*.java"))):
             base = os.path.basename(path)
             if base in JAVA_NON_SUITE:

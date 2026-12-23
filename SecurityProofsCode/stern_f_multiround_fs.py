@@ -77,7 +77,7 @@ def rule(title):
 
 def load_suite():
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                        'Herradura cryptographic suite.py')
+                        'src/python/herradura_suite.py')
     spec = importlib.util.spec_from_file_location('herradura_suite', path)
     mod  = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

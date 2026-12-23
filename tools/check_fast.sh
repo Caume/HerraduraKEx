@@ -19,7 +19,7 @@
 #
 # The list mirrors CI and is held to it in BOTH directions by --verify-ci:
 # every command below must appear verbatim in .github/workflows/ci.yml or in a
-# CliTest/ script CI runs, and every checker CI invokes must be listed here.
+# tests/cli/ script CI runs, and every checker CI invokes must be listed here.
 # So a check added to CI fails until it is added here, and one removed from CI
 # fails until it is removed here.
 
@@ -31,7 +31,7 @@ COMMANDS=(
   "python3 spec/check_security_md.py"
   "python3 spec/check_language_parity.py"
   "python3 spec/check_docs_consistency.py"
-  "python3 CryptosuiteTests/check_suite_parity.py"
+  "python3 tests/suite/check_suite_parity.py"
   "python3 SecurityProofsCode/check_part_index.py --require-counts"
   "python3 tools/check_runnable_coverage.py"
   "python3 tools/check_docker_mirror.py"
@@ -39,6 +39,7 @@ COMMANDS=(
   "python3 tools/check_ci_install_bounds.py"
   "python3 tools/check_action_pinning.py"
   "python3 tools/check_python_package.py"
+  "python3 tools/check_layout.py"
   "python3 KAT/generate_kat.py --check"
   "python3 KAT/generate_pem_kat.py --check"
   "python3 KAT/generate_bitarray_kat.py --check"
@@ -53,10 +54,10 @@ NOT_FAST=(
 
 verify_ci() {
   local ci=.github/workflows/ci.yml corpus err=0 cmd inv entry pat
-  corpus=$(cat "$ci" CliTest/*.sh)
+  corpus=$(cat "$ci" tests/cli/*.sh)
   for cmd in "${COMMANDS[@]}"; do
     if ! grep -qF -- "$cmd" <<<"$corpus"; then
-      echo "FAIL: '$cmd' is listed here but CI never runs it (ci.yml or CliTest/)"
+      echo "FAIL: '$cmd' is listed here but CI never runs it (ci.yml or tests/cli/)"
       err=1
     fi
   done

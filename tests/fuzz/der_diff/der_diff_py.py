@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Fuzz/der_diff/der_diff_py.py — the Python parser's side of the DER parser
-differential (TODO #404; CliTest/test_der_reader_diff.sh drives it).
+"""tests/fuzz/der_diff/der_diff_py.py — the Python parser's side of the DER parser
+differential (TODO #404; tests/cli/test_der_reader_diff.sh drives it).
 
 stdin: one case per line, the DER bytes in hex.  stdout: one line per case,
 "OK v/w/z ..." (value in minimal hex, encoded width, lead) or
@@ -13,7 +13,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                '..', '..', 'HerraduraCli'))
+                                '..', '..', '..', 'src/python'))
 import codec  # noqa: E402
 
 out = []

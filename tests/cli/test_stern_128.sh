@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_stern_128.sh — TODO #382 stage 2: Stern-F's 128-bit parameter
+# tests/cli/test_stern_128.sh — TODO #382 stage 2: Stern-F's 128-bit parameter
 # set, N = 2304 (k = 1152, t = 144), as a 4-language (C/Go/Python/Java) matrix.
 #
 # The long form (SPEC.md §11) carries its vectors as N/8-byte strings and its
@@ -30,7 +30,7 @@
 # Claimed by ci.yml's cross-lang-compat job (all four CLIs built).
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 TMP=$(mktemp -d)
@@ -49,12 +49,12 @@ RJ=24
 N=2304
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x "$ROOT/HerraduraCli/herradura_cli" ]    && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x "$ROOT/HerraduraCli/herradura_cli_go" ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x "$ROOT/bin/herradura_c" ]    && CLI[c]="$ROOT/bin/herradura_c"
+[ -x "$ROOT/bin/herradura_go" ] && CLI[go]="$ROOT/bin/herradura_go"
 if command -v javac >/dev/null 2>&1; then
-    bash bindings/java/build.sh >/dev/null 2>&1
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+    bash scripts/build_java.sh >/dev/null 2>&1
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 fi
 
 LANGS=()
@@ -63,7 +63,7 @@ for l in py c go java; do
 done
 echo "Languages under test: ${LANGS[*]}"
 
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 for l in c go; do
     [ -n "${CLI[$l]:-}" ] || echo "NOTE: $l CLI absent — $(hkx_why "$l")"
 done
@@ -71,7 +71,7 @@ done
 # The HCRED rows need the C CLI (its n = 256 HCRED prover; Python's defaults to 32).
 if [ -z "${CLI[c]:-}" ] || [ "${#LANGS[@]}" -lt 2 ]; then
     echo "FAIL test_stern_128: needs the C CLI and at least one other, so nothing" \
-         "was asserted (run ./build_c.sh and ./build_go.sh)." >&2
+         "was asserted (run ./scripts/build_c.sh and ./scripts/build_go.sh)." >&2
     [ "${HKX_ALLOW_SKIP:-0}" = "1" ] && exit 0
     exit 2
 fi
@@ -138,8 +138,8 @@ done
 # index's low byte only, the short form's habit) must disagree.
 stern_ref() { python3 - "$ROOT" "$1" "$2" <<'PYEOF'
 import os, sys
-sys.path.insert(0, os.path.join(sys.argv[1], "HerraduraCli"))
-import herradura as H
+sys.path.insert(0, os.path.join(sys.argv[1], "src/python"))
+import herradura_cli as H
 S = H._suite_mod
 _, (e, seed, n) = H._decode_privkey(sys.argv[2])
 _, (syn, seed2, n2) = H._decode_pubkey(sys.argv[3])
@@ -177,8 +177,8 @@ done
 # first, so a check that accepts everything, or refuses a leading 0x00, shows.
 layout=$(python3 - "$ROOT" "$TMP/s_c.pem" "$R" <<'PYEOF'
 import os, sys
-sys.path.insert(0, os.path.join(sys.argv[1], "HerraduraCli"))
-import herradura as H
+sys.path.insert(0, os.path.join(sys.argv[1], "src/python"))
+import herradura_cli as H
 fits = lambda v, e: 8 * (e - 16) < v.bit_length() <= 8 * e
 e = 64
 assert fits(int.from_bytes(b"\x00\x80" + b"\xff" * (e - 2), "big"), e), "leading 0x00 refused"
@@ -203,8 +203,8 @@ done
 # Rejection controls, each against every verifier.
 python3 - "$ROOT" "$TMP/s_go.pem" "$TMP/s_bad.pem" <<'PYEOF'
 import os, sys
-sys.path.insert(0, os.path.join(sys.argv[1], "HerraduraCli"))
-import herradura as H
+sys.path.insert(0, os.path.join(sys.argv[1], "src/python"))
+import herradura_cli as H
 commits, chals, resps, n = H._unpack_stern_sig(sys.argv[2])
 a, v = resps[-1]
 resps[-1] = (a, v ^ 1)            # one bit of the last response

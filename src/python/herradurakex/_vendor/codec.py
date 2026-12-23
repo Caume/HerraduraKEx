@@ -1,1 +1,1 @@
-../../../HerraduraCli/codec.py
+../../codec.py

@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# CliTest/test_java_oprf_wots_interop.sh — TODO #201: Java <-> Python CLI
+# tests/cli/test_java_oprf_wots_interop.sh — TODO #201: Java <-> Python CLI
 # interop for OPRF (oprf-blind/oprf-eval/oprf-unblind) and
 # HPKS-WOTS-F/HPKS-XMSS-F, mirroring test_java_stern_interop.sh's pattern.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 # TODO #370: no JDK is a run that did not happen, not a pass (exit 2;
 # HKX_ALLOW_SKIP=1 to override).
-. "$ROOT/CliTest/lib_build.sh"
+. "$ROOT/tests/cli/lib_build.sh"
 hkx_require_built java
 
-bash bindings/java/build.sh >/dev/null
+bash scripts/build_java.sh >/dev/null
 
-CLI_JAVA="java -cp bindings/java herradurakex.HerraduraCli"
-CLI_PY="python3 $ROOT/HerraduraCli/herradura.py"
+CLI_JAVA="java -cp bin/java herradurakex.HerraduraCli"
+CLI_PY="python3 $ROOT/src/python/herradura_cli.py"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
@@ -51,10 +51,10 @@ $CLI_PY  oprf-unblind --state "$TMP/ostate.pem" --eval "$TMP/oeval2.pem" --out "
 oprf_direct_hex() {
     python3 - "$1" "$2" <<'EOF'
 import sys
-sys.path.insert(0, "HerraduraCli")
-from herradura import _load_oprf_key
+sys.path.insert(0, "src/python")
+from herradura_cli import _load_oprf_key
 import importlib.util
-spec = importlib.util.spec_from_file_location("suite", "Herradura cryptographic suite.py")
+spec = importlib.util.spec_from_file_location("suite", "src/python/herradura_suite.py")
 suite = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(suite)
 k, _ = _load_oprf_key(sys.argv[1])

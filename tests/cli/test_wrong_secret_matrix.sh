@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CliTest/test_wrong_secret_matrix.sh — TODO #410: every acceptance decision a
+# tests/cli/test_wrong_secret_matrix.sh — TODO #410: every acceptance decision a
 # CLI makes, probed with a WRONG SECRET, through all four CLIs.
 #
 # #409's ZKBoo verifier accepted a proof made from any witness, in all four
@@ -10,11 +10,11 @@
 # every CLI to reject it.  Three kinds of wrong secret:
 #   OTHER    a second key pair's secret (sign with key 2, verify under key 1);
 #   SPLICED  key 1's public fields with another secret in the private-key file
-#            (CliTest/wrong_secret/splice.py), where the file carries both;
+#            (tests/cli/wrong_secret/splice.py), where the file carries both;
 #   CHEAT    #409's own cheat: a wrong witness proving the TRUE statement.  The
 #            honest CLIs never produce one -- they derive Stern's syndrome and
 #            RNL's C from the secret they hold, and HCRED's prover refuses -- so
-#            CliTest/wrong_secret/cheat_sign.py runs the Python CLI with that
+#            tests/cli/wrong_secret/cheat_sign.py runs the Python CLI with that
 #            derivation patched, and exits 3 if the patch is never reached.
 # Covered: hpks, hpks-nl, rnl-sigma, hpks-stern (N = 256 and 2304), hpks-ring
 # (both widths), hpks-wots, hpks-xmss, HCRED proofs and credentials,
@@ -40,21 +40,21 @@
 # Claimed by ci.yml's cross-lang-compat job.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-H="$ROOT/CliTest/wrong_secret"
+H="$ROOT/tests/cli/wrong_secret"
 PASS=0; FAIL=0; KNOWN=0
 pass() { echo "PASS $1"; PASS=$((PASS+1)); }
 fail() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 
 declare -A CLI=()
-CLI[py]="python3 $ROOT/HerraduraCli/herradura.py"
-[ -x HerraduraCli/herradura_cli ] && CLI[c]="$ROOT/HerraduraCli/herradura_cli"
-[ -x HerraduraCli/herradura_cli_go ] && CLI[go]="$ROOT/HerraduraCli/herradura_cli_go"
-if command -v javac >/dev/null 2>&1 && bash bindings/java/build.sh >/dev/null; then
-    CLI[java]="java -cp $ROOT/bindings/java herradurakex.HerraduraCli"
+CLI[py]="python3 $ROOT/src/python/herradura_cli.py"
+[ -x bin/herradura_c ] && CLI[c]="$ROOT/bin/herradura_c"
+[ -x bin/herradura_go ] && CLI[go]="$ROOT/bin/herradura_go"
+if command -v javac >/dev/null 2>&1 && bash scripts/build_java.sh >/dev/null; then
+    CLI[java]="java -cp $ROOT/bin/java herradurakex.HerraduraCli"
 else echo "NOTE: Java CLI not built (javac absent or the build failed)"; fi
 LANGS=()
 for l in c go py java; do [ -n "${CLI[$l]:-}" ] && LANGS+=("$l"); done
@@ -264,8 +264,8 @@ done
 # plaintext bits a flip changes without knowing the key), "diffuse" when they
 # differ.  Equal differences from a nonlinear map would be a 2^-n coincidence,
 # so neither verdict is sampled.  hpke-stern-kem decapsulates, so the fixture
-# step retries per CliTest/lib_dfr.sh (a DFR event is a mismatch, TODO #235).
-. "$ROOT/CliTest/lib_dfr.sh"
+# step retries per tests/cli/lib_dfr.sh (a DFR event is a mismatch, TODO #235).
+. "$ROOT/tests/cli/lib_dfr.sh"
 integ() { python3 -c "import json,sys
 for r in json.load(open('spec/herradura-protocol-spec.json'))['enc_integrity']:
     if r['algo'] == sys.argv[1]: print(r[sys.argv[2]] or '')" "$1" "$2"; }
@@ -411,8 +411,8 @@ mk --algo hpke-stern --out "$TMP/hs.pem"; pub "$TMP/hs.pem" "$TMP/hsp.pem"
 python3 - "$TMP/hsp.pem" "$TMP/hs_ct" <<'PYEOF'
 import sys, os
 root = os.getcwd()
-sys.path.insert(0, os.path.join(root, 'HerraduraCli'))
-import herradura as H
+sys.path.insert(0, os.path.join(root, 'src/python'))
+import herradura_cli as H
 pub, out = sys.argv[1], sys.argv[2]
 syn, seed, n = H._read_pem_ints(pub)[1]
 S = H._suite_mod
