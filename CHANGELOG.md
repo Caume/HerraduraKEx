@@ -2,6 +2,58 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [24.1.1] - 2026-12-23
+
+### Fixed — TODO #473: the pip-installed CLI crashed on a secret prompt and on `shell`
+
+`pip install herradurakex` runs the Python CLI from `herradurakex/_vendor/`, which holds
+symlinks to the CLI's modules.  The installed `herradurakex` command broke in two ways
+since v24.1.0, and no CI job built or ran the package, so neither was seen:
+
+- **The missing module.**  TODO #467 added `HerraduraCli/herradura_shell.py`, which
+  `herradura.py` imports for the shell and for the secret-prompt texts, but no `_vendor/`
+  link.  The installed CLI died with `ModuleNotFoundError: No module named
+  'herradura_shell'` on any secret flag given without a value (`genpkey --passphrase`),
+  on `shell` and `-i`, and on a bare launch from a terminal.  The link is added.
+- **The unregistered module.**  `herradurakex/cli.py` loaded `herradura.py` without
+  registering it in `sys.modules`, and the CLI hands itself to the shell as
+  `sys.modules[__name__]`.  So `shell`, `-i` and a bare launch failed with `KeyError:
+  'herradura_cli_impl'` even with the link in place.  It is now registered before it
+  runs, as `import` does.
+- **`herradurakex.__version__`** said 2.1.3, the package's first version (TODO #191): only
+  `pyproject.toml` was ever bumped.  It now names the release, and
+  `spec/check_docs_consistency.py` A3 holds it to the CHANGELOG.
+
+No CLI behaviour, flag or format changes; the checkout's CLI was never affected.
+
+### Tests and checks
+
+- New `tools/check_python_package.py`: the vendored modules must be exactly those
+  `herradura.py` reaches through its imports, including imports inside a function, which
+  is where the missed one was.  Each must be a symlink to its source, the suite must be
+  vendored, and a `pyproject.toml` package-data glob must cover each file; a `*` never
+  matches across a `/`, as in setuptools.  Its eight controls run first.  One of them
+  caught the checker itself treating `_vendor/*.py` as covering the CLI directory.
+- New `tools/test_python_package.sh`: builds the real wheel with no network, installs it
+  with pip in a fresh virtualenv (or unpacks it where there is no `venv`), and runs it
+  from outside the checkout:
+  - `--help`;
+  - a genpkey / `pkey --pubout` / dgst round trip, byte-identical to the checkout's CLI;
+  - sign and verify, each CLI checking the other's signature;
+  - the off-terminal refusals of `genpkey --passphrase` and `shell`, by name and without
+    a traceback;
+  - `__version__`.
+
+  A control wheel built without the shell link must fail.  Before the fix the test fails,
+  and it also fails with only the `cli.py` fix undone.
+- Both run in the `native-python-cli` job, which now installs `python3-venv`,
+  `python3-setuptools` and `python3-wheel`.  The checker is in `tools/check_fast.sh`.
+- `CliTest/test_shell.sh`'s transcript-conformance check (TODO #471) no longer depends
+  on timing.  On a loaded machine it failed the Go shell: an action that passed the
+  spinner delay left its wiped spinner frame in the stripped transcript.  It now drops
+  spinner frames and the elapsed-time line from the raw output before comparing.  It
+  also reads the raw bytes, because a text-mode read turns each lone `\r` into a newline.
+
 ## [24.1.0] - 2026-12-22
 
 ### Added — TODO #467, #468, #469, #471: an interactive shell in all four CLIs

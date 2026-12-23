@@ -31503,3 +31503,37 @@ describe the final design rather than the interim ports.  Add notes to #467–#4
 `TODO_DONE.md` that #471 reworks them.  Update MIGRATING.md section 67 for all four CLIs.
 
 Status: **DONE v24.1.0** — one shell design in all four CLIs: run(argv) exit contract, in-process actions (C: fork), one generated SHELL_SPEC table, one raw-mode editor; test_shell.sh holds all four to one transcript, isolation and no secret in any argv.
+
+### #473: The pip-installed CLI crashes on a secret prompt and on a bare launch
+
+`pip install herradurakex` ships the Python CLI through `herradurakex/_vendor/`, which
+holds symlinks to the CLI's modules: `codec.py`, `herradura.py`, `primitives.py`.
+TODO #467 added `herradura_shell.py`, which `herradura.py` imports for its shell AND
+for the shared secret-prompt texts (`_shell_msg`), but no symlink was added.  So the
+installed `herradurakex` command dies with `ModuleNotFoundError: No module named
+'herradura_shell'`:
+- on any secret flag given without a value (`genpkey --passphrase`);
+- on `shell` and `-i`;
+- on a bare launch from a terminal.
+
+Reproduced from the checkout through `herradurakex.cli.main()`.  Nothing caught it,
+because no CI job imports or runs the package.
+
+**Fix:**
+- Add the `herradurakex/_vendor/HerraduraCli/herradura_shell.py` symlink.  Check that
+  `pyproject.toml`'s package-data glob (`_vendor/HerraduraCli/*.py`) picks it up.
+- Add a check that fails when the vendored set differs from the set of modules the CLI
+  imports from its own directory, so the next new module cannot be forgotten the
+  same way.
+- Add a CI smoke test that builds and installs the wheel in a clean virtualenv.  It
+  should run `herradurakex --help`, and a one-shot genpkey/pkey/sign/verify
+  round-trip, which must agree byte for byte with the checkout's CLI.  It should also
+  check that `genpkey --passphrase` without a value is refused by name off a
+  terminal, rather than crashing.
+
+Each check needs a control first: the smoke test must fail on today's tree.
+
+**Version.** PATCH: a packaging fix, with no change to the CLI or any format.  Do it
+before #472, which moves every one of these paths.
+
+Status: **DONE v24.1.1** — the herradura_shell.py link added and the CLI module registered in sys.modules before it runs; tools/check_python_package.py holds the vendored set, tools/test_python_package.sh installs and runs the real wheel, with a control wheel that must fail.

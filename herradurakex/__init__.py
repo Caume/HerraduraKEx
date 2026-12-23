@@ -10,7 +10,7 @@
 import importlib.util
 import os
 
-__version__ = "2.1.3"
+__version__ = "24.1.1"   # held to pyproject.toml by spec/check_docs_consistency.py A3
 
 _VENDOR_DIR = os.path.join(os.path.dirname(__file__), '_vendor')
 _SUITE_PATH = os.path.join(_VENDOR_DIR, 'Herradura cryptographic suite.py')

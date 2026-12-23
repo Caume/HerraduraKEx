@@ -256,7 +256,11 @@ jobs:
           # gcc/libc6-dev are for TODO #329's FFI-consuming benchmarks below,
           # which need bindings/ffi/build.sh. Named rather than inherited from
           # the runner image, on #325's precedent in the Go job.
-          sudo apt-get install -y --no-install-recommends python3 python3-jsonschema gcc libc6-dev
+          # python3-venv/-setuptools/-wheel are for TODO #473's package test
+          # below: it builds the wheel with no network and pip-installs it into
+          # a fresh virtualenv, which is what `pip install herradurakex` does.
+          sudo apt-get install -y --no-install-recommends python3 python3-jsonschema gcc libc6-dev \
+            python3-venv python3-setuptools python3-wheel
 
       # TODO #258/#259. See the matching C step: gates on a crash AND a wrong
       # verdict, via the demo's own "[FAIL]"-marker exit code.
@@ -362,6 +366,20 @@ jobs:
       # and shows its controls firing first.
       - name: CI actions are pinned to commit SHAs
         run: python3 tools/check_action_pinning.py
+
+      # TODO #473. `pip install herradurakex` vendors the Python CLI through
+      # symlinks in herradurakex/_vendor/, and no job built the package: when
+      # TODO #467 added a CLI module with no link, the installed CLI died on
+      # every secret prompt while the checkout's tests passed.  The checker
+      # holds the vendored set to the modules herradura.py imports (controls
+      # first); the test builds the real wheel, installs it in a virtualenv and
+      # runs it against the checkout's CLI, with a control wheel missing the
+      # link that must fail.
+      - name: The pip package vendors every CLI module
+        run: python3 tools/check_python_package.py
+
+      - name: The installed pip package runs
+        run: bash tools/test_python_package.sh
 
       # TODO #285. About 34 of the SecurityProofsCode/ scripts advertise "exits
       # non-zero if a finding stops reproducing" and until now NO job collected

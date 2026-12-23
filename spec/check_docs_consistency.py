@@ -130,6 +130,7 @@ CHANGELOG = _p("CHANGELOG.md")
 SECURITY = _p("SECURITY.md")
 MIGRATING = _p("MIGRATING.md")
 PYPROJECT = _p("pyproject.toml")
+PKG_INIT = _p("herradurakex/__init__.py")
 
 FAILURES = []
 
@@ -245,6 +246,16 @@ def check_versions():
         fail("A", "pyproject.toml declares %s; newest CHANGELOG.md entry is %s "
                   "(this is the version `pip install` reports)"
                   % (".".join(m.groups()), latest_s))
+
+    # A3b: herradurakex.__version__ -- what `import herradurakex` reports.  It
+    # said 2.1.3 from the package's first release (TODO #191) until TODO #473,
+    # because A3 read pyproject.toml alone.
+    m = re.search(r'^__version__\s*=\s*"%s"' % _VER, read(PKG_INIT), re.M)
+    if not m:
+        fail("A", "herradurakex/__init__.py: no '__version__ = \"X.Y.Z\"' line found")
+    elif ".".join(m.groups()) != latest_s:
+        fail("A", "herradurakex/__init__.py declares __version__ %s; newest CHANGELOG.md "
+                  "entry is %s" % (".".join(m.groups()), latest_s))
 
     # A5: no shipped program prints a version but the current one (TODO #363).
     # The CLI --help banners said v1.9.44 / v1.9.79 at 14.0.4, and the suite and

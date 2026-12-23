@@ -401,8 +401,20 @@ session conf "$W" "{\"HERRADURA_HISTORY\": \"$TMP/h10\", \"NO_COLOR\": \"1\", \"
     "› |/exit\n"
 [ "$(cat "$TMP/conf.rc")" = 0 ]; check $? "the conformance session ran every step"
 if [ -n "${HKX_SHELL_TRANSCRIPTS:-}" ]; then
-    plain "$TMP/conf.out" | sed -e "s/↳ $NAME /↳ PROG /g" -e "s/· $1 ·/· TARGET ·/g" -e "s/ $1 · / TARGET · /g" \
-        > "$HKX_SHELL_TRANSCRIPTS/$1.txt"
+    # Timing is not part of the design: a spinner frame (drawn once an action
+    # passes the spinner delay, then wiped with \r ESC[K) and the elapsed-time
+    # line (once it passes a second) come and go with the machine's load, so
+    # both are dropped from the RAW output before the transcripts are compared.
+    python3 - "$TMP/conf.out" <<'PY' | sed -e "s/↳ $NAME /↳ PROG /g" -e "s/· $1 ·/· TARGET ·/g" \
+        -e "s/ $1 · / TARGET · /g" > "$HKX_SHELL_TRANSCRIPTS/$1.txt"
+import re, sys
+t = open(sys.argv[1], "rb").read().decode("utf-8", "replace")   # bytes: keep each lone \r
+t = re.sub(r"\r(?:\x1b\[[0-9;]*m)*[\u2800-\u28ff](?:\x1b\[[0-9;]*m)* [^\r\n]*?\x1b\[K", "", t)
+t = re.sub(r"\r\x1b\[K", "", t)
+t = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x01\x02\r]", "", t)
+t = re.sub(r"(?m)^✓ [0-9.]+s\n", "", t)
+sys.stdout.write(t)
+PY
 fi
 
 echo
