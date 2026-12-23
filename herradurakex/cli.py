@@ -20,6 +20,9 @@ def main():
     spec = importlib.util.spec_from_file_location(
         'herradura_cli_impl', os.path.join(_VENDOR_CLI_DIR, 'herradura.py'))
     mod = importlib.util.module_from_spec(spec)
+    # Registered BEFORE it runs, as `import` would: the CLI hands itself to the
+    # interactive shell as sys.modules[__name__] (TODO #473; it raised KeyError).
+    sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
     mod.main()
 
