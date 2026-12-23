@@ -1,38 +1,42 @@
 // herradura_shell.go -- the Go CLI's interactive shell and one-shot secret
-// prompts (TODO #469; Python's is herradura_shell.py, #467; C's
-// herradura_shell.h, #468).
+// prompts (TODO #469, #471).
 //
 // `herradura_cli_go shell`, `-i`, or a bare `herradura_cli_go` with stdin and
 // stdout both terminals.  The shell is a layer ON TOP of the one-shot CLI:
-// every action re-runs this binary with that action's arguments -- the
-// one-shot path itself -- so exits, refusals, files and formats are the CLI's
-// own.  (Go cannot fork; re-running is its equivalent of C's fork.)  The shell
-// decides only WHICH arguments to run:
+// every action is one runCLI(args) call -- the function a one-shot invocation
+// runs -- in THIS process, so exits, refusals, files and formats are the CLI's
+// own.  The shell decides only WHICH arguments to run:
 //
 //   - a plain line is a subcommand, as on the command line;
 //   - the session context (/algo, /use) fills --algo and key flags the line
 //     left out, only where the generated key-label table (keySites) accepts
 //     the key;
-//   - a required flag still missing is asked for (guided mode), from the
-//     generated shellCmds, never from a list of its own;
+//   - a required flag still missing is asked for (guided mode);
 //   - whenever the arguments differ from what was typed, the equivalent
 //     one-shot command is printed.
 //
+// TODO #471: one design for the four CLIs.  Every string this shell prints and
+// every table it reads is the GENERATED region below, from SHELL_SPEC in
+// spec/generate_spec.py -- the rows the Python, C and Java shells read too;
+// the line editor is the same raw-mode editor and keymap as theirs.
+//
+// In-process, not re-run (#471 replaced #469's re-exec): an action that exits
+// calls hkxExit, which in the shell unwinds that action alone (a shellExit
+// panic recovered by runAction) instead of ending the process; the flag sets
+// are ContinueOnError for the same reason.  No program is started, so a secret
+// typed on a shell line is an in-memory argument -- never an argv a process
+// listing shows, never a re-read binary.  Go strings cannot be wiped, so such
+// a secret may stay in this process's memory until it ends (SECURITY.md).
+//
 // Secrets: the shell never asks for a secret itself; a passphrase flag given
 // without a value is prompted for by the CLI (promptSecret, echo off).  A
-// secret TYPED on a shell line is handed to the action through a pipe on fd 3
-// (`--passphrase-file /dev/fd/3`), never as an argument a process listing
-// shows, and the echo shows `--FLAG-file -`.  Such a line is kept out of
-// history; the history file is written 0600 through writeOutFile.
+// line carrying a secret VALUE is kept out of history, the history file is
+// written 0600 through writeOutFile, and the echo shows `--FLAG-file -`.
 package main
 
 import (
-	"bufio"
 	"fmt"
-	"io"
-	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -47,143 +51,152 @@ const shellVersionBanner = "Herradura Suite CLI v24.1.0"
 
 var shellVersion = strings.TrimPrefix(shellVersionBanner, "Herradura Suite CLI v")
 
-const shellTarget = "go"
+const (
+	shellTarget  = "go"
+	shellProgram = "herradura_cli_go"
+)
 
 type shellReq struct{ flag, hint string }
 
 type shellCmd struct {
-	cmd, help            string
-	flags, valued        []string
-	req                  []shellReq
-	algos                []string
+	cmd, help     string
+	flags, valued []string
+	req           []shellReq
+	algos         []string
 }
 
 type shellProto struct {
 	id, name, algoTag, subcommands, status, quantumResistant, classicalBits, notes string
 }
 
-// BEGIN GENERATED shell tables (spec/generate_spec.py, TODO #469) -- DO NOT EDIT.
+type shellRole struct {
+	name, hex string
+	c256      int
+	c16       string
+}
+
+// BEGIN GENERATED shell tables (spec/generate_spec.py, TODO #471) -- DO NOT EDIT.
+const (
+	msgBannerLine = "Herradura v%s · %s · /help for commands"
+	msgBannerTail = "v%s · %s · /help for commands"
+	msgStatus = "  cwd %s · algo %s · key %s · pubkey %s"
+	msgPrompt = "herradura %s› "
+	msgPromptCtx = "[%s] "
+	msgEcho = "  ↳ %s"
+	msgHelpIntro = "Type a subcommand as on the command line; a required flag left out is asked for."
+	msgHelpSubcommands = "Subcommands"
+	msgHelpShell = "Shell commands"
+	msgHelpTitle = "%s — %s"
+	msgHelpFlags = "  flags: %s"
+	msgHelpRequired = "  required: %s"
+	msgHelpAlgos = "  --algo: %s"
+	msgHelpUnknown = "/help: no subcommand '%s'"
+	msgAlgoShow = "algo: %s"
+	msgAlgoUnknown = "/algo: unknown tag '%s'; tab completes the tags"
+	msgUseUsage = "/use: give `key FILE`, `pubkey FILE`, or FILE '-' to clear"
+	msgUseMissing = "/use: %s: no such file"
+	msgKeysNone = "  no .pem / .pub / .key / .sig files here"
+	msgKeysNotPem = "(not a PEM)"
+	msgKeysMarkKey = "  ← key"
+	msgKeysMarkPubkey = "  ← pubkey"
+	msgExplainUsage = "/explain: give an --algo tag or a subcommand"
+	msgExplainNone = "/explain: no protocol entry for '%s'"
+	msgExplainStatus = "  status: %s · quantum-resistant: %s"
+	msgExplainClassical = " · classical: %s"
+	msgCdError = "/cd: %s: no such directory"
+	msgSlashUnknown = "%s: unknown command; /help lists them"
+	msgCancelled = "  cancelled; nothing ran"
+	msgGuideHeading = "  %s"
+	msgGuideHint = " — %s"
+	msgGuideFits = " (fits: %s)"
+	msgGuideChoice = "%3s) %s"
+	msgGuideAlgoPrompt = "  --algo (number or name, empty cancels): "
+	msgGuidePrompt = "  %s (empty cancels): "
+	msgGuideBadChoice = "  '%s' is not one of the choices"
+	msgOutHeading = "  --out — this writes a private key; give a file, or - to print it here"
+	msgOutPrompt = "  --out (empty cancels): "
+	msgConfirmPrompt = "  Continue? [y/N] "
+	msgConfirmNonce = "  threshold-respond consumes %s: it answers this one session and can never be used again."
+	msgConfirmOneTime = "  this uses one-time signing state for %s (%s.idx); a used leaf is never reused."
+	msgConfirmOverwrite = "  %s %s exists and will be overwritten."
+	msgExitStatus = "✗ exit %s"
+	msgElapsed = "✓ %ss"
+	msgInterrupted = "interrupted"
+	msgParseError = "cannot parse the line: %s"
+	msgAlreadyInShell = "already in the shell"
+	msgNotSubcommand = "%s: not a subcommand; /help lists them"
+	msgNeedsTerminal = "shell: stdin and stdout must both be terminals; for scripts, run the subcommands directly"
+	msgUnsupported = "shell: not available on this platform"
+	msgLineMode = "  /bin/stty is missing: plain line input (no Tab completion or history keys)"
+	msgSecretPrompt = "%s %s: "
+	msgSecretAgain = "%s %s (again): "
+	msgSecretNoTty = "%s: %s was given without a value and stdin is not a terminal to prompt on; give %s-file FILE (- = stdin)"
+	msgSecretDiffer = "%s: the two %s entries differ"
+	msgSecretNone = "%s: no %s entered"
+	msgSecretTooLong = "%s: %s is longer than %s bytes"
+	msgSecretNul = "%s: %s holds a NUL byte"
+	msgSecretUtf8 = "%s: %s is not valid UTF-8"
+	msgSecretRequired = "%s: %s required (stdin is not a terminal to prompt on)"
+	shellLogoWidth = 45
+	shellSpinnerDelayMs = 400
+	shellHistoryMax = 1000
+	shellFitsMax = 6
+	shellHistoryFile = ".herradura_history"
+	shellHistoryEnv = "HERRADURA_HISTORY"
+)
+
+var (
+	shellFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+	shellSecretFlags = []string{"--passphrase", "--password"}
+	shellConfirmSecret = []string{"genpkey", "pake-register"}
+	shellPrivateSlots = []string{"--key", "--our"}
+	shellPublicSlots = []string{"--pubkey", "--their"}
+	shellOneTimeAlgos = []string{"hpks-wots", "hpks-xmss"}
+	shellArtifactSuffixes = []string{".pem", ".pub", ".key", ".sig"}
+	shellPathFlags = []string{"--aggregate", "--commit", "--commit-out", "--commits", "--cred", "--eval", "--in", "--issuer", "--key", "--nonce", "--nonce-out", "--our", "--our-kem", "--out", "--partial", "--partials", "--passphrase-file", "--password-file", "--proof", "--pubkey", "--reseed", "--ring", "--seed", "--sig", "--state", "--their", "--their-kem"}
+	shellLogoMark = []string{"▄▀▀▀▄", "█   █", "▀   ▀"}
+	shellGradient = []string{"1E3A8A", "2563EB", "38BDF8"}
+	shellGradient16 = []string{"34", "34", "34", "94", "94", "94", "36", "96", "96"}
+	shellGradient256 = []int{18, 19, 20, 26, 27, 33, 32, 38, 39}
+	shellLogoLetters = [][]string{[]string{"█ █", "█▀▀", "█▀█", "█▀█", "▄▀█", "█▀▄", "█ █", "█▀█", "▄▀█"}, []string{"█▀█", "██▄", "█▀▄", "█▀▄", "█▀█", "█▄▀", "█▄█", "█▀▄", "█▀█"}}
+	shellRoles = []shellRole{{"prompt", "3B82F6", 33, "94"}, {"heading", "60A5FA", 75, "94"}, {"hint", "64748B", 67, "2"}, {"ok", "22D3EE", 51, "96"}, {"warn", "FBBF24", 214, "33"}, {"error", "F87171", 203, "31"}}
+	shellSlash = [][2]string{{"/help", "[subcommand]   commands, or one subcommand's flags"}, {"/algo", "[tag | -]      set (or clear) the default --algo"}, {"/use", "key|pubkey FILE | -   set (or clear) the default key"}, {"/keys", "               PEM files here, with their labels"}, {"/explain", "TAG|SUBCOMMAND the algorithm's status and security notes"}, {"/cd", "DIR            change directory"}, {"/history", "               recent lines"}, {"/clear", "               clear the screen"}, {"/exit", "               leave the shell (also /quit, Ctrl-D)"}}
+)
+
+const (
+	rolePrompt = 0
+	roleHeading = 1
+	roleHint = 2
+	roleOk = 3
+	roleWarn = 4
+	roleError = 5
+)
+
 var shellCmds = []shellCmd{
-	{"cred-issue", "HCRED: issue a credential (Stern-F sig over user public key) (TODO #128 Batch 5)",
-		[]string{"--in", "--our", "--out", "--rounds"},
-		[]string{"--in", "--our", "--out", "--rounds"},
-		[]shellReq{{"--our", "Issuer hpks-stern PRIVATE KEY PEM"}, {"--in", "User HCRED PUBLIC KEY (or PRIVATE KEY) PEM"}},
-		[]string{}},
-	{"cred-prove", "HCRED: generate a presentation proof (ZKBoo MPCitH) (TODO #128 Batch 5)",
-		[]string{"--in", "--msg", "--out", "--rounds"},
-		[]string{"--in", "--msg", "--out", "--rounds"},
-		[]shellReq{{"--in", "User HCRED PRIVATE KEY PEM"}},
-		[]string{}},
-	{"cred-verify", "HCRED: verify a presentation proof (and optional credential) (TODO #128 Batch 5)",
-		[]string{"--cred", "--issuer", "--min-rounds", "--msg", "--proof", "--pubkey", "--rounds"},
-		[]string{"--cred", "--issuer", "--min-rounds", "--msg", "--proof", "--pubkey", "--rounds"},
-		[]shellReq{{"--proof", "HCRED PROOF PEM"}, {"--pubkey", "User HCRED PUBLIC KEY (or PRIVATE KEY) PEM"}},
-		[]string{}},
-	{"dec", "Decrypt",
-		[]string{"--ad", "--algo", "--in", "--key", "--out"},
-		[]string{"--ad", "--algo", "--in", "--key", "--out"},
-		[]shellReq{{"--algo", ""}, {"--in", ""}, {"--out", ""}},
-		[]string{"hske", "hske-otp", "hske-nla1", "hske-nla2", "hske-nla3", "hske-duplex", "hske-duplex3", "hpke", "hpke-nl", "hpke-nl3", "hpke-stern-kem", "hpke-rnl-kem"}},
-	{"decfile", "Decrypt and authenticate a .hkx file",
-		[]string{"--algo", "--in", "--key", "--out"},
-		[]string{"--algo", "--in", "--key", "--out"},
-		[]shellReq{{"--key", "Session key PEM (from kex) or hex key file"}, {"--in", "Encrypted .hkx file"}, {"--out", "Output plaintext file"}},
-		[]string{"hske-nla1"}},
-	{"dgst", "Compute a digest (default: HFSCX-256, hex to stdout)",
-		[]string{"--algo", "--in", "--out"},
-		[]string{"--algo", "--in", "--out"},
-		[]shellReq{{"--in", "Input file (use - for stdin)"}},
-		[]string{"hfscx-256", "hfscx-256-ds"}},
-	{"enc", "Encrypt",
-		[]string{"--ad", "--aead", "--algo", "--in", "--key", "--out", "--pubkey"},
-		[]string{"--ad", "--algo", "--in", "--key", "--out", "--pubkey"},
-		[]shellReq{{"--algo", ""}, {"--in", ""}, {"--out", ""}},
-		[]string{"hske", "hske-otp", "hske-nla1", "hske-nla2", "hske-nla3", "hske-duplex", "hske-duplex3", "hpke", "hpke-nl", "hpke-nl3", "hpke-stern-kem", "hpke-rnl-kem"}},
-	{"encfile", "Encrypt a file of any size (AEAD, binary .hkx output)",
-		[]string{"--algo", "--in", "--key", "--out"},
-		[]string{"--algo", "--in", "--key", "--out"},
-		[]shellReq{{"--key", "Session key PEM (from kex) or hex key file"}, {"--in", "Plaintext file to encrypt"}, {"--out", "Output .hkx file"}},
-		[]string{"hske-nla1"}},
-	{"genpkey", "Generate a private key",
-		[]string{"--algo", "--bits", "--kdf-iterations", "--level", "--out", "--passphrase", "--passphrase-file", "--xmss-height"},
-		[]string{"--algo", "--bits", "--kdf-iterations", "--level", "--out", "--passphrase", "--passphrase-file", "--xmss-height"},
-		[]shellReq{{"--algo", ""}},
-		[]string{"hcred", "hkex-gf", "hkex-rnl", "hpke", "hpke-nl", "hpke-nl3", "hpke-rnl-kem", "hpke-stern", "hpke-stern-kem", "hpks", "hpks-nl", "hpks-stern", "hpks-wots", "hpks-xmss", "hpks-zkp-nl", "oprf"}},
-	{"kex", "Key exchange",
-		[]string{"--algo", "--kdf", "--our", "--our-kem", "--out", "--their", "--their-kem"},
-		[]string{"--algo", "--kdf", "--our", "--our-kem", "--out", "--their", "--their-kem"},
-		[]shellReq{{"--algo", ""}, {"--their", ""}, {"--out", ""}},
-		[]string{"hkex-gf", "hkex-rnl", "hybrid-rnl-stern"}},
-	{"oprf-blind", "OPRF client step 1: hash input and blind (TODO #80)",
-		[]string{"--bits", "--in", "--out"},
-		[]string{"--bits", "--in", "--out"},
-		[]shellReq{{"--in", "Input bytes to blind (file or - for stdin)"}},
-		[]string{}},
-	{"oprf-eval", "OPRF server step: evaluate blinded input with OPRF key (TODO #80)",
-		[]string{"--in", "--key", "--out"},
-		[]string{"--in", "--key", "--out"},
-		[]shellReq{{"--key", "OPRF PRIVATE KEY PEM (server key)"}, {"--in", "OPRF CLIENT STATE PEM (from oprf-blind)"}},
-		[]string{}},
-	{"oprf-unblind", "OPRF client step 2: unblind server response to get PRF output (TODO #80)",
-		[]string{"--eval", "--out", "--state"},
-		[]string{"--eval", "--out", "--state"},
-		[]shellReq{{"--state", "OPRF CLIENT STATE PEM (from oprf-blind)"}, {"--eval", "OPRF EVALUATION PEM (from oprf-eval)"}},
-		[]string{}},
-	{"pake-demo", "aPAKE: run full register+login demo (both sides) (TODO #80 Batch 4)",
-		[]string{"--key", "--password", "--password-file"},
-		[]string{"--key", "--password", "--password-file"},
-		[]shellReq{{"--key", "OPRF PRIVATE KEY PEM"}},
-		[]string{}},
-	{"pake-register", "aPAKE: register user and output server record PEM (TODO #80 Batch 4)",
-		[]string{"--key", "--out", "--password", "--password-file"},
-		[]string{"--key", "--out", "--password", "--password-file"},
-		[]shellReq{{"--key", "OPRF PRIVATE KEY PEM (server OPRF key)"}},
-		[]string{}},
-	{"pkey", "Display or extract a key",
-		[]string{"--decrypt", "--in", "--out", "--passphrase", "--passphrase-file", "--pubout", "--text"},
-		[]string{"--in", "--out", "--passphrase", "--passphrase-file"},
-		[]shellReq{{"--in", ""}},
-		[]string{}},
-	{"rand", "Generate deterministic bytes from an HDRBG seed/state",
-		[]string{"--bytes", "--hex", "--out", "--personalization", "--reseed", "--seed", "--state"},
-		[]string{"--bytes", "--out", "--personalization", "--reseed", "--seed", "--state"},
-		[]shellReq{},
-		[]string{}},
-	{"sign", "Sign a message or generate a ZKP",
-		[]string{"--algo", "--digest", "--in", "--key", "--out", "--ring", "--rounds"},
-		[]string{"--algo", "--digest", "--in", "--key", "--out", "--ring", "--rounds"},
-		[]shellReq{{"--algo", ""}, {"--key", ""}, {"--in", ""}, {"--out", ""}},
-		[]string{"hpks", "hpks-nl", "hpks-stern", "rnl-sigma", "nl-zkboo", "nl-zkbpp", "hpks-xmss", "hpks-wots", "hpks-ring"}},
-	{"threshold-aggregate", "HPKS-T phase 2 (coordinator): build aggregate PEM from commitments",
-		[]string{"--commit", "--commits", "--digest", "--in", "--out"},
-		[]string{"--commit", "--commits", "--digest", "--in", "--out"},
-		[]shellReq{{"--in", "Message file to sign"}, {"--out", "Output aggregate PEM (broadcast to all signers)"}},
-		[]string{}},
-	{"threshold-combine", "HPKS-T phase 4 (coordinator): combine partial sigs into final sig",
-		[]string{"--aggregate", "--out", "--partial", "--partials"},
-		[]string{"--aggregate", "--out", "--partial", "--partials"},
-		[]shellReq{{"--aggregate", "Aggregate PEM from threshold-aggregate"}, {"--out", "Output HPKST SIGNATURE PEM"}},
-		[]string{}},
-	{"threshold-commit", "HPKS-T phase 1: generate nonce and commitment PEMs",
-		[]string{"--commit-out", "--key", "--nonce-out"},
-		[]string{"--commit-out", "--key", "--nonce-out"},
-		[]shellReq{{"--key", "hpks or hpks-nl private key PEM"}, {"--commit-out", "Output commitment PEM (share with coordinator)"}, {"--nonce-out", "Output nonce PEM (keep secret"}},
-		[]string{}},
-	{"threshold-respond", "HPKS-T phase 3: produce partial signature PEM",
-		[]string{"--aggregate", "--commit", "--commits", "--digest", "--in", "--key", "--nonce", "--out"},
-		[]string{"--aggregate", "--commit", "--commits", "--digest", "--in", "--key", "--nonce", "--out"},
-		[]shellReq{{"--key", "hpks or hpks-nl private key PEM"}, {"--aggregate", "Aggregate PEM from coordinator"}, {"--nonce", "Nonce PEM from threshold-commit"}, {"--out", "Output partial signature PEM"}, {"--in", "The message being signed: respond recomputes e = H(R, message) and re..."}},
-		[]string{}},
-	{"twk", "Tweakable wide-block encrypt/decrypt a 256-bit block (78.B)",
-		[]string{"--bidx", "--context", "--decrypt", "--encrypt", "--in", "--key", "--out", "--sector", "--v3"},
-		[]string{"--bidx", "--context", "--in", "--key", "--out", "--sector"},
-		[]shellReq{{"--key", "256-bit session key: a SESSION KEY PEM or a 0x hex file"}, {"--in", "Input file (exactly 32 bytes)"}},
-		[]string{}},
-	{"verify", "Verify a signature or ZKP proof",
-		[]string{"--algo", "--digest", "--in", "--min-rounds", "--pubkey", "--ring", "--sig"},
-		[]string{"--algo", "--digest", "--in", "--min-rounds", "--pubkey", "--ring", "--sig"},
-		[]shellReq{{"--algo", ""}, {"--in", ""}, {"--sig", ""}},
-		[]string{"hpks", "hpks-nl", "hpks-stern", "rnl-sigma", "nl-zkboo", "nl-zkbpp", "hpks-xmss", "hpks-wots", "hpks-ring", "hpks-t"}},
+	{"cred-issue", "HCRED: issue a credential (Stern-F sig over user public key) (TODO #128 Batch 5)", []string{"--in", "--our", "--out", "--rounds"}, []string{"--in", "--our", "--out", "--rounds"}, []shellReq{{"--our", "Issuer hpks-stern PRIVATE KEY PEM"}, {"--in", "User HCRED PUBLIC KEY (or PRIVATE KEY) PEM"}}, []string{}},
+	{"cred-prove", "HCRED: generate a presentation proof (ZKBoo MPCitH) (TODO #128 Batch 5)", []string{"--in", "--msg", "--out", "--rounds"}, []string{"--in", "--msg", "--out", "--rounds"}, []shellReq{{"--in", "User HCRED PRIVATE KEY PEM"}}, []string{}},
+	{"cred-verify", "HCRED: verify a presentation proof (and optional credential) (TODO #128 Batch 5)", []string{"--cred", "--issuer", "--min-rounds", "--msg", "--proof", "--pubkey", "--rounds"}, []string{"--cred", "--issuer", "--min-rounds", "--msg", "--proof", "--pubkey", "--rounds"}, []shellReq{{"--proof", "HCRED PROOF PEM"}, {"--pubkey", "User HCRED PUBLIC KEY (or PRIVATE KEY) PEM"}}, []string{}},
+	{"dec", "Decrypt", []string{"--ad", "--algo", "--in", "--key", "--out"}, []string{"--ad", "--algo", "--in", "--key", "--out"}, []shellReq{{"--algo", ""}, {"--in", ""}, {"--out", ""}}, []string{"hske", "hske-otp", "hske-nla1", "hske-nla2", "hske-nla3", "hske-duplex", "hske-duplex3", "hpke", "hpke-nl", "hpke-nl3", "hpke-stern-kem", "hpke-rnl-kem"}},
+	{"decfile", "Decrypt and authenticate a .hkx file", []string{"--algo", "--in", "--key", "--out"}, []string{"--algo", "--in", "--key", "--out"}, []shellReq{{"--key", "Session key PEM (from kex) or hex key file"}, {"--in", "Encrypted .hkx file"}, {"--out", "Output plaintext file"}}, []string{"hske-nla1"}},
+	{"dgst", "Compute a digest (default: HFSCX-256, hex to stdout)", []string{"--algo", "--in", "--out"}, []string{"--algo", "--in", "--out"}, []shellReq{{"--in", "Input file (use - for stdin)"}}, []string{"hfscx-256", "hfscx-256-ds"}},
+	{"enc", "Encrypt", []string{"--ad", "--aead", "--algo", "--in", "--key", "--out", "--pubkey"}, []string{"--ad", "--algo", "--in", "--key", "--out", "--pubkey"}, []shellReq{{"--algo", ""}, {"--in", ""}, {"--out", ""}}, []string{"hske", "hske-otp", "hske-nla1", "hske-nla2", "hske-nla3", "hske-duplex", "hske-duplex3", "hpke", "hpke-nl", "hpke-nl3", "hpke-stern-kem", "hpke-rnl-kem"}},
+	{"encfile", "Encrypt a file of any size (AEAD, binary .hkx output)", []string{"--algo", "--in", "--key", "--out"}, []string{"--algo", "--in", "--key", "--out"}, []shellReq{{"--key", "Session key PEM (from kex) or hex key file"}, {"--in", "Plaintext file to encrypt"}, {"--out", "Output .hkx file"}}, []string{"hske-nla1"}},
+	{"genpkey", "Generate a private key", []string{"--algo", "--bits", "--kdf-iterations", "--level", "--out", "--passphrase", "--passphrase-file", "--xmss-height"}, []string{"--algo", "--bits", "--kdf-iterations", "--level", "--out", "--passphrase", "--passphrase-file", "--xmss-height"}, []shellReq{{"--algo", ""}}, []string{"hcred", "hkex-gf", "hkex-rnl", "hpke", "hpke-nl", "hpke-nl3", "hpke-rnl-kem", "hpke-stern", "hpke-stern-kem", "hpks", "hpks-nl", "hpks-stern", "hpks-wots", "hpks-xmss", "hpks-zkp-nl", "oprf"}},
+	{"kex", "Key exchange", []string{"--algo", "--kdf", "--our", "--our-kem", "--out", "--their", "--their-kem"}, []string{"--algo", "--kdf", "--our", "--our-kem", "--out", "--their", "--their-kem"}, []shellReq{{"--algo", ""}, {"--their", ""}, {"--out", ""}}, []string{"hkex-gf", "hkex-rnl", "hybrid-rnl-stern"}},
+	{"oprf-blind", "OPRF client step 1: hash input and blind (TODO #80)", []string{"--bits", "--in", "--out"}, []string{"--bits", "--in", "--out"}, []shellReq{{"--in", "Input bytes to blind (file or - for stdin)"}}, []string{}},
+	{"oprf-eval", "OPRF server step: evaluate blinded input with OPRF key (TODO #80)", []string{"--in", "--key", "--out"}, []string{"--in", "--key", "--out"}, []shellReq{{"--key", "OPRF PRIVATE KEY PEM (server key)"}, {"--in", "OPRF CLIENT STATE PEM (from oprf-blind)"}}, []string{}},
+	{"oprf-unblind", "OPRF client step 2: unblind server response to get PRF output (TODO #80)", []string{"--eval", "--out", "--state"}, []string{"--eval", "--out", "--state"}, []shellReq{{"--state", "OPRF CLIENT STATE PEM (from oprf-blind)"}, {"--eval", "OPRF EVALUATION PEM (from oprf-eval)"}}, []string{}},
+	{"pake-demo", "aPAKE: run full register+login demo (both sides) (TODO #80 Batch 4)", []string{"--key", "--password", "--password-file"}, []string{"--key", "--password", "--password-file"}, []shellReq{{"--key", "OPRF PRIVATE KEY PEM"}}, []string{}},
+	{"pake-register", "aPAKE: register user and output server record PEM (TODO #80 Batch 4)", []string{"--key", "--out", "--password", "--password-file"}, []string{"--key", "--out", "--password", "--password-file"}, []shellReq{{"--key", "OPRF PRIVATE KEY PEM (server OPRF key)"}}, []string{}},
+	{"pkey", "Display or extract a key", []string{"--decrypt", "--in", "--out", "--passphrase", "--passphrase-file", "--pubout", "--text"}, []string{"--in", "--out", "--passphrase", "--passphrase-file"}, []shellReq{{"--in", ""}}, []string{}},
+	{"rand", "Generate deterministic bytes from an HDRBG seed/state", []string{"--bytes", "--hex", "--out", "--personalization", "--reseed", "--seed", "--state"}, []string{"--bytes", "--out", "--personalization", "--reseed", "--seed", "--state"}, []shellReq{}, []string{}},
+	{"sign", "Sign a message or generate a ZKP", []string{"--algo", "--digest", "--in", "--key", "--out", "--ring", "--rounds"}, []string{"--algo", "--digest", "--in", "--key", "--out", "--ring", "--rounds"}, []shellReq{{"--algo", ""}, {"--key", ""}, {"--in", ""}, {"--out", ""}}, []string{"hpks", "hpks-nl", "hpks-stern", "rnl-sigma", "nl-zkboo", "nl-zkbpp", "hpks-xmss", "hpks-wots", "hpks-ring"}},
+	{"threshold-aggregate", "HPKS-T phase 2 (coordinator): build aggregate PEM from commitments", []string{"--commit", "--commits", "--digest", "--in", "--out"}, []string{"--commit", "--commits", "--digest", "--in", "--out"}, []shellReq{{"--in", "Message file to sign"}, {"--out", "Output aggregate PEM (broadcast to all signers)"}}, []string{}},
+	{"threshold-combine", "HPKS-T phase 4 (coordinator): combine partial sigs into final sig", []string{"--aggregate", "--out", "--partial", "--partials"}, []string{"--aggregate", "--out", "--partial", "--partials"}, []shellReq{{"--aggregate", "Aggregate PEM from threshold-aggregate"}, {"--out", "Output HPKST SIGNATURE PEM"}}, []string{}},
+	{"threshold-commit", "HPKS-T phase 1: generate nonce and commitment PEMs", []string{"--commit-out", "--key", "--nonce-out"}, []string{"--commit-out", "--key", "--nonce-out"}, []shellReq{{"--key", "hpks or hpks-nl private key PEM"}, {"--commit-out", "Output commitment PEM (share with coordinator)"}, {"--nonce-out", "Output nonce PEM (keep secret"}}, []string{}},
+	{"threshold-respond", "HPKS-T phase 3: produce partial signature PEM", []string{"--aggregate", "--commit", "--commits", "--digest", "--in", "--key", "--nonce", "--out"}, []string{"--aggregate", "--commit", "--commits", "--digest", "--in", "--key", "--nonce", "--out"}, []shellReq{{"--key", "hpks or hpks-nl private key PEM"}, {"--aggregate", "Aggregate PEM from coordinator"}, {"--nonce", "Nonce PEM from threshold-commit"}, {"--out", "Output partial signature PEM"}, {"--in", "The message being signed: respond recomputes e = H(R, message) and re..."}}, []string{}},
+	{"twk", "Tweakable wide-block encrypt/decrypt a 256-bit block (78.B)", []string{"--bidx", "--context", "--decrypt", "--encrypt", "--in", "--key", "--out", "--sector", "--v3"}, []string{"--bidx", "--context", "--in", "--key", "--out", "--sector"}, []shellReq{{"--key", "256-bit session key: a SESSION KEY PEM or a 0x hex file"}, {"--in", "Input file (exactly 32 bytes)"}}, []string{}},
+	{"verify", "Verify a signature or ZKP proof", []string{"--algo", "--digest", "--in", "--min-rounds", "--pubkey", "--ring", "--sig"}, []string{"--algo", "--digest", "--in", "--min-rounds", "--pubkey", "--ring", "--sig"}, []shellReq{{"--algo", ""}, {"--in", ""}, {"--sig", ""}}, []string{"hpks", "hpks-nl", "hpks-stern", "rnl-sigma", "nl-zkboo", "nl-zkbpp", "hpks-xmss", "hpks-wots", "hpks-ring", "hpks-t"}},
 }
 
 var shellProtocols = []shellProto{
@@ -227,17 +240,59 @@ var shellProtocols = []shellProto{
 }
 // END GENERATED shell tables
 
+// ── The exit contract (TODO #471) ─────────────────────────────────────────
+
+// shellExit is how an exit inside a shell action unwinds that action alone.
+type shellExit struct{ code int }
+
+// inAction is true while the shell runs an action in this process.
+var inAction bool
+
+// hkxExit is the CLI's one exit: os.Exit in a one-shot run, the end of the
+// current action in the shell.  Every exit of the CLI goes through it.
+func hkxExit(code int) {
+	if inAction {
+		panic(shellExit{code})
+	}
+	os.Exit(code)
+}
+
+// runAction runs one action and returns its exit status.  Only a shellExit
+// is recovered: any other panic is a bug and still crashes.
+func runAction(args []string) (code int) {
+	inAction = true
+	defer func() {
+		inAction = false
+		if r := recover(); r != nil {
+			e, ok := r.(shellExit)
+			if !ok {
+				panic(r)
+			}
+			code = e.code
+		}
+	}()
+	return runCLI(args)
+}
+
 // ── One-shot secret prompts (TODO #467, #469) ──────────────────────────────
 
 // promptSentinel is the value parseArgs gives a secret flag that was given
 // WITHOUT one.  It holds a NUL byte, which no command-line argument can.
 const promptSentinel = "\x00<prompt>"
 
-// secretFlags are the flags a missing value makes a prompt.
-var secretFlags = map[string]bool{"passphrase": true, "password": true}
-
-// confirmSecret: where the secret is being SET, it is asked for twice.
-var confirmSecret = map[string]bool{"genpkey": true, "pake-register": true}
+// secretFlags are the flags a missing value makes a prompt; confirmSecret,
+// where the secret is being SET, so it is asked for twice.  Both from the
+// generated table.
+var secretFlags, confirmSecret = func() (map[string]bool, map[string]bool) {
+	a, b := map[string]bool{}, map[string]bool{}
+	for _, f := range shellSecretFlags {
+		a[strings.TrimPrefix(f, "--")] = true
+	}
+	for _, c := range shellConfirmSecret {
+		b[c] = true
+	}
+	return a, b
+}()
 
 // readSecretLine reads one line from stdin with echo off.  ok is false at EOF.
 func readSecretLine(prompt string) (string, bool) {
@@ -261,48 +316,48 @@ func readSecretLine(prompt string) (string, bool) {
 		}
 	})
 	os.Stderr.WriteString("\n")
-	if !got {
-		return "", false
-	}
 	if n := len(line); n > 0 && line[n-1] == '\r' {
 		line = line[:n-1]
 	}
-	return string(line), true
+	s := string(line)
+	for i := range line { // the byte copy, at least, does not outlive the read
+		line[i] = 0
+	}
+	return s, got
 }
 
-// promptSecret reads --FLAG from the terminal with echo off, with the Python
-// CLI's rule and messages.  Off a terminal it is refused by name and nothing
-// is read: a secret is never taken from a pipe that was not named as its
-// source (--FLAG-file -).
+// promptSecret reads --FLAG from the terminal with echo off.  Off a terminal
+// it is refused by name and nothing is read: a secret is never taken from a
+// pipe that was not named as its source (--FLAG-file -).
 func promptSecret(cmd, name string, confirm bool) string {
-	fail := func(msg string) {
-		fmt.Fprintf(os.Stderr, "%s: %s\n", cmd, msg)
-		os.Exit(1)
+	flag := "--" + name
+	fail := func(format string, a ...interface{}) {
+		fmt.Fprintf(os.Stderr, format+"\n", a...)
+		hkxExit(1)
 	}
 	if !isTerminal(os.Stdin) {
-		fail(fmt.Sprintf("--%s was given without a value and stdin is not a terminal to "+
-			"prompt on; give --%s-file FILE (- = stdin)", name, name))
+		fail(msgSecretNoTty, cmd, flag, flag)
 	}
-	a, ok := readSecretLine(fmt.Sprintf("%s --%s: ", cmd, name))
+	a, ok := readSecretLine(fmt.Sprintf(msgSecretPrompt, cmd, flag))
 	if !ok {
-		fail(fmt.Sprintf("no --%s entered", name))
+		fail("\n"+msgSecretNone, cmd, flag)
 	}
 	if confirm {
-		b, ok := readSecretLine(fmt.Sprintf("%s --%s (again): ", cmd, name))
+		b, ok := readSecretLine(fmt.Sprintf(msgSecretAgain, cmd, flag))
 		if !ok {
-			fail(fmt.Sprintf("no --%s entered", name))
+			fail("\n"+msgSecretNone, cmd, flag)
 		}
 		if a != b {
-			fail(fmt.Sprintf("the two --%s entries differ", name))
+			fail(msgSecretDiffer, cmd, flag)
 		}
 	}
 	switch {
 	case len(a) > secretFileMax:
-		fail(fmt.Sprintf("--%s is longer than %d bytes", name, secretFileMax))
+		fail(msgSecretTooLong, cmd, flag, strconv.Itoa(secretFileMax))
 	case strings.IndexByte(a, 0) >= 0:
-		fail(fmt.Sprintf("--%s holds a NUL byte", name))
+		fail(msgSecretNul, cmd, flag)
 	case !utf8.ValidString(a):
-		fail(fmt.Sprintf("--%s is not valid UTF-8", name))
+		fail(msgSecretUtf8, cmd, flag)
 	}
 	return a
 }
@@ -316,56 +371,18 @@ const (
 	tierTrue
 )
 
-const (
-	roleNone = iota - 1
-	rolePrompt
-	roleHeading
-	roleHint
-	roleOK
-	roleWarn
-	roleError
-)
-
-// role -> (RGB, 256-colour index, 16-colour SGR): the Python shell's ROLES.
-var shellRoles = []struct {
-	r, g, b, c256 int
-	c16           string
-}{
-	{0x3B, 0x82, 0xF6, 33, "94"},
-	{0x60, 0xA5, 0xFA, 75, "94"},
-	{0x64, 0x74, 0x8B, 67, "2"},
-	{0x22, 0xD3, 0xEE, 51, "96"},
-	{0xFB, 0xBF, 0x24, 214, "33"},
-	{0xF8, 0x71, 0x71, 203, "31"},
-}
-
-var (
-	shellGrad    = [3][3]int{{0x1E, 0x3A, 0x8A}, {0x25, 0x63, 0xEB}, {0x38, 0xBD, 0xF8}}
-	shellGrad256 = []int{18, 19, 20, 26, 27, 33, 32, 38, 39}
-	shellGrad16  = []string{"34", "34", "34", "94", "94", "94", "36", "96", "96"}
-	// The block-letter wordmark: the horseshoe mark, then HERRADURA.
-	shellMark    = []string{"▄▀▀▀▄", "█   █", "▀   ▀"}
-	shellLetters = [2][]string{
-		{"█ █", "█▀▀", "█▀█", "█▀█", "▄▀█", "█▀▄", "█ █", "█▀█", "▄▀█"},
-		{"█▀█", "██▄", "█▀▄", "█▀▄", "█▀█", "█▄▀", "█▄█", "█▀▄", "█▀█"},
-	}
-)
-
-const shellLogoWidth = 45
-
 type shellSession struct {
-	tier                    int
-	algo, key, pubkey       string
-	hist                    []string
-	histPath                string
+	tier              int
+	algo, key, pubkey string
+	hist              []string
+	histPath          string
 }
 
 var sh shellSession
 
 func colorTier() int {
-	term := os.Getenv("TERM")
-	ct := strings.ToLower(os.Getenv("COLORTERM"))
-	if !isTerminal(os.Stdout) || os.Getenv("NO_COLOR") != "" || term == "dumb" {
+	nc, term, ct := os.Getenv("NO_COLOR"), os.Getenv("TERM"), strings.ToLower(os.Getenv("COLORTERM"))
+	if !isTerminal(os.Stdout) || nc != "" || term == "dumb" {
 		return tierNone
 	}
 	if ct == "truecolor" || ct == "24bit" {
@@ -377,90 +394,98 @@ func colorTier() int {
 	return tier16
 }
 
+func hexRGB(h string) [3]int {
+	v, _ := strconv.ParseUint(h, 16, 32)
+	return [3]int{int(v >> 16 & 0xFF), int(v >> 8 & 0xFF), int(v & 0xFF)}
+}
+
 func sgrRole(role int) string {
 	r := shellRoles[role]
 	switch sh.tier {
 	case tierTrue:
-		return fmt.Sprintf("\x1b[38;2;%d;%d;%dm", r.r, r.g, r.b)
+		c := hexRGB(r.hex)
+		return fmt.Sprintf("\033[38;2;%d;%d;%dm", c[0], c[1], c[2])
 	case tier256:
-		return fmt.Sprintf("\x1b[38;5;%dm", r.c256)
+		return fmt.Sprintf("\033[38;5;%dm", r.c256)
 	}
-	return "\x1b[" + r.c16 + "m"
+	return "\033[" + r.c16 + "m"
 }
 
 func paint(role int, text string) string {
-	if sh.tier == tierNone || role == roleNone || text == "" {
+	if sh.tier == tierNone || role < 0 || text == "" {
 		return text
 	}
-	return sgrRole(role) + text + "\x1b[0m"
+	return sgrRole(role) + text + "\033[0m"
 }
 
+// shellOut and shellErrOut are the real terminal streams: an action's own
+// output goes through the relay instead.
+var shellOut, shellErrOut *os.File = os.Stdout, os.Stderr
+
 func say(role int, format string, a ...interface{}) {
-	fmt.Fprintln(os.Stdout, paint(role, fmt.Sprintf(format, a...)))
+	fmt.Fprintln(shellOut, paint(role, fmt.Sprintf(format, a...)))
 }
 
 func shellErr(format string, a ...interface{}) {
-	fmt.Fprintln(os.Stderr, paint(roleError, fmt.Sprintf(format, a...)))
+	fmt.Fprintln(shellErrOut, paint(roleError, fmt.Sprintf(format, a...)))
 }
 
+// gradStop is gradient stop i of n: the computation every shell makes,
+// rounding half up.
 func gradStop(i, n int, text string) string {
 	if sh.tier == tierNone {
 		return text
 	}
-	den := float64(n - 1)
+	den := n - 1
 	if den < 1 {
 		den = 1
 	}
-	var sgr string
 	if sh.tier == tierTrue {
-		x := float64(i) / den * 2
+		x := float64(i) * float64(len(shellGradient)-1) / float64(den)
 		seg := int(x)
-		if seg > 1 {
-			seg = 1
+		if seg > len(shellGradient)-2 {
+			seg = len(shellGradient) - 2
 		}
 		u := x - float64(seg)
+		a, b := hexRGB(shellGradient[seg]), hexRGB(shellGradient[seg+1])
 		var c [3]int
 		for k := 0; k < 3; k++ {
-			c[k] = int(float64(shellGrad[seg][k]) + float64(shellGrad[seg+1][k]-shellGrad[seg][k])*u + 0.5)
+			c[k] = int(float64(a[k]) + float64(b[k]-a[k])*u + 0.5)
 		}
-		sgr = fmt.Sprintf("\x1b[38;2;%d;%d;%dm", c[0], c[1], c[2])
-	} else {
-		k := int(math.Floor(float64(i)*8/den + 0.5))
-		if sh.tier == tier256 {
-			sgr = fmt.Sprintf("\x1b[38;5;%dm", shellGrad256[k])
-		} else {
-			sgr = "\x1b[" + shellGrad16[k] + "m"
-		}
+		return fmt.Sprintf("\033[38;2;%d;%d;%dm%s\033[0m", c[0], c[1], c[2], text)
 	}
-	return sgr + text + "\x1b[0m"
+	k := int(float64(i)*float64(len(shellGradient16)-1)/float64(den) + 0.5)
+	if sh.tier == tier256 {
+		return fmt.Sprintf("\033[38;5;%dm%s\033[0m", shellGradient256[k], text)
+	}
+	return "\033[" + shellGradient16[k] + "m" + text + "\033[0m"
 }
 
 func shellBanner() {
 	if sh.tier == tierNone || termCols() < shellLogoWidth {
-		fmt.Printf("Herradura v%s · %s · /help for commands\n", shellVersion, shellTarget)
+		say(-1, msgBannerLine, shellVersion, shellTarget)
 		return
 	}
-	for row := 0; row < 3; row++ {
-		line := "  " + gradStop(0, 10, shellMark[row])
-		if row < 2 {
-			line += "   "
-			for i, l := range shellLetters[row] {
-				if i > 0 {
-					line += " "
-				}
-				line += gradStop(i+1, 10, l)
+	n := len(shellLogoLetters[0]) + 1
+	for row := range shellLogoMark {
+		line := "  " + gradStop(0, n, shellLogoMark[row])
+		if row < len(shellLogoLetters) {
+			parts := make([]string, len(shellLogoLetters[row]))
+			for i, l := range shellLogoLetters[row] {
+				parts[i] = gradStop(i+1, n, l)
 			}
+			line += "   " + strings.Join(parts, " ")
 		}
-		fmt.Println(line)
+		say(-1, "%s", line)
 	}
-	fmt.Println("          " + paint(roleHint,
-		fmt.Sprintf("v%s · %s · /help for commands", shellVersion, shellTarget)))
+	say(-1, "          %s", paint(roleHint, fmt.Sprintf(msgBannerTail, shellVersion, shellTarget)))
 }
 
-// ── Tokens: POSIX-shell-style split and quote ─────────────────────────────
+// ── Tokens ─────────────────────────────────────────────────────────────────
 
+// shellSplit splits a line as POSIX shell quoting does.
 func shellSplit(line string) ([]string, error) {
-	var toks []string
+	var out []string
 	var cur strings.Builder
 	inTok := false
 	for i := 0; i < len(line); i++ {
@@ -468,7 +493,7 @@ func shellSplit(line string) ([]string, error) {
 		switch {
 		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
 			if inTok {
-				toks = append(toks, cur.String())
+				out = append(out, cur.String())
 				cur.Reset()
 				inTok = false
 			}
@@ -502,9 +527,9 @@ func shellSplit(line string) ([]string, error) {
 		}
 	}
 	if inTok {
-		toks = append(toks, cur.String())
+		out = append(out, cur.String())
 	}
-	return toks, nil
+	return out, nil
 }
 
 var shellSafe = regexp.MustCompile(`^[A-Za-z0-9@%+=:,./_-]+$`)
@@ -516,7 +541,7 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }
 
-// ── The CLI, as its generated tables describe it ──────────────────────────
+// ── The CLI, as the generated table describes it ─────────────────────────
 
 func findCmd(cmd string) *shellCmd {
 	for i := range shellCmds {
@@ -536,13 +561,19 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-func anyAlgo(algo string) bool {
-	for i := range shellCmds {
-		if contains(shellCmds[i].algos, algo) {
-			return true
+func allAlgos() []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, c := range shellCmds {
+		for _, a := range c.algos {
+			if !seen[a] {
+				seen[a] = true
+				out = append(out, a)
+			}
 		}
 	}
-	return false
+	sort.Strings(out)
+	return out
 }
 
 // acceptsKey: the key-label table accepts PATH's PEM in SLOT.
@@ -580,17 +611,17 @@ func tokPresent(t []string, flag string) bool {
 	return false
 }
 
-func isSecretFlagTok(a string) bool { return a == "--passphrase" || a == "--password" }
-
-// secretAt: token i is a secret flag given WITH a value, by this CLI's rule
-// for a value (the next token, unless it is a flag the subcommand knows).
+// secretAt: token i is a secret flag given WITH a value -- `--FLAG=v`, or
+// `--FLAG v` where v is not a flag this subcommand has (every shell's rule).
 func secretAt(t []string, i int) bool {
 	a := t[i]
-	if strings.HasPrefix(a, "--passphrase=") || strings.HasPrefix(a, "--password=") {
-		return true
+	for _, f := range shellSecretFlags {
+		if strings.HasPrefix(a, f+"=") {
+			return true
+		}
 	}
 	c := findCmd(t[0])
-	return isSecretFlagTok(a) && i+1 < len(t) && (c == nil || !contains(c.flags, t[i+1]))
+	return contains(shellSecretFlags, a) && i+1 < len(t) && (c == nil || !contains(c.flags, t[i+1]))
 }
 
 func carriesSecret(t []string) bool {
@@ -602,18 +633,16 @@ func carriesSecret(t []string) bool {
 	return false
 }
 
-// redact: the arguments as shown, with a typed secret as `--FLAG-file -`.
+// redact: the arguments as shown, a typed secret as `--FLAG-file -`.
 func redact(t []string) []string {
 	var out []string
 	for i := 0; i < len(t); i++ {
 		if i > 0 && secretAt(t, i) {
-			name := t[i]
-			if k := strings.IndexByte(name, '='); k >= 0 {
-				name = name[:k]
-			} else {
+			name := strings.SplitN(t[i], "=", 2)[0]
+			out = append(out, name+"-file", "-")
+			if !strings.Contains(t[i], "=") {
 				i++
 			}
-			out = append(out, name+"-file", "-")
 			continue
 		}
 		out = append(out, t[i])
@@ -622,51 +651,51 @@ func redact(t []string) []string {
 }
 
 func echoCommand(t []string) {
-	parts := []string{"  ↳ herradura_cli_go"}
+	parts := []string{shellProgram}
 	for _, a := range redact(t) {
 		parts = append(parts, shellQuote(a))
 	}
-	say(roleHint, "%s", strings.Join(parts, " "))
+	say(roleHint, msgEcho, strings.Join(parts, " "))
 }
 
-// ── History ───────────────────────────────────────────────────────────────
-
-const shellHistMax = 1000
+// ── History ────────────────────────────────────────────────────────────────
 
 func histAdd(line string) {
 	if line == "" {
 		return
 	}
 	sh.hist = append(sh.hist, line)
-	if len(sh.hist) > shellHistMax {
-		sh.hist = sh.hist[len(sh.hist)-shellHistMax:]
+	if len(sh.hist) > shellHistoryMax {
+		sh.hist = sh.hist[len(sh.hist)-shellHistoryMax:]
 	}
 }
 
+// histSecure narrows an existing history file wider than 0600 to it.
 func histSecure() {
-	if fi, err := os.Stat(sh.histPath); err == nil && fi.Mode().Perm()&077 != 0 {
-		os.Chmod(sh.histPath, 0600)
+	if st, err := os.Stat(sh.histPath); err == nil && st.Mode().Perm()&0o077 != 0 {
+		os.Chmod(sh.histPath, 0o600)
 	}
 }
 
 func histLoad() {
-	if p := os.Getenv("HERRADURA_HISTORY"); p != "" {
+	if p := os.Getenv(shellHistoryEnv); p != "" {
 		sh.histPath = p
 	} else {
 		home := os.Getenv("HOME")
 		if home == "" {
 			home = "."
 		}
-		sh.histPath = filepath.Join(home, ".herradura_history")
+		sh.histPath = filepath.Join(home, shellHistoryFile)
 	}
 	histSecure()
-	b, err := os.ReadFile(sh.histPath)
+	raw, err := os.ReadFile(sh.histPath)
 	if err != nil {
 		return
 	}
-	for _, l := range strings.Split(strings.ReplaceAll(string(b), "\r", ""), "\n") {
-		if l != "" && !strings.HasPrefix(l, "_HiStOrY_V2_") {
-			histAdd(l)
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimRight(line, "\r")
+		if line != "" && !strings.HasPrefix(line, "_HiStOrY_V2_") {
+			histAdd(line)
 		}
 	}
 }
@@ -676,26 +705,21 @@ func histSave() {
 	for _, l := range sh.hist {
 		b.WriteString(l + "\n")
 	}
-	writeOutFile(sh.histPath, []byte(b.String()), false) // the one output writer
-	histSecure()
+	if writeOutFile(sh.histPath, []byte(b.String()), false) == nil { // the one output writer
+		histSecure()
+	}
 }
 
-// remember records a line unless it carries a secret value.
+// remember records a line unless it carries a secret value (or cannot be split).
 func remember(line string) {
 	t, err := shellSplit(line)
-	if err != nil {
-		return
-	}
-	if len(t) > 0 && carriesSecret(t) {
+	if err != nil || (len(t) > 0 && carriesSecret(t)) {
 		return
 	}
 	histAdd(line)
 }
 
-// ── Line editor: raw mode, Tab completion, history ────────────────────────
-
-var slashCommands = []string{"/help", "/algo", "/use", "/keys", "/explain", "/cd",
-	"/history", "/clear", "/exit", "/quit"}
+// ── Line editor: raw mode, Tab completion, history ───────────────────────
 
 func addCand(c *[]string, s string) {
 	if !contains(*c, s) {
@@ -703,9 +727,16 @@ func addCand(c *[]string, s string) {
 	}
 }
 
+func addPool(c *[]string, pool []string, text string) {
+	for _, s := range pool {
+		if strings.HasPrefix(s, text) {
+			addCand(c, s)
+		}
+	}
+}
+
 func fileCands(c *[]string, text string, onlyDirs bool) {
-	dir, base := ".", text
-	prefix := ""
+	dir, base, prefix := ".", text, ""
 	if k := strings.LastIndexByte(text, '/'); k >= 0 {
 		dir, base, prefix = text[:k], text[k+1:], text[:k+1]
 		if dir == "" {
@@ -718,84 +749,76 @@ func fileCands(c *[]string, text string, onlyDirs bool) {
 	}
 	for _, e := range ents {
 		n := e.Name()
-		if strings.HasPrefix(n, ".") && !strings.HasPrefix(base, ".") {
+		if (strings.HasPrefix(n, ".") && !strings.HasPrefix(base, ".")) || !strings.HasPrefix(n, base) {
 			continue
 		}
-		if !strings.HasPrefix(n, base) {
-			continue
-		}
-		fi, err := os.Stat(filepath.Join(dir, n))
-		isDir := err == nil && fi.IsDir()
+		st, err := os.Stat(filepath.Join(dir, n))
+		isDir := err == nil && st.IsDir()
 		if onlyDirs && !isDir {
 			continue
 		}
-		suf := ""
+		s := prefix + n
 		if isDir {
-			suf = "/"
+			s += "/"
 		}
-		addCand(c, prefix+n+suf)
+		addCand(c, s)
 	}
 }
 
+func cmdNames() []string {
+	out := make([]string, len(shellCmds))
+	for i, c := range shellCmds {
+		out[i] = c.cmd
+	}
+	return out
+}
+
 func candidates(before, text string) []string {
-	var c []string
 	w, err := shellSplit(before)
 	if err != nil {
 		w = nil
 	}
-	pre := func(list []string) {
-		for _, s := range list {
-			if strings.HasPrefix(s, text) {
-				addCand(&c, s)
-			}
+	var c []string
+	switch {
+	case len(w) == 0:
+		addPool(&c, cmdNames(), text)
+		for _, s := range shellSlash {
+			addPool(&c, []string{s[0]}, text)
 		}
-	}
-	allCmds := func() {
-		for _, sc := range shellCmds {
-			if strings.HasPrefix(sc.cmd, text) {
-				addCand(&c, sc.cmd)
-			}
-		}
-	}
-	allAlgos := func() {
-		for _, sc := range shellCmds {
-			pre(sc.algos)
-		}
-	}
-	if len(w) == 0 {
-		allCmds()
-		pre(slashCommands)
-	} else if head := w[0]; strings.HasPrefix(head, "/") {
-		switch head {
+		addPool(&c, []string{"/quit"}, text)
+	case strings.HasPrefix(w[0], "/"):
+		switch w[0] {
 		case "/algo":
-			allAlgos()
+			addPool(&c, allAlgos(), text)
 		case "/use":
 			if len(w) == 1 {
-				pre([]string{"key", "pubkey"})
+				addPool(&c, []string{"key", "pubkey"}, text)
 			} else {
 				fileCands(&c, text, false)
 			}
 		case "/help":
-			allCmds()
+			addPool(&c, cmdNames(), text)
 		case "/explain":
-			allCmds()
-			allAlgos()
+			addPool(&c, cmdNames(), text)
+			addPool(&c, allAlgos(), text)
 		case "/cd":
 			fileCands(&c, text, true)
 		}
-	} else if sc := findCmd(head); sc != nil {
-		prev := w[len(w)-1]
-		switch {
-		case prev == "--algo":
-			pre(sc.algos)
-		case strings.HasPrefix(text, "-"):
-			pre(sc.flags)
-		case strings.HasPrefix(prev, "--") && contains(sc.valued, prev):
-			fileCands(&c, text, false)
-		default:
-			pre(sc.flags)
-			if len(c) == 0 {
+	default:
+		if sc := findCmd(w[0]); sc != nil {
+			prev := w[len(w)-1]
+			switch {
+			case prev == "--algo":
+				addPool(&c, sc.algos, text)
+			case strings.HasPrefix(text, "-"):
+				addPool(&c, sc.flags, text)
+			case strings.HasPrefix(prev, "--") && contains(sc.valued, prev):
 				fileCands(&c, text, false)
+			default:
+				addPool(&c, sc.flags, text)
+				if len(c) == 0 {
+					fileCands(&c, text, false)
+				}
 			}
 		}
 	}
@@ -803,69 +826,65 @@ func candidates(before, text string) []string {
 	return c
 }
 
-type lineEditor struct {
-	prompt string
-	buf    []byte
+func redraw(prompt, buf string) {
+	fmt.Fprint(shellOut, "\r"+prompt+buf+"\033[K")
 }
 
-func (e *lineEditor) redraw() {
-	fmt.Printf("\r%s%s\x1b[K", e.prompt, e.buf)
-}
-
-func (e *lineEditor) complete(listed *bool) {
-	s := string(e.buf)
-	ws := len(s)
-	for ws > 0 && s[ws-1] != ' ' && s[ws-1] != '\t' && s[ws-1] != '=' {
+func complete(prompt, buf string, listed *bool) string {
+	ws := len(buf)
+	for ws > 0 && strings.IndexByte(" \t=", buf[ws-1]) < 0 {
 		ws--
 	}
-	before, text := s[:ws], s[ws:]
+	before, text := buf[:ws], buf[ws:]
 	c := candidates(before, text)
 	switch {
 	case len(c) == 1:
-		suf := " "
-		if strings.HasSuffix(c[0], "/") {
-			suf = ""
+		buf = before + c[0]
+		if !strings.HasSuffix(c[0], "/") {
+			buf += " "
 		}
-		e.buf = []byte(before + c[0] + suf)
-		*listed = false
 	case len(c) > 1:
 		common := c[0]
-		for _, x := range c[1:] {
+		for _, s := range c[1:] {
 			k := 0
-			for k < len(common) && k < len(x) && common[k] == x[k] {
+			for k < len(common) && k < len(s) && common[k] == s[k] {
 				k++
 			}
 			common = common[:k]
 		}
 		if len(common) > len(text) {
-			e.buf = []byte(before + common)
-			*listed = false
+			buf = before + common
 		} else if !*listed {
-			fmt.Print("\r\n" + strings.Join(c, "  ") + "\r\n")
+			fmt.Fprint(shellOut, "\r\n"+strings.Join(c, "  ")+"\r\n")
 			*listed = true
 		}
 	default:
-		fmt.Print("\a")
+		fmt.Fprint(shellOut, "\a")
 	}
-	e.redraw()
+	redraw(prompt, buf)
+	return buf
 }
 
-// readLine: 1 for a line, 0 at EOF (Ctrl-D on an empty line), -1 on Ctrl-C.
+// readLine returns (line, 1); ("", 0) at EOF or Ctrl-D on an empty line;
+// ("", -1) on Ctrl-C.
 func readLine(prompt string, useHist bool) (string, int) {
 	restore, ok := rawMode()
 	if !ok {
 		return "", 0
 	}
 	defer restore()
-	e := &lineEditor{prompt: prompt}
+	buf, saved := "", ""
 	hi, listed := len(sh.hist), false
-	saved := ""
-	fmt.Print(prompt)
-	in := bufio.NewReader(os.Stdin)
+	fmt.Fprint(shellOut, prompt)
+	var b [1]byte
+	read := func() (byte, bool) {
+		n, err := os.Stdin.Read(b[:])
+		return b[0], n == 1 && err == nil
+	}
 	for {
-		ch, err := in.ReadByte()
-		if err != nil {
-			fmt.Print("\r\n")
+		ch, ok := read()
+		if !ok {
+			fmt.Fprint(shellOut, "\r\n")
 			return "", 0
 		}
 		if ch != '\t' {
@@ -873,87 +892,74 @@ func readLine(prompt string, useHist bool) (string, int) {
 		}
 		switch {
 		case ch == '\r' || ch == '\n':
-			fmt.Print("\r\n")
-			return string(e.buf), 1
+			fmt.Fprint(shellOut, "\r\n")
+			return buf, 1
 		case ch == 3:
-			fmt.Print("^C\r\n")
+			fmt.Fprint(shellOut, "^C\r\n")
 			return "", -1
 		case ch == 4:
-			if len(e.buf) == 0 {
-				fmt.Print("\r\n")
+			if buf == "" {
+				fmt.Fprint(shellOut, "\r\n")
 				return "", 0
 			}
 		case ch == 127 || ch == 8:
-			for len(e.buf) > 0 {
-				b := e.buf[len(e.buf)-1]
-				e.buf = e.buf[:len(e.buf)-1]
-				if b&0xC0 != 0x80 {
-					break
-				}
+			if buf != "" {
+				_, size := utf8.DecodeLastRuneInString(buf)
+				buf = buf[:len(buf)-size]
 			}
-			e.redraw()
+			redraw(prompt, buf)
 		case ch == 21:
-			e.buf = e.buf[:0]
-			e.redraw()
+			buf = ""
+			redraw(prompt, buf)
 		case ch == 23:
-			n := len(e.buf)
-			for n > 0 && e.buf[n-1] == ' ' {
-				n--
-			}
-			for n > 0 && e.buf[n-1] != ' ' {
-				n--
-			}
-			e.buf = e.buf[:n]
-			e.redraw()
+			buf = strings.TrimRight(buf, " ")
+			buf = buf[:strings.LastIndexByte(buf, ' ')+1]
+			redraw(prompt, buf)
 		case ch == '\t':
-			e.complete(&listed)
+			buf = complete(prompt, buf, &listed)
 		case ch == 27:
-			b1, err := in.ReadByte()
-			if err != nil || (b1 != '[' && b1 != 'O') {
+			b1, ok := read()
+			if !ok || (b1 != '[' && b1 != 'O') {
 				continue
 			}
-			b2, err := in.ReadByte()
-			for err == nil && b2 >= '0' && b2 <= '9' {
-				b2, err = in.ReadByte()
+			b2, ok := read()
+			for ok && b2 >= '0' && b2 <= '9' {
+				b2, ok = read()
 			}
 			if !useHist || (b2 != 'A' && b2 != 'B') {
 				continue
 			}
 			if b2 == 'A' && hi > 0 {
 				if hi == len(sh.hist) {
-					saved = string(e.buf)
+					saved = buf
 				}
 				hi--
-				e.buf = []byte(sh.hist[hi])
+				buf = sh.hist[hi]
 			} else if b2 == 'B' && hi < len(sh.hist) {
 				hi++
 				if hi == len(sh.hist) {
-					e.buf = []byte(saved)
+					buf = saved
 				} else {
-					e.buf = []byte(sh.hist[hi])
+					buf = sh.hist[hi]
 				}
 			}
-			e.redraw()
-		case ch < 32:
-		default:
-			e.buf = append(e.buf, ch)
-			os.Stdout.Write([]byte{ch})
+			redraw(prompt, buf)
+		case ch >= 32:
+			buf += string([]byte{ch})
+			shellOut.Write([]byte{ch})
 		}
 	}
 }
 
 func ask(prompt string) (string, bool) {
 	s, r := readLine(prompt, false)
-	if r != 1 {
-		return "", false
-	}
-	return strings.TrimSpace(s), true
+	return strings.TrimSpace(s), r == 1
 }
 
 // confirm: the question on its own line, then a short prompt (TODO #467).
 func confirm(text string) bool {
 	say(roleWarn, "%s", text)
-	a, ok := ask("  Continue? [y/N] ")
+	a, ok := ask(msgConfirmPrompt)
 	a = strings.ToLower(a)
 	return ok && (a == "y" || a == "yes")
 }
@@ -975,54 +981,42 @@ func shellStatus() {
 	if home := os.Getenv("HOME"); home != "" && (cwd == home || strings.HasPrefix(cwd, home+"/")) {
 		cwd = "~" + cwd[len(home):]
 	}
-	say(roleHint, "  cwd %s · algo %s · key %s · pubkey %s", cwd, dash(sh.algo), dash(sh.key), dash(sh.pubkey))
+	say(roleHint, msgStatus, cwd, dash(sh.algo), dash(sh.key), dash(sh.pubkey))
 }
 
 func shellPrompt() string {
 	ctx := ""
 	if sh.algo != "" {
-		ctx = "[" + sh.algo + "] "
+		ctx = fmt.Sprintf(msgPromptCtx, sh.algo)
 	}
-	return paint(rolePrompt, "herradura "+ctx+"› ")
+	return paint(rolePrompt, fmt.Sprintf(msgPrompt, ctx))
 }
 
 // ── Slash commands ────────────────────────────────────────────────────────
-
-var slashHelp = [][2]string{
-	{"/help", "[subcommand]   commands, or one subcommand's flags"},
-	{"/algo", "[tag | -]      set (or clear) the default --algo"},
-	{"/use", "key|pubkey FILE | -   set (or clear) the default key"},
-	{"/keys", "               PEM files here, with their labels"},
-	{"/explain", "TAG|SUBCOMMAND the algorithm's status and security notes"},
-	{"/cd", "DIR            change directory"},
-	{"/history", "               recent lines"},
-	{"/clear", "               clear the screen"},
-	{"/exit", "               leave the shell (also /quit, Ctrl-D)"},
-}
 
 func slashHelpCmd(t []string) {
 	if len(t) > 1 {
 		c := findCmd(t[1])
 		if c == nil {
-			shellErr("/help: no subcommand '%s'", t[1])
+			shellErr(msgHelpUnknown, t[1])
 			return
 		}
-		say(roleHeading, "%s — %s", c.cmd, c.help)
-		say(roleNone, "  flags: %s", strings.Join(c.flags, " "))
+		say(roleHeading, msgHelpTitle, c.cmd, c.help)
+		say(-1, msgHelpFlags, strings.Join(c.flags, " "))
 		if len(c.req) > 0 {
 			var r []string
 			for _, q := range c.req {
 				r = append(r, q.flag)
 			}
-			say(roleNone, "  required: %s", strings.Join(r, " "))
+			say(-1, msgHelpRequired, strings.Join(r, " "))
 		}
 		if len(c.algos) > 0 {
-			say(roleNone, "  --algo: %s", strings.Join(c.algos, " "))
+			say(-1, msgHelpAlgos, strings.Join(c.algos, " "))
 		}
 		return
 	}
-	say(roleHint, "Type a subcommand as on the command line; a required flag left out is asked for.")
-	say(roleHeading, "Subcommands")
+	say(roleHint, "%s", msgHelpIntro)
+	say(roleHeading, "%s", msgHelpSubcommands)
 	w := 0
 	for _, c := range shellCmds {
 		if len(c.cmd) > w {
@@ -1030,35 +1024,38 @@ func slashHelpCmd(t []string) {
 		}
 	}
 	for _, c := range shellCmds {
-		say(roleNone, "  %-*s  %s", w, c.cmd, c.help)
+		say(-1, "  %-*s  %s", w, c.cmd, c.help)
 	}
-	say(roleHeading, "Shell commands")
-	for _, h := range slashHelp {
-		say(roleNone, "  %-9s %s", h[0], h[1])
+	say(roleHeading, "%s", msgHelpShell)
+	for _, s := range shellSlash {
+		say(-1, "  %-9s %s", s[0], s[1])
 	}
 }
 
+// wrapText is textwrap.wrap's rule: break at the last space that fits, a word
+// longer than the width split hard.
 func wrapText(text string, width int) {
-	words := strings.Fields(text)
-	line := ""
-	for _, wd := range words {
-		if line != "" && len(line)+1+len(wd) > width {
-			say(roleNone, "  %s", line)
-			line = ""
+	p := strings.TrimLeft(text, " ")
+	for p != "" {
+		if len(p) <= width {
+			say(-1, "  %s", p)
+			return
 		}
-		if line != "" {
-			line += " "
+		cut := width
+		for cut > 0 && p[cut] != ' ' {
+			cut--
 		}
-		line += wd
-	}
-	if line != "" {
-		say(roleNone, "  %s", line)
+		if cut == 0 {
+			cut = width
+		}
+		say(-1, "  %s", strings.TrimRight(p[:cut], " "))
+		p = strings.TrimLeft(p[cut:], " ")
 	}
 }
 
 func slashExplain(t []string) {
 	if len(t) < 2 {
-		shellErr("/explain: give an --algo tag or a subcommand")
+		shellErr("%s", msgExplainUsage)
 		return
 	}
 	what, hits := t[1], 0
@@ -1073,38 +1070,56 @@ func slashExplain(t []string) {
 		}
 		hits++
 		say(roleHeading, "%s", p.name)
-		role := roleOK
-		if p.status != "production" {
-			role = roleWarn
+		role := roleWarn
+		if p.status == "production" {
+			role = roleOk
 		}
-		line := "  status: " + paint(role, p.status) + " · quantum-resistant: " + p.quantumResistant
+		line := fmt.Sprintf(msgExplainStatus, paint(role, p.status), p.quantumResistant)
 		if p.classicalBits != "" {
-			line += " · classical: " + p.classicalBits
+			line += fmt.Sprintf(msgExplainClassical, p.classicalBits)
 		}
-		fmt.Println(line)
+		say(-1, "%s", line)
 		wrapText(p.notes, width)
 	}
 	if hits == 0 {
-		shellErr("/explain: no protocol entry for '%s'", what)
+		shellErr(msgExplainNone, what)
 	}
 }
 
-func isArtifactName(n string) bool {
-	for _, ext := range []string{".pem", ".pub", ".key", ".sig"} {
-		if len(n) > 4 && strings.HasSuffix(n, ext) {
-			return true
+// artifactNames: the visible regular files here ending in an artifact suffix.
+func artifactNames() []string {
+	ents, err := os.ReadDir(".")
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range ents {
+		n := e.Name()
+		if strings.HasPrefix(n, ".") {
+			continue
+		}
+		st, err := os.Stat(n)
+		if err != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		for _, suf := range shellArtifactSuffixes {
+			if strings.HasSuffix(n, suf) {
+				out = append(out, n)
+				break
+			}
 		}
 	}
-	return false
+	sort.Strings(out)
+	return out
 }
 
 func samePath(a, b string) bool {
 	if a == "" {
 		return false
 	}
-	ra, e1 := filepath.EvalSymlinks(a)
-	rb, e2 := filepath.EvalSymlinks(b)
-	if e1 != nil || e2 != nil {
+	ra, err1 := filepath.EvalSymlinks(a)
+	rb, err2 := filepath.EvalSymlinks(b)
+	if err1 != nil || err2 != nil {
 		return false
 	}
 	ra, _ = filepath.Abs(ra)
@@ -1112,27 +1127,10 @@ func samePath(a, b string) bool {
 	return ra == rb
 }
 
-func artifactNames() []string {
-	ents, err := os.ReadDir(".")
-	if err != nil {
-		return nil
-	}
-	var names []string
-	for _, e := range ents {
-		if isArtifactName(e.Name()) {
-			if fi, err := os.Stat(e.Name()); err == nil && fi.Mode().IsRegular() {
-				names = append(names, e.Name())
-			}
-		}
-	}
-	sort.Strings(names)
-	return names
-}
-
 func slashKeys() {
 	names := artifactNames()
 	if len(names) == 0 {
-		say(roleHint, "  no .pem / .pub / .key / .sig files here")
+		say(roleHint, "%s", msgKeysNone)
 		return
 	}
 	w := 0
@@ -1144,19 +1142,19 @@ func slashKeys() {
 	for _, n := range names {
 		label := pemFileLabel(n)
 		if label == "" {
-			label = "(not a PEM)"
+			label = msgKeysNotPem
 		}
-		line := fmt.Sprintf("  %-*s  %s", w, n, label)
+		mark := ""
 		if samePath(sh.key, n) {
-			line += paint(rolePrompt, "  ← key")
+			mark = paint(rolePrompt, msgKeysMarkKey)
 		} else if samePath(sh.pubkey, n) {
-			line += paint(rolePrompt, "  ← pubkey")
+			mark = paint(rolePrompt, msgKeysMarkPubkey)
 		}
-		fmt.Println(line)
+		say(-1, "  %-*s  %s%s", w, n, label, mark)
 	}
 }
 
-// slash runs a slash command; false ends the session.
+// slash returns false to end the session.
 func slash(t []string) bool {
 	switch t[0] {
 	case "/exit", "/quit":
@@ -1166,25 +1164,28 @@ func slash(t []string) bool {
 	case "/algo":
 		switch {
 		case len(t) < 2:
-			say(roleNone, "algo: %s", dash(sh.algo))
+			say(-1, msgAlgoShow, dash(sh.algo))
 		case t[1] == "-":
 			sh.algo = ""
-		case anyAlgo(t[1]):
+		case contains(allAlgos(), t[1]):
 			sh.algo = t[1]
 		default:
-			shellErr("/algo: unknown tag '%s'; tab completes the tags", t[1])
+			shellErr(msgAlgoUnknown, t[1])
 		}
 	case "/use":
 		if len(t) != 3 || (t[1] != "key" && t[1] != "pubkey") {
-			shellErr("/use: give `key FILE`, `pubkey FILE`, or FILE '-' to clear")
-			return true
+			shellErr("%s", msgUseUsage)
+			break
+		}
+		if t[2] != "-" {
+			if st, err := os.Stat(t[2]); err != nil || !st.Mode().IsRegular() {
+				shellErr(msgUseMissing, t[2])
+				break
+			}
 		}
 		v := t[2]
 		if v == "-" {
 			v = ""
-		} else if fi, err := os.Stat(v); err != nil || !fi.Mode().IsRegular() {
-			shellErr("/use: %s: no such file", t[2])
-			return true
 		}
 		if t[1] == "key" {
 			sh.key = v
@@ -1198,44 +1199,50 @@ func slash(t []string) bool {
 		slashExplain(t)
 	case "/cd":
 		dir := os.Getenv("HOME")
+		if dir == "" {
+			dir = "."
+		}
 		if len(t) > 1 {
 			dir = t[1]
 		}
-		if err := os.Chdir(dir); err != nil {
-			shellErr("/cd: %v", err)
+		if os.Chdir(dir) != nil {
+			shellErr(msgCdError, dir)
 		} else {
 			shellStatus()
 		}
 	case "/history":
-		start := len(sh.hist) - 20
-		if start < 0 {
-			start = 0
+		from := len(sh.hist) - 20
+		if from < 0 {
+			from = 0
 		}
-		for _, l := range sh.hist[start:] {
-			say(roleNone, "  %s", l)
+		for _, l := range sh.hist[from:] {
+			say(-1, "  %s", l)
 		}
 	case "/clear":
-		fmt.Print("\x1b[2J\x1b[H")
+		fmt.Fprint(shellOut, "\033[2J\033[H")
 		shellStatus()
 	default:
-		shellErr("%s: unknown command; /help lists them", t[0])
+		shellErr(msgSlashUnknown, t[0])
 	}
 	return true
 }
 
 // ── Preparing and running a subcommand ────────────────────────────────────
 
-func cancelled() { say(roleHint, "  cancelled; nothing ran") }
+func cancelled() ([]string, bool) {
+	say(roleHint, "%s", msgCancelled)
+	return nil, false
+}
 
-// guide asks for one missing required flag; ok false cancels.
+// guide asks for one missing required flag; ok is false to cancel.
 func guide(cmd string, rq shellReq, algo string) (string, bool) {
 	sc := findCmd(cmd)
+	hint := ""
+	if rq.hint != "" {
+		hint = fmt.Sprintf(msgGuideHint, rq.hint)
+	}
 	if rq.flag == "--algo" && sc != nil && len(sc.algos) > 0 {
-		sep := ""
-		if rq.hint != "" {
-			sep = " — "
-		}
-		say(roleHeading, "  --algo%s%s", sep, rq.hint)
+		say(roleHeading, msgGuideHeading, "--algo"+hint)
 		w := 0
 		for _, a := range sc.algos {
 			if len(a) > w {
@@ -1248,48 +1255,42 @@ func guide(cmd string, rq shellReq, algo string) (string, bool) {
 			per = 1
 		}
 		for k := 0; k < len(sc.algos); k += per {
-			line := "  "
+			row := "  "
 			for j := k; j < k+per && j < len(sc.algos); j++ {
-				line += fmt.Sprintf("%3d) %-*s", j+1, w-5, sc.algos[j])
+				row += fmt.Sprintf(msgGuideChoice, strconv.Itoa(j+1), fmt.Sprintf("%-*s", w-5, sc.algos[j]))
 			}
-			fmt.Println(line)
+			say(-1, "%s", strings.TrimRight(row, " "))
 		}
-		a, ok := ask("  --algo (number or name, empty cancels): ")
+		a, ok := ask(msgGuideAlgoPrompt)
 		if !ok || a == "" {
 			return "", false
 		}
-		if n, err := strconv.Atoi(a); err == nil && n >= 1 && n <= len(sc.algos) {
+		if n, err := strconv.Atoi(a); err == nil && a[0] >= '0' && a[0] <= '9' && n >= 1 && n <= len(sc.algos) {
 			return sc.algos[n-1], true
 		}
 		if !contains(sc.algos, a) {
-			shellErr("  '%s' is not one of the choices", a)
+			shellErr(msgGuideBadChoice, a)
 			return "", false
 		}
 		return a, true
 	}
 	var fits []string
 	for _, n := range artifactNames() {
-		if len(fits) < 6 && acceptsKey(cmd, algo, rq.flag, n) {
+		if len(fits) < shellFitsMax && acceptsKey(cmd, algo, rq.flag, n) {
 			fits = append(fits, n)
 		}
 	}
-	line := "  " + rq.flag
-	if rq.hint != "" {
-		line += " — " + rq.hint
-	}
+	head := rq.flag + hint
 	if len(fits) > 0 {
-		line += " (fits: " + strings.Join(fits, ", ") + ")"
+		head += fmt.Sprintf(msgGuideFits, strings.Join(fits, ", "))
 	}
-	say(roleHeading, "%s", line)
-	a, ok := ask("  " + rq.flag + " (empty cancels): ")
+	say(roleHeading, msgGuideHeading, head)
+	a, ok := ask(fmt.Sprintf(msgGuidePrompt, rq.flag))
 	return a, ok && a != ""
 }
 
-var privateSlots = []string{"--key", "--our"}
-var publicSlots = []string{"--pubkey", "--their"}
-
-// prepare: context filled, missing required flags asked for, one-time state
-// and overwrites confirmed.  ok false cancels.
+// prepare returns the arguments to run: context filled, required flags asked
+// for, one-time state and overwrites confirmed; ok is false to cancel.
 func prepare(t []string) ([]string, bool) {
 	cmd := t[0]
 	sc := findCmd(cmd)
@@ -1300,18 +1301,19 @@ func prepare(t []string) ([]string, bool) {
 		t = append(t, "--algo", sh.algo)
 	}
 	algo, _ := tokValue(t, "--algo")
-	ctx := []string{sh.key, sh.pubkey}
-	slots := [][]string{privateSlots, publicSlots}
-	for c := 0; c < 2; c++ {
-		if ctx[c] == "" {
+	for _, ctx := range []struct {
+		path  string
+		slots []string
+	}{{sh.key, shellPrivateSlots}, {sh.pubkey, shellPublicSlots}} {
+		if ctx.path == "" {
 			continue
 		}
-		for _, slot := range slots[c] {
+		for _, slot := range ctx.slots {
 			if tokPresent(t, slot) || !contains(sc.flags, slot) {
 				continue
 			}
-			if acceptsKey(cmd, algo, slot, ctx[c]) {
-				t = append(t, slot, ctx[c])
+			if acceptsKey(cmd, algo, slot, ctx.path) {
+				t = append(t, slot, ctx.path)
 				break
 			}
 		}
@@ -1324,65 +1326,43 @@ func prepare(t []string) ([]string, bool) {
 	// A flag the subcommand does not have goes straight to the CLI, whose
 	// refusal names it.
 	for i := 1; i < len(t); i++ {
-		a := t[i]
-		if !strings.HasPrefix(a, "--") {
-			continue
-		}
-		name := a
-		if k := strings.IndexByte(name, '='); k >= 0 {
-			name = name[:k]
-		}
-		if !contains(sc.flags, name) {
-			if i > 1 && contains(sc.valued, t[i-1]) {
-				continue
-			}
+		if strings.HasPrefix(t[i], "--") && !contains(sc.flags, strings.SplitN(t[i], "=", 2)[0]) &&
+			!contains(sc.valued, t[i-1]) {
 			return t, true
 		}
 	}
-	// Guided mode: --algo first (it decides which keys fit), then the rest.
-	for pass := 0; pass < 2; pass++ {
-		for _, rq := range sc.req {
-			if (pass == 0) != (rq.flag == "--algo") || tokPresent(t, rq.flag) {
-				continue
-			}
-			a, _ := tokValue(t, "--algo")
-			ans, ok := guide(cmd, rq, a)
-			if !ok {
-				cancelled()
-				return nil, false
-			}
-			t = append(t, rq.flag, ans)
+	for _, rq := range sc.req { // --algo first: it decides which keys fit
+		if tokPresent(t, rq.flag) {
+			continue
 		}
+		algo, _ := tokValue(t, "--algo")
+		a, ok := guide(cmd, rq, algo)
+		if !ok {
+			return cancelled()
+		}
+		t = append(t, rq.flag, a)
 	}
-	secretOut := cmd == "genpkey" ||
-		(cmd == "pkey" && !tokPresent(t, "--pubout") && !tokPresent(t, "--text"))
+	secretOut := cmd == "genpkey" || (cmd == "pkey" && !tokPresent(t, "--pubout") && !tokPresent(t, "--text"))
 	if secretOut && contains(sc.flags, "--out") && !tokPresent(t, "--out") {
-		say(roleHeading, "  --out — this writes a private key; give a file, or - to print it here")
-		a, ok := ask("  --out (empty cancels): ")
+		say(roleHeading, "%s", msgOutHeading)
+		a, ok := ask(msgOutPrompt)
 		if !ok || a == "" {
-			cancelled()
-			return nil, false
+			return cancelled()
 		}
 		t = append(t, "--out", a)
 	}
 	if cmd == "threshold-respond" {
-		if n, ok := tokValue(t, "--nonce"); ok {
-			if !confirm(fmt.Sprintf("  threshold-respond consumes %s: it answers this one session "+
-				"and can never be used again.", n)) {
-				cancelled()
-				return nil, false
-			}
+		if n, ok := tokValue(t, "--nonce"); ok && !confirm(fmt.Sprintf(msgConfirmNonce, n)) {
+			return cancelled()
 		}
 	}
-	if a, _ := tokValue(t, "--algo"); cmd == "sign" && (a == "hpks-wots" || a == "hpks-xmss") {
+	if alg, _ := tokValue(t, "--algo"); cmd == "sign" && contains(shellOneTimeAlgos, alg) {
 		k, ok := tokValue(t, "--key")
 		if !ok {
 			k = "?"
 		}
-		if !confirm(fmt.Sprintf("  this uses one-time signing state for %s (%s.idx); a used leaf "+
-			"is never reused.", k, k)) {
-			cancelled()
-			return nil, false
+		if !confirm(fmt.Sprintf(msgConfirmOneTime, k, k)) {
+			return cancelled()
 		}
 	}
 	for _, flag := range sc.valued {
@@ -1390,141 +1370,69 @@ func prepare(t []string) ([]string, bool) {
 			continue
 		}
 		if p, ok := tokValue(t, flag); ok && p != "-" {
-			if _, err := os.Stat(p); err == nil {
-				if !confirm(fmt.Sprintf("  %s %s exists and will be overwritten.", flag, p)) {
-					cancelled()
-					return nil, false
-				}
+			if _, err := os.Stat(p); err == nil && !confirm(fmt.Sprintf(msgConfirmOverwrite, flag, p)) {
+				return cancelled()
 			}
 		}
 	}
 	return t, true
 }
 
-var shellFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
-
 var okVerdict = regexp.MustCompile(`^[A-Z][A-Za-z0-9_ -]* OK$`)
 
-// verdictRole: a verdict line keeps its text and takes the success or error colour.
+// verdictRole: a complete short ASCII line keeps its text and takes a colour
+// when it is a verdict -- the one rule every shell applies.
 func verdictRole(line string) int {
-	if len(line) == 0 || len(line) > 120 {
-		return roleNone
+	if line == "" || len(line) > 120 {
+		return -1
 	}
 	for i := 0; i < len(line); i++ {
 		if line[i] < 32 || line[i] > 126 {
-			return roleNone
+			return -1
 		}
 	}
 	switch {
 	case okVerdict.MatchString(line):
-		return roleOK
+		return roleOk
 	case strings.Contains(line, "FAILED"):
 		return roleError
 	case strings.HasPrefix(line, "WARNING"):
 		return roleWarn
 	}
-	return roleNone
+	return -1
 }
 
-// relay writes a chunk of the action's output, colouring complete verdict lines.
-func relay(pending *string, chunk string) {
-	s := *pending + chunk
-	for {
-		k := strings.IndexByte(s, '\n')
-		if k < 0 {
-			break
-		}
-		line := s[:k]
-		if sh.tier != tierNone {
-			if r := verdictRole(line); r != roleNone {
-				line = paint(r, line)
-			}
-		}
-		os.Stdout.WriteString(line + "\n")
-		s = s[k+1:]
+func relayLine(s string, nl bool) {
+	if r := verdictRole(s); sh.tier != tierNone && r >= 0 {
+		s = paint(r, s)
 	}
-	// A partial line (a prompt) is written at once; nothing is held back.
-	if s != "" {
-		os.Stdout.WriteString(s)
+	if nl {
+		s += "\n"
 	}
-	*pending = ""
+	shellOut.WriteString(s)
 }
 
-// run runs one action: this binary again, on these arguments, its output
-// relayed through a pipe so the spinner can stand aside and verdicts take
-// their colour; stdin stays the terminal, for the CLI's own secret prompts.
-// A typed secret goes through fd 3, not the argument list.
-func run(t []string, changed bool) {
-	if changed || carriesSecret(t) {
+// run runs one action in this process.  Its stdout and stderr go to a pipe
+// for the length of the action; a relay writes them to the terminal a line at
+// a time (a partial line on a pause: a prompt waiting for input), colouring
+// verdicts, and the spinner stands aside on the first byte.  stdin stays the
+// terminal, for the CLI's own prompts.
+func run(t []string, changed bool) int {
+	if changed {
 		echoCommand(t)
 	}
-	args := make([]string, 0, len(t))
-	var secret *string
-	for i := 0; i < len(t); i++ {
-		if i > 0 && secretAt(t, i) && secret == nil {
-			a := t[i]
-			var v string
-			if k := strings.IndexByte(a, '='); k >= 0 {
-				v, a = a[k+1:], a[:k]
-			} else {
-				i++
-				v = t[i]
-			}
-			if tokPresent(t, a+"-file") { // both given: the CLI refuses it by name
-				args = append(args, a+"="+v)
-				continue
-			}
-			secret = &v
-			args = append(args, a+"-file", "/dev/fd/3")
-			continue
-		}
-		args = append(args, t[i])
-	}
-	self, err := os.Executable()
+	r, w, err := os.Pipe()
 	if err != nil {
-		shellErr("cannot run: %v", err)
-		return
+		shellErr(msgExitStatus, err.Error())
+		return 1
 	}
-	pr, pw, err := os.Pipe()
-	if err != nil {
-		shellErr("cannot run: %v", err)
-		return
-	}
-	c := exec.Command(self, args...)
-	c.Args[0] = "herradura_cli_go"
-	c.Stdin, c.Stdout, c.Stderr = os.Stdin, pw, pw
-	var sw *os.File
-	if secret != nil {
-		sr, w, err := os.Pipe()
-		if err != nil {
-			shellErr("cannot run: %v", err)
-			return
-		}
-		c.ExtraFiles = []*os.File{sr}
-		sw = w
-		defer sr.Close()
-	}
-	t0 := time.Now()
-	undo := ignoreInterrupt()
-	defer undo()
-	if err := c.Start(); err != nil {
-		pw.Close()
-		pr.Close()
-		shellErr("cannot run: %v", err)
-		return
-	}
-	pw.Close()
-	if sw != nil {
-		io.WriteString(sw, *secret+"\n")
-		sw.Close()
-	}
-	chunks := make(chan string)
+	chunks := make(chan []byte, 16)
 	go func() {
 		buf := make([]byte, 8192)
 		for {
-			n, err := pr.Read(buf)
+			n, err := r.Read(buf)
 			if n > 0 {
-				chunks <- string(buf[:n])
+				chunks <- append([]byte(nil), buf[:n]...)
 			}
 			if err != nil {
 				close(chunks)
@@ -1532,76 +1440,93 @@ func run(t []string, changed bool) {
 			}
 		}
 	}()
-	stopped, drawn, frame := false, false, 0
-	pending := ""
-	tick := time.NewTicker(100 * time.Millisecond)
-	defer tick.Stop()
-loop:
-	for {
-		select {
-		case ch, ok := <-chunks:
-			if !ok {
-				break loop
-			}
-			if !stopped {
-				if drawn {
-					os.Stderr.WriteString("\r\x1b[K")
+	relayDone := make(chan struct{})
+	t0 := time.Now()
+	go func() {
+		defer close(relayDone)
+		part := ""
+		stopped, drawn, frame := false, false, 0
+		tick := time.NewTicker(100 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case b, ok := <-chunks:
+				if !ok {
+					if part != "" {
+						relayLine(part, false)
+					}
+					if !stopped && drawn {
+						shellErrOut.WriteString("\r\033[K")
+					}
+					return
 				}
-				stopped = true
-			}
-			relay(&pending, ch)
-		case <-tick.C:
-			if !stopped && isTerminal(os.Stderr) && time.Since(t0) > 400*time.Millisecond {
-				os.Stderr.WriteString("\r" + paint(rolePrompt, shellFrames[frame%10]) +
-					paint(roleHint, fmt.Sprintf(" %s %4.1fs", t[0], time.Since(t0).Seconds())) + "\x1b[K")
-				frame++
-				drawn = true
+				if !stopped {
+					if drawn {
+						shellErrOut.WriteString("\r\033[K")
+					}
+					stopped = true
+				}
+				lines := strings.Split(part+string(b), "\n")
+				part = lines[len(lines)-1]
+				for _, l := range lines[:len(lines)-1] {
+					relayLine(l, true)
+				}
+			case <-tick.C:
+				if part != "" {
+					relayLine(part, false)
+					part = ""
+				} else if !stopped && isTerminal(shellErrOut) &&
+					time.Since(t0) > time.Duration(shellSpinnerDelayMs)*time.Millisecond {
+					shellErrOut.WriteString("\r" + paint(rolePrompt, shellFrames[frame%len(shellFrames)]) +
+						" " + t[0] + " " + paint(roleHint, fmt.Sprintf("%4.1fs", time.Since(t0).Seconds())) + "\033[K")
+					frame++
+					drawn = true
+				}
 			}
 		}
-	}
-	pr.Close()
-	if !stopped && drawn {
-		os.Stderr.WriteString("\r\x1b[K")
-	}
-	c.Wait()
+	}()
+	os.Stdout, os.Stderr = w, w
+	stop := onInterrupt(func() { // Ctrl-C during an action: Go cannot cancel it mid-run
+		os.Stdout, os.Stderr = shellOut, shellErrOut
+		shellErr("%s", msgInterrupted)
+		histSave()
+		os.Exit(130)
+	})
+	code := runAction(t)
+	stop()
+	os.Stdout, os.Stderr = shellOut, shellErrOut
+	w.Close()
+	<-relayDone
+	r.Close()
 	el := time.Since(t0).Seconds()
-	if s, sig := waitSignal(c.ProcessState); sig {
-		if s == sigintNumber {
-			shellErr("interrupted")
-		} else {
-			shellErr("✗ killed by signal %d", s)
-		}
-		return
-	}
-	if code := c.ProcessState.ExitCode(); code != 0 {
-		shellErr("✗ exit %d", code)
+	if code != 0 {
+		shellErr(msgExitStatus, strconv.Itoa(code))
 	} else if el >= 1.0 {
-		say(roleOK, "✓ %.1fs", el)
+		say(roleOk, msgElapsed, fmt.Sprintf("%.1f", el))
 	}
+	return code
 }
 
 // handle runs one line; false ends the session.
 func handle(line string) bool {
 	t, err := shellSplit(line)
 	if err != nil {
-		shellErr("cannot parse the line: %v", err)
+		shellErr(msgParseError, err.Error())
 		return true
 	}
-	if len(t) > 0 && (t[0] == "herradura_cli_go" || t[0] == "herradura") {
+	if len(t) > 0 && (t[0] == shellProgram || t[0] == "herradura") {
 		t = t[1:]
 	}
-	if len(t) == 0 {
-		return true
-	}
 	switch {
+	case len(t) == 0:
 	case strings.HasPrefix(t[0], "/"):
 		return slash(t)
 	case t[0] == "exit" || t[0] == "quit":
 		return false
 	case t[0] == "shell":
-		shellErr("already in the shell")
+		shellErr("%s", msgAlreadyInShell)
 	case findCmd(t[0]) == nil:
-		shellErr("%s: not a subcommand; /help lists them", t[0])
+		shellErr(msgNotSubcommand, t[0])
 	default:
 		typed := len(t)
 		if u, ok := prepare(append([]string(nil), t...)); ok {
@@ -1611,12 +1536,24 @@ func handle(line string) bool {
 	return true
 }
 
+var inShell bool
+
 func shellRun() int {
-	if !ttySupported || !isTerminal(os.Stdin) || !isTerminal(os.Stdout) {
-		fmt.Fprintln(os.Stderr, "shell: stdin and stdout must both be terminals; for scripts, "+
-			"run the subcommands directly")
+	if !ttySupported {
+		fmt.Fprintln(os.Stderr, msgUnsupported)
 		return 1
 	}
+	if !isTerminal(os.Stdin) || !isTerminal(os.Stdout) {
+		fmt.Fprintln(os.Stderr, msgNeedsTerminal)
+		return 1
+	}
+	if inShell || inAction {
+		fmt.Fprintln(os.Stderr, msgAlreadyInShell)
+		return 1
+	}
+	inShell = true
+	defer func() { inShell = false }()
+	shellOut, shellErrOut = os.Stdout, os.Stderr
 	sh.tier = colorTier()
 	histLoad()
 	shellBanner()
@@ -1638,11 +1575,7 @@ func shellRun() int {
 	return 0
 }
 
-// cmdShell: `herradura_cli_go shell` (TODO #469).  It takes no flags.
+// cmdShell is `herradura_cli_go shell` (TODO #469).
 func cmdShell(args []string) {
-	if len(args) > 0 {
-		fmt.Fprintf(os.Stderr, "shell: unexpected argument '%s'\n", args[0])
-		os.Exit(2)
-	}
-	os.Exit(shellRun())
+	hkxExit(shellRun())
 }

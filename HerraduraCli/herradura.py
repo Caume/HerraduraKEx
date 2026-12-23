@@ -1572,34 +1572,45 @@ _PROMPT = _PromptForSecret()
 _BEFORE_PROMPT = None
 
 
-def _prompt_secret(cmd, flag, confirm, label=None):
+def _shell_msg():
+    """The shared prompt and refusal texts (TODO #471): generated into
+    herradura_shell.py from SHELL_SPEC, the same rows the C, Go and Java CLIs
+    print."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import herradura_shell
+    finally:
+        sys.path.pop(0)
+    return herradura_shell.MSG
+
+
+def _prompt_secret(cmd, flag, confirm):
     """Read --FLAG's secret from the terminal with echo off (TODO #467).
 
     Off a terminal it is refused by name and nothing is read: a secret is never
     taken from a pipe that was not named as its source (--FLAG-file -).  When
     the secret is being SET (*confirm*), it is asked for twice and two entries
     that differ are refused.  The result meets the --FLAG-file rules (#396)."""
+    M, f = _shell_msg(), '--' + flag
     if not sys.stdin.isatty():
-        sys.exit(f"{cmd}: --{flag} was given without a value and stdin is not a "
-                 f"terminal to prompt on; give --{flag}-file FILE (- = stdin)")
+        sys.exit(M['secret_no_tty'] % (cmd, f, f))
     import getpass
     if _BEFORE_PROMPT is not None:
         _BEFORE_PROMPT()
-    what = label or f"{cmd} --{flag}"
     try:
-        secret = getpass.getpass(f"{what}: ")
-        if confirm and getpass.getpass(f"{what} (again): ") != secret:
-            sys.exit(f"{cmd}: the two --{flag} entries differ")
+        secret = getpass.getpass(M['secret_prompt'] % (cmd, f))
+        if confirm and getpass.getpass(M['secret_again'] % (cmd, f)) != secret:
+            sys.exit(M['secret_differ'] % (cmd, f))
     except (EOFError, KeyboardInterrupt):
-        sys.exit(f"\n{cmd}: no --{flag} entered")
+        sys.exit("\n" + M['secret_none'] % (cmd, f))
     try:
         raw = secret.encode('utf-8')
     except UnicodeEncodeError:
-        sys.exit(f"{cmd}: --{flag} is not valid UTF-8")
+        sys.exit(M['secret_utf8'] % (cmd, f))
     if len(raw) > _SECRET_FILE_MAX:
-        sys.exit(f"{cmd}: --{flag} is longer than {_SECRET_FILE_MAX} bytes")
+        sys.exit(M['secret_too_long'] % (cmd, f, str(_SECRET_FILE_MAX)))
     if '\0' in secret:
-        sys.exit(f"{cmd}: --{flag} holds a NUL byte")
+        sys.exit(M['secret_nul'] % (cmd, f))
     return secret
 
 
@@ -5223,10 +5234,9 @@ def cmd_pake_register(args):
     if args.password is not None:
         password = args.password
     elif sys.stdin.isatty():
-        password = _prompt_secret('pake-register', 'password', True,
-                                  label=f"Password for {username!r}")
+        password = _prompt_secret('pake-register', 'password', True)
     else:
-        sys.exit("pake-register: --password required (stdin is not a terminal to prompt on)")
+        sys.exit(_shell_msg()['secret_required'] % ('pake-register', '--password'))
     if password == '':
         sys.exit("pake-register: --password must not be empty")
     password = password.encode()

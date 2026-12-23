@@ -33,6 +33,7 @@ final class CliFlagTable {
         m.put("pake-register", new HashSet<>(Arrays.asList("key", "out", "password", "password-file", "username")));
         m.put("pkey", new HashSet<>(Arrays.asList("decrypt", "in", "out", "passphrase", "passphrase-file", "pubout", "text")));
         m.put("rand", new HashSet<>(Arrays.asList("bytes", "hex", "out", "personalization", "reseed", "seed", "state")));
+        m.put("shell", new HashSet<>(Arrays.asList()));
         m.put("sign", new HashSet<>(Arrays.asList("algo", "digest", "in", "key", "out", "ring", "rounds")));
         m.put("threshold-aggregate", new HashSet<>(Arrays.asList("commit", "commits", "digest", "in", "out")));
         m.put("threshold-combine", new HashSet<>(Arrays.asList("aggregate", "out", "partial", "partials")));
@@ -93,6 +94,7 @@ final class CliFlagTable {
         "                       --pubout --text\n" +
         "  rand                 --bytes --hex --out --personalization --reseed --seed\n" +
         "                       --state\n" +
+        "  shell                (no flags)\n" +
         "  sign                 --algo --digest --in --key --out --ring --rounds\n" +
         "                       --algo: hpks hpks-nl hpks-stern rnl-sigma nl-zkboo\n" +
         "                               nl-zkbpp hpks-xmss hpks-wots hpks-ring\n" +

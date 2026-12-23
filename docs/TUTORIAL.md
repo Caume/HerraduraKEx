@@ -200,11 +200,11 @@ python3 docs/examples/python/hello_herradura.py
 
 See [`docs/examples/python/hello_herradura.py`](examples/python/hello_herradura.py).
 
-### Interactive shell (Python, C and Go CLIs)
+### Interactive shell (all four CLIs)
 
-Run the Python, C or Go CLI with no arguments on a terminal, or as `herradura.py shell`,
-`herradura_cli shell` or `herradura_cli_go shell`, for an interactive shell (TODO #467,
-#468, #469).  Lines are ordinary subcommands; the shell adds session
+Run any of the four CLIs with no arguments on a terminal, or as `herradura.py shell`,
+`herradura_cli shell`, `herradura_cli_go shell` or `herradurakex shell`, for an
+interactive shell (TODO #467, #471).  Lines are ordinary subcommands; the shell adds session
 defaults, guided prompts for flags left out, Tab completion, and a spinner for slow
 operations:
 
@@ -236,9 +236,10 @@ echo off, in the shell and in one-shot use alike (twice when the secret is being
 A line that carries a typed secret is kept out of the history file
 (`~/.herradura_history`, mode 0600, or `$HERRADURA_HISTORY`), and the `↳` line shows
 `--passphrase-file -` in its place.  Colours follow the terminal (truecolor, 256 or
-16); `NO_COLOR` turns them off.  The C and Go shells behave the same, with
-`↳ herradura_cli` or `↳ herradura_cli_go` in their echo; the Java CLI does not have the
-shell yet.
+16); `NO_COLOR` turns them off.  The four shells are one design, from one generated
+table, and print the same transcript; only the program name in the `↳` echo
+(`herradura_cli`, `herradura_cli_go`, `herradurakex`) differs.  In the Go, Python and
+Java shells a typed secret may stay in memory until the session ends (SECURITY.md).
 
 ---
 

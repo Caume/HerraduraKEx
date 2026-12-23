@@ -168,14 +168,15 @@ class (BitArray.random(n)). Notable constants: KEYBITS, GF_POLY, GF_GEN, I_VALUE
 R_VALUE.
 
 ## HerraduraCli — OpenSSL-style CLI (herradura.py / herradura_cli.c / herradura_cli_go / Java herradurakex.HerraduraCli)
-INTERACTIVE SHELL (Python, C and Go CLIs, TODO #467/#468/#469; Java to follow):
-`herradura.py shell` / `herradura_cli shell` / `herradura_cli_go shell`, `-i`, or a bare
-call when stdin AND stdout
+INTERACTIVE SHELL (all four CLIs, TODO #467/#471):
+`herradura.py shell` / `herradura_cli shell` / `herradura_cli_go shell` /
+`herradurakex shell`, `-i`, or a bare call when stdin AND stdout
 are terminals (from a pipe or redirect a bare call prints usage on stderr and exits 2).  `shell` off a terminal is refused.  Every shell action
-is one ordinary main(argv) call, printed back as its one-shot command; agents and
-scripts should call the subcommands directly.  In the Python, C and Go CLIs a
---passphrase / --password given WITHOUT a value prompts with echo off (twice when
-setting it) and is refused off a terminal; pipe a secret with --FLAG-file -.
+is one ordinary one-shot invocation (run in-process; in C, a fork), printed back as its
+one-shot command; agents and scripts should call the subcommands directly.  In every CLI
+a --passphrase / --password given WITHOUT a value prompts with echo off (twice when
+setting it) and is refused off a terminal; pipe a secret with --FLAG-file -.  A bare
+call off a terminal exits 2 in every CLI.
 All four implementations share one PEM wire format and subcommand interface;
 PEM files from any one are byte-for-byte readable by the others.  Per-CLI support
 for every --algo tag and flag is in spec/herradura-protocol-spec.json

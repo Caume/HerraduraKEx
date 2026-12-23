@@ -3075,10 +3075,11 @@ refused by the `R` check, not the `e` check.
   before).  `threshold-respond` still consumes the nonce file (TODO #461), so this
   needs a copied file.
 
-## 67. A bare `herradura.py` on a terminal starts the interactive shell (v24.1.0)
+## 67. A bare CLI call on a terminal starts the interactive shell (v24.1.0)
 
 **Not a break of anything scripted, so not a MAJOR bump.**  It is recorded here because
-two command lines behave differently on a terminal (TODO #467):
+two command lines behave differently on a terminal, in all four CLIs (TODO #467, #471),
+and because a bare call off a terminal now exits 2 in every CLI:
 
 | command | before (v24.0.0) | after (v24.1.0) |
 |---|---|---|
@@ -3104,4 +3105,14 @@ two command lines behave differently on a terminal (TODO #467):
   terminal starts the shell; off a terminal it prints usage on stderr and now exits **2**
   (v24.0.0: exit 1).  Its secret flags given without a value prompt or are refused as
   above, where it refused them as `needs a value` (exit 2).
-- **The Java CLI is unchanged** until TODO #470 brings the shell to it.
+- **The Java CLI changes the same way (TODO #471).**  A bare `herradurakex` on a
+  terminal starts the shell; off a terminal it prints usage on stderr and now exits **2**
+  (v24.0.0: exit 1).  Its secret flags given without a value prompt or are refused as
+  above, where it refused them as `needs a value`.  An omitted `pake-register --password`
+  now prompts on a terminal; v24.0.0 refused it with `interactive prompting is not
+  supported by this Java CLI`.  Off a terminal it is refused with `pake-register:
+  --password required (stdin is not a terminal to prompt on)`.
+- **The secret prompts read the same in every CLI.**  They print `CMD --FLAG: ` and
+  `CMD --FLAG (again): `.  The Python CLI's `pake-register` asked `Password for 'USER': `
+  before v24.1.0; a script driving that prompt through a pty must now wait for
+  `pake-register --password: `.

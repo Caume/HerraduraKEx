@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# test_shell.sh [python|c|go] -- the interactive shell and one-shot secret
-# prompts (TODO #467 Python, #468 C, #469 Go), driven under a pseudo-terminal (Python's
+# test_shell.sh [python|c|go|java] -- the interactive shell and one-shot secret
+# prompts (TODO #467, #471: one design in all four CLIs), driven under a pseudo-terminal (Python's
 # stdlib pty).  With no argument it runs every check against each CLI that has
 # the shell; a CLI that is not built fails the run (lib_build.sh, TODO #370).
 #
@@ -29,25 +29,46 @@ PY="$ROOT/HerraduraCli/herradura.py"
 
 if [ $# -eq 0 ]; then
     . "$SCRIPT_DIR/lib_build.sh"
-    hkx_require_built c go
+    hkx_require_built c go java
     rc=0
-    for t in python c go; do
+    HKX_SHELL_TRANSCRIPTS=$(mktemp -d); export HKX_SHELL_TRANSCRIPTS
+    for t in python c go java; do
         echo "=== $t ==="
         bash "$0" "$t" || rc=1
     done
+    # TODO #471: one design, so one transcript.  The same scripted session,
+    # with the CLI's name and target word normalised, must read the same in
+    # every CLI: banner, status, help, /explain, /keys, guided prompts, the
+    # echoed one-shot command, verdict lines and the exit line.
+    echo "=== conformance ==="
+    for t in c go java; do
+        if cmp -s "$HKX_SHELL_TRANSCRIPTS/python.txt" "$HKX_SHELL_TRANSCRIPTS/$t.txt"; then
+            echo "[PASS] the $t shell's transcript is identical to the Python shell's"
+        else
+            echo "[FAIL] the $t shell's transcript differs from the Python shell's:"
+            diff "$HKX_SHELL_TRANSCRIPTS/python.txt" "$HKX_SHELL_TRANSCRIPTS/$t.txt" | head -20
+            rc=1
+        fi
+    done
+    rm -rf "$HKX_SHELL_TRANSCRIPTS"
     exit $rc
 fi
 
 # The CLI under test, its name in the echoed one-shot command, the first line
 # of its usage text, and how it reports a missing input file.
+# SLOW: --kdf-iterations for a genpkey that runs about a second (Python's
+# PBKDF2 is ~100x slower than the compiled CLIs').
+SLOW=40000
 case "$1" in
     python) CLI=(python3 "$PY"); NAME=herradura; USAGE_RE='^usage: herradura'
-            MISSING='c1: No such file' ;;
+            MISSING='c1: No such file'; SLOW=1500 ;;
     c)      CLI=("${HKX_C_CLI:-$ROOT/HerraduraCli/herradura_cli}"); NAME=herradura_cli
             USAGE_RE='^Herradura Cryptographic Suite CLI'; MISSING='cannot open: ag' ;;
     go)     CLI=("${HKX_GO_CLI:-$ROOT/HerraduraCli/herradura_cli_go}"); NAME=herradura_cli_go
             USAGE_RE='^Usage: herradura_cli_go'; MISSING='open ag: no such file' ;;
-    *)      echo "usage: $0 [python|c|go]" >&2; exit 2 ;;
+    java)   CLI=(java -cp "$ROOT/bindings/java" herradurakex.HerraduraCli); NAME=herradurakex
+            USAGE_RE='^usage: herradurakex'; MISSING=': c1' ;;
+    *)      echo "usage: $0 [python|c|go|java]" >&2; exit 2 ;;
 esac
 CLI_JSON=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "${CLI[@]}")
 export CLI_JSON
@@ -84,7 +105,19 @@ if pid == 0:
 ANSI = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]|[\x01\x02]")
 out, mark, i, t0 = b"", 0, 0, time.time()
 steps = spec["steps"]
+watch, hits = spec.get("watch", "").encode(), set()
+def scan():
+    # Every process's argv, looking for the watched text (a typed secret).
+    for p in os.listdir("/proc"):
+        if p.isdigit():
+            try:
+                if watch in open(f"/proc/{p}/cmdline", "rb").read():
+                    hits.add(p)
+            except OSError:
+                pass
 while time.time() - t0 < spec.get("timeout", 120):
+    if watch:
+        scan()
     r, _, _ = select.select([fd], [], [], 0.15)
     if r:
         try:
@@ -108,6 +141,8 @@ while time.time() - t0 < spec.get("timeout", 120):
         except ChildProcessError:
             break
 open(sys.argv[2], "wb").write(out)
+if watch:
+    open(sys.argv[2] + ".hits", "w").write("".join(h + "\n" for h in sorted(hits)))
 try:
     _, st = os.waitpid(pid, 0) if i == len(steps) else (os.kill(pid, 9) or os.waitpid(pid, 0))
 except ChildProcessError:
@@ -126,8 +161,9 @@ steps = [s.split("|", 1) for s in sys.argv[5:]]
 import os
 argv = json.loads(os.environ["CLI_JSON"]) + (json.loads(envj).pop("_args", []))
 env = json.loads(envj); env.pop("_args", None)
-json.dump({"argv": argv, "cwd": cwd, "env": env, "cols": int(cols), "steps": steps},
-          open(path, "w"))
+watch = env.pop("_watch", "")
+json.dump({"argv": argv, "cwd": cwd, "env": env, "cols": int(cols), "steps": steps,
+           "watch": watch}, open(path, "w"))
 EOF
     local rc=0
     python3 "$TMP/drive.py" "$TMP/$name.json" "$TMP/$name.out" || rc=$?
@@ -178,7 +214,7 @@ has main "Signature OK"; check $? "verify from session defaults prints Signature
 has main "✗ exit 1"; check $? "a failing verify reports its exit status and returns to the prompt"
 [ -s "$W/e.pem" ] && [ -s "$W/f.pem" ]; check $? "prompted and typed passphrases both produce encrypted keys"
 "${CLI[@]}" pkey --decrypt --passphrase-file <(printf 'InlineSecret2\n') --in "$W/f.pem" --out "$W/f.plain" 2>/dev/null
-check $? "the typed passphrase reaches the action intact (Go hands it over on fd 3)"
+check $? "the typed passphrase reaches the action intact"
 "${CLI[@]}" pkey --decrypt --passphrase-file <(printf 'PromptSecret3\n') --in "$W/e.pem" --out "$W/e.plain" 2>/dev/null
 check $? "the prompted passphrase is the one the key was encrypted under"
 ! has main "PromptSecret3"; check $? "a prompted passphrase is never echoed to the terminal"
@@ -310,6 +346,64 @@ rc=0; printf 'Os1\n' | "${CLI[@]}" pkey --decrypt --passphrase-file - --in "$W/o
 rc=0; printf 'Os1\n' | "${CLI[@]}" pkey --decrypt --passphrase --in "$W/os.pem" --out "$W/os.p3" 2> "$TMP/os.err" || rc=$?
 [ "$rc" = 1 ] && [ ! -e "$W/os.p3" ] && grep -q "given without a value and stdin is not a terminal" "$TMP/os.err"
 check $? "--passphrase without a value off a terminal is refused by name, never read from the pipe"
+
+# ── 8. isolation: one action never leaks into the next (TODO #471) ─────────
+# Python, Go and Java run every action in the shell's own process, C in a
+# fork; an exit, a refusal or a parse error inside one action must end THAT
+# action only.  Each failure kind first, then two actions whose outputs must
+# be byte-identical to the one-shot controls of section 1.
+session iso "$W" "{\"HERRADURA_HISTORY\": \"$TMP/h8\", \"TERM\": \"xterm\", \"_args\": [\"shell\"]}" 100 \
+    "› |verify --algo hpks --pubkey one.pub --in one.pub --sig sh.sig\n" \
+    "› |dgst --in m.txt --bogus-flag x --out bogus.dg\n" \
+    "› |pkey --in no-such.pem --out x.pem\n" \
+    "› |dgst --in m.txt --digest\n" \
+    "› |pkey --in a.pem --pubout --out iso.pub\n" \
+    "› |dgst --in m.txt --out iso.dg\n" \
+    "› |/exit\n"
+[ "$(cat "$TMP/iso.rc")" = 0 ]; check $? "a session survives a failed verify, an unknown flag, a missing file and a parse error"
+[ "$(plain "$TMP/iso.out" | grep -c '✗ exit')" = 4 ]; check $? "each of the four failures reports its own exit status"
+cmp -s "$W/one.pub" "$W/iso.pub" && cmp -s "$W/one.dg" "$W/iso.dg"
+check $? "after them, two actions write exactly what the one-shot commands write"
+
+# ── 9. no process carries a typed secret (TODO #471) ───────────────────────
+# A typed secret is an in-memory argument: no process the shell starts may
+# have it in its argv, where any local user can read it.  The driver scans
+# every process's /proc/PID/cmdline while the session runs, through a genpkey
+# slow enough to be seen.  Control first: the same secret in a ONE-SHOT argv
+# is seen, so the scan fires.
+if [ -r /proc/self/cmdline ]; then
+    session ps_ctl "$W" "{\"_watch\": \"WatchedSecret7\", \"_args\": [\"genpkey\", \"--algo\", \"hpks\", \"--passphrase\", \"WatchedSecret7\", \"--kdf-iterations\", \"$SLOW\", \"--out\", \"ps1.pem\"]}" 100
+    [ -s "$TMP/ps_ctl.out.hits" ]; check $? "control: the process scan sees a secret given in a one-shot argv"
+    session ps "$W" "{\"HERRADURA_HISTORY\": \"$TMP/h9\", \"TERM\": \"xterm\", \"_watch\": \"WatchedSecret8\", \"_args\": [\"shell\"]}" 100 \
+        "› |genpkey --algo hpks --passphrase WatchedSecret8 --kdf-iterations $SLOW --out ps2.pem\n" \
+        "› |/exit\n"
+    [ "$(cat "$TMP/ps.rc")" = 0 ] && [ -s "$W/ps2.pem" ] && [ ! -s "$TMP/ps.out.hits" ]
+    check $? "a secret typed on a shell line is in no process's argv while its action runs"
+else
+    echo "n/a: no /proc on this platform; the process scan did not run"
+fi
+
+# ── 10. the transcript every shell must print the same (TODO #471) ─────────
+session conf "$W" "{\"HERRADURA_HISTORY\": \"$TMP/h10\", \"NO_COLOR\": \"1\", \"HOME\": \"$W\", \"_args\": [\"shell\"]}" 100 \
+    "› |/help\n" \
+    "› |/help sign\n" \
+    "› |/explain hpks\n" \
+    "› |/algo hpks\n" \
+    "› |/use pubkey one.pub\n" \
+    "› |/keys\n" \
+    "› |sign --in m.txt\n" \
+    "(empty cancels): |\n" \
+    "› |dgst --in m.txt --out old.dg\n" \
+    "[y/N] |n\n" \
+    "› |verify --in m.txt --sig sh.sig\n" \
+    "› |/nonsense\n" \
+    "› |frobnicate\n" \
+    "› |/exit\n"
+[ "$(cat "$TMP/conf.rc")" = 0 ]; check $? "the conformance session ran every step"
+if [ -n "${HKX_SHELL_TRANSCRIPTS:-}" ]; then
+    plain "$TMP/conf.out" | sed -e "s/↳ $NAME /↳ PROG /g" -e "s/· $1 ·/· TARGET ·/g" -e "s/ $1 · / TARGET · /g" \
+        > "$HKX_SHELL_TRANSCRIPTS/$1.txt"
+fi
 
 echo
 echo "Results ($1): $PASS PASS / $FAIL FAIL"

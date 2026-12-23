@@ -88,18 +88,19 @@ func rawMode() (restore func(), ok bool) {
 	return func() { tcset(0, saved) }, true
 }
 
-// ignoreInterrupt: the shell ignores SIGINT while a child runs (the child,
-// in the same process group, takes it); the returned function undoes that.
-func ignoreInterrupt() func() {
-	signal.Ignore(syscall.SIGINT)
-	return func() { signal.Reset(syscall.SIGINT) }
+// onInterrupt runs f if SIGINT arrives before the returned stop is called:
+// the shell's handler for Ctrl-C during an in-process action, which Go cannot
+// cancel mid-run (TODO #471).
+func onInterrupt(f func()) (stop func()) {
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-sig:
+			f()
+		case <-done:
+		}
+	}()
+	return func() { signal.Stop(sig); close(done) }
 }
-
-func waitSignal(ps *os.ProcessState) (int, bool) {
-	if ws, ok := ps.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-		return int(ws.Signal()), true
-	}
-	return 0, false
-}
-
-const sigintNumber = int(syscall.SIGINT)

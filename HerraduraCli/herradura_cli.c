@@ -261,6 +261,11 @@ static int utf8_valid(const unsigned char *s, size_t n)
  * typed argument can be mistaken for it. */
 static const char HKX_PROMPT[] = "\001<prompt>";
 
+/* TODO #471: the shells' shared strings and tables, generated from SHELL_SPEC;
+ * the prompt and refusal texts below come from it too, so all four CLIs print
+ * the same words. */
+#include "herradura_shell_table.h"
+
 #ifndef _WIN32
 static struct termios hkx_tty_saved;
 static volatile sig_atomic_t hkx_tty_changed = 0;
@@ -326,37 +331,47 @@ static long read_secret_line(const char *prompt, char *buf, size_t cap, int *has
 static const char *prompt_secret(const char *cmd, const char *flag, int confirm)
 {
     if (!isatty(0)) {
-        fprintf(stderr, "%s: %s was given without a value and stdin is not a terminal "
-                "to prompt on; give %s-file FILE (- = stdin)\n", cmd, flag, flag);
+        fprintf(stderr, HS_MSG_SECRET_NO_TTY "\n", cmd, flag, flag);
         exit(1);
     }
 #ifdef _WIN32
-    fprintf(stderr, "%s: %s prompting is not supported on this platform; give %s-file\n",
-            cmd, flag, flag);
+    fprintf(stderr, HS_MSG_SECRET_NO_TTY "\n", cmd, flag, flag);
     exit(1);
 #else
+    /* TODO #471: the entry lives in this static buffer until the process ends
+     * (a one-shot run, or the shell's forked child); the confirmation copy
+     * and every early exit are wiped. */
     static char a[SECRET_FILE_MAX + 2];
-    char b[SECRET_FILE_MAX + 2], p[96];
+    char b[SECRET_FILE_MAX + 2], p[96], lim[16];
     int nul_a = 0, nul_b = 0;
-    snprintf(p, sizeof p, "%s %s: ", cmd, flag);
+    snprintf(p, sizeof p, HS_MSG_SECRET_PROMPT, cmd, flag);
     long n = read_secret_line(p, a, sizeof a, &nul_a);
-    if (n == -1) { fprintf(stderr, "\n%s: no %s entered\n", cmd, flag); exit(1); }
+    if (n == -1) { fprintf(stderr, "\n" HS_MSG_SECRET_NONE "\n", cmd, flag); exit(1); }
     if (confirm) {
-        snprintf(p, sizeof p, "%s %s (again): ", cmd, flag);
+        snprintf(p, sizeof p, HS_MSG_SECRET_AGAIN, cmd, flag);
         long m = read_secret_line(p, b, sizeof b, &nul_b);
-        if (m == -1) { fprintf(stderr, "\n%s: no %s entered\n", cmd, flag); exit(1); }
-        if (m != n || nul_a != nul_b || memcmp(a, b, n > 0 ? (size_t)n : 0) != 0) {
-            fprintf(stderr, "%s: the two %s entries differ\n", cmd, flag);
+        int same = m == n && nul_a == nul_b && memcmp(a, b, n > 0 ? (size_t)n : 0) == 0;
+        explicit_bzero(b, sizeof b);
+        if (m == -1) {
+            explicit_bzero(a, sizeof a);
+            fprintf(stderr, "\n" HS_MSG_SECRET_NONE "\n", cmd, flag);
+            exit(1);
+        }
+        if (!same) {
+            explicit_bzero(a, sizeof a);
+            fprintf(stderr, HS_MSG_SECRET_DIFFER "\n", cmd, flag);
             exit(1);
         }
     }
-    if (n == -2 || n > SECRET_FILE_MAX) {
-        fprintf(stderr, "%s: %s is longer than %d bytes\n", cmd, flag, SECRET_FILE_MAX);
-        exit(1);
-    }
-    if (nul_a) { fprintf(stderr, "%s: %s holds a NUL byte\n", cmd, flag); exit(1); }
-    if (!utf8_valid((const unsigned char *)a, (size_t)n)) {
-        fprintf(stderr, "%s: %s is not valid UTF-8\n", cmd, flag);
+    const char *why = NULL;
+    if (n == -2 || n > SECRET_FILE_MAX) why = HS_MSG_SECRET_TOO_LONG;
+    else if (nul_a) why = HS_MSG_SECRET_NUL;
+    else if (!utf8_valid((const unsigned char *)a, (size_t)n)) why = HS_MSG_SECRET_UTF8;
+    if (why) {
+        explicit_bzero(a, sizeof a);
+        snprintf(lim, sizeof lim, "%d", SECRET_FILE_MAX);
+        fprintf(stderr, why, cmd, flag, lim);
+        fputc('\n', stderr);
         exit(1);
     }
     return a;
@@ -7019,7 +7034,10 @@ static void cmd_pake_register(int argc, char **argv)
     /* TODO #467/#468: omitted, it is asked for on a terminal, twice, as in
      * the Python CLI; off a terminal it is still required. */
     if (!pw_arg) {
-        if (!isatty(0)) die("pake-register: --password required (stdin is not a terminal to prompt on)");
+        if (!isatty(0)) {
+            fprintf(stderr, HS_MSG_SECRET_REQUIRED "\n", "pake-register", "--password");
+            exit(1);
+        }
         pw_arg = prompt_secret("pake-register", "--password", 1);
     }
     if (!*pw_arg) die("pake-register: --password must not be empty");

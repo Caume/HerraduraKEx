@@ -100,22 +100,55 @@ public final class HerraduraCli {
     }
 
     public static void main(String[] args) {
+        // TODO #471: a bare call starts the shell only when stdin AND stdout
+        // are terminals; otherwise it prints the usage on stderr and exits 2,
+        // as the other three CLIs do (it exited 1 before v24.1.0).  `-i` /
+        // `--interactive` alone asks for the shell.
+        if (args.length == 0) {
+            if (Shell.isTty(0) && Shell.isTty(1)) System.exit(Shell.run());
+            System.err.print(USAGE);
+            System.exit(2);
+        }
+        if (args.length == 1 && (args[0].equals("-i") || args[0].equals("--interactive"))) {
+            System.exit(Shell.run());
+        }
+        System.exit(runCli(args));
+    }
+
+    static final String USAGE = "usage: herradurakex <command> [options]\n\n" + CliFlagTable.HELP_SYNOPSIS;
+
+    /** One CLI invocation, returning its exit status: the one-shot path, and
+     *  what each shell action runs in this process (TODO #471).  It never ends
+     *  the process: an exit inside is a CliExit, a refusal a CliError. */
+    static int runCli(String[] args) {
         try {
             run(args);
+            return 0;
+        } catch (CliExit e) {
+            return e.code;
         } catch (CliError e) {
             System.err.println(e.getMessage());
-            System.exit(1);
+            return 1;
         } catch (Exception e) {
             System.err.println("error: " + e.getMessage());
-            System.exit(1);
+            return 1;
         }
     }
 
     /** Thrown for expected user-facing errors (bad args, decode failures) —
      * printed without a Java stack trace, matching the other CLIs' terse
      * "subcommand: message" errors to stderr. */
-    private static final class CliError extends RuntimeException {
+    static final class CliError extends RuntimeException {
         CliError(String msg) { super(msg); }
+    }
+
+    /** TODO #471: the CLI's one exit, which ends the current invocation, never
+     *  the process (a shell action must not end the shell).  An Error, so a
+     *  command's own catch (Exception) cannot swallow it. */
+    static final class CliExit extends Error {
+        private static final long serialVersionUID = 1L;
+        final int code;
+        CliExit(int code) { super(null, null, false, false); this.code = code; }
     }
 
     private static void run(String[] args) throws IOException {
@@ -123,8 +156,8 @@ public final class HerraduraCli {
         // file's own dispatch by spec/generate_spec.py, so it cannot drift from
         // the switch below (TODO #339).
         if (args.length == 0) {
-            throw new CliError("usage: herradurakex <command> [options]\n\n"
-                + CliFlagTable.HELP_SYNOPSIS);
+            System.err.print(USAGE);
+            throw new CliExit(2);
         }
         if (args[0].equals("--help") || args[0].equals("-h")) {
             System.out.print("Usage: herradurakex <command> [options]\n\n"
@@ -164,6 +197,7 @@ public final class HerraduraCli {
             case "cred-verify":  cmdCredVerify(opt);  break;
             case "pake-register": cmdPakeRegister(opt); break;
             case "pake-demo":     cmdPakeDemo(opt);     break;
+            case "shell":         cmdShell(opt);        break;
             default: throw new CliError(cmd + ": unknown subcommand");
         }
     }
@@ -206,7 +240,7 @@ public final class HerraduraCli {
                     System.err.println(where + ": " + q + " is a passphrase-encrypted private key; "
                         + "decrypt it first with `pkey --decrypt --passphrase ... --in " + q
                         + " --out plain.pem`");
-                    System.exit(1);
+                    throw new CliExit(1);
                 }
                 if (label == null
                         || !(label.endsWith("PRIVATE KEY") || label.endsWith("PUBLIC KEY")))
@@ -217,14 +251,14 @@ public final class HerraduraCli {
                     String where = algo.isEmpty() ? cmd : cmd + " --algo " + algo;
                     System.err.println(where + ": wrong key type: " + r[2] + " holds '"
                         + label + "'; accepted: " + r[3]);
-                    System.exit(1);
+                    throw new CliExit(1);
                 }
             }
         }
     }
 
     /** The first PEM BEGIN label in path, or null (unreadable, or not PEM). */
-    private static String pemFileLabel(String path) {
+    static String pemFileLabel(String path) {
         String text;
         try {
             text = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(path)),
@@ -318,6 +352,12 @@ public final class HerraduraCli {
             } else {
                 if (j >= args.length || (args[j].startsWith("--")
                         && known.contains(args[j].substring(2).split("=", 2)[0]))) {
+                    // TODO #471: a secret flag without a value prompts for it.
+                    if (Arrays.asList(ShellTable.SECRET_FLAGS).contains("--" + key)) {
+                        opt.put(key, PROMPT);
+                        i = j;
+                        continue;
+                    }
                     throw new CliError(cmd + ": --" + key + " needs a value");
                 }
                 val = args[j];
@@ -2024,7 +2064,7 @@ public final class HerraduraCli {
             System.out.println("Signature OK");
         } else {
             System.out.println("Verification FAILED");
-            System.exit(1);
+            throw new CliExit(1);
         }
     }
 
@@ -2118,7 +2158,7 @@ public final class HerraduraCli {
                 System.out.println("Signature OK");
             } else {
                 System.out.println("Verification FAILED");
-                System.exit(1);
+                throw new CliExit(1);
             }
             return;
         }
@@ -2127,7 +2167,7 @@ public final class HerraduraCli {
             byte[] msg = readMessage(opt, "verify");
             Xmss.Signature sig = Codec.decodeXmssSig(readString(req(opt, "sig", "verify")));
             boolean ok = Xmss.verify(msg, sig, pub.root);
-            if (ok) { System.out.println("Signature OK"); } else { System.out.println("Verification FAILED"); System.exit(1); }
+            if (ok) { System.out.println("Signature OK"); } else { System.out.println("Verification FAILED"); throw new CliExit(1); }
             return;
         }
         if (algo.equals("hpks-wots")) {
@@ -2135,7 +2175,7 @@ public final class HerraduraCli {
             byte[] msg = readMessage(opt, "verify");
             BigInteger[] sig = Codec.decodeWotsSig(readString(req(opt, "sig", "verify")));
             boolean ok = Wots.verify(msg, sig, pub);
-            if (ok) { System.out.println("Signature OK"); } else { System.out.println("Verification FAILED"); System.exit(1); }
+            if (ok) { System.out.println("Signature OK"); } else { System.out.println("Verification FAILED"); throw new CliExit(1); }
             return;
         }
         if (algo.equals("hpks-t")) {
@@ -2164,12 +2204,12 @@ public final class HerraduraCli {
             if (!HpksT.aggregatePublicKeys(members).cAgg.equals(sig.cAgg)) {
                 System.err.println("verify: the signature's aggregate key is not the one --pubkey gives");
                 System.out.println("Verification FAILED");
-                System.exit(1);
+                throw new CliExit(1);
             }
             byte[] msg = readMessage(opt, "verify");
             BigInteger msgInt = new BigInteger(1, padTrunc(msg, sig.nbits / 8));
             boolean ok = HpksT.verify(sig.cAgg, sig.r, sig.s, msgInt);
-            if (ok) { System.out.println("Signature OK"); } else { System.out.println("Verification FAILED"); System.exit(1); }
+            if (ok) { System.out.println("Signature OK"); } else { System.out.println("Verification FAILED"); throw new CliExit(1); }
             return;
         }
         if (algo.equals("hpks-ring")) {
@@ -2187,7 +2227,7 @@ public final class HerraduraCli {
             }
             byte[] msg = readMessage(opt, "verify");
             boolean ok = SternRing.verify(padTrunc(msg, 32), sig.sig, ring, ringN, sig.rounds);
-            if (ok) { System.out.println("Signature OK"); } else { System.out.println("Verification FAILED"); System.exit(1); }
+            if (ok) { System.out.println("Signature OK"); } else { System.out.println("Verification FAILED"); throw new CliExit(1); }
             return;
         }
         if (!algo.equals("hpks") && !algo.equals("hpks-nl")) {
@@ -2226,7 +2266,7 @@ public final class HerraduraCli {
                                    BitArray.fromBigInteger(sig.r, pub.nbits), BitArray.fromBigInteger(sAlg, pub.nbits));
         if (!ok) {
             System.out.println("Verification FAILED");
-            System.exit(1);
+            throw new CliExit(1);
         }
         // TODO #372: the stored challenge is part of the signature's bytes, so
         // one that is not the recomputed e is a second encoding of the same
@@ -2809,7 +2849,7 @@ public final class HerraduraCli {
         boolean okProof = Hcred.verify(pub.m, pub.c, pub.seedH, pub.syndr, proof, rounds, msg, pub.n);
         if (!okProof) {
             System.out.println("Verification FAILED (proof)");
-            System.exit(1);
+            throw new CliExit(1);
         }
 
         if (opt.containsKey("cred")) {
@@ -2831,11 +2871,16 @@ public final class HerraduraCli {
                 credSig.sig, issuerPub.seed, issuerPub.syndrome, issuerPub.nbits);
             if (!okCred) {
                 System.out.println("Verification FAILED (credential)");
-                System.exit(1);
+                throw new CliExit(1);
             }
             System.out.println("Credential OK");
         }
         System.out.println("Proof OK");
+    }
+
+    /** `shell`: the interactive shell (TODO #471), refused off a terminal. */
+    private static void cmdShell(Map<String, String> opt) {
+        throw new CliExit(Shell.run());
     }
 
     // -----------------------------------------------------------------
@@ -2849,7 +2894,12 @@ public final class HerraduraCli {
         String username = opt.getOrDefault("username", "user");
         String passwordOpt = opt.get("password");
         if (passwordOpt == null) {
-            throw new CliError("pake-register: --password required (interactive prompting is not supported by this Java CLI)");
+            // TODO #471: an omitted --password prompts only when there is a
+            // terminal to prompt on, asking twice (it is registered for good).
+            if (!Shell.isTty(0)) {
+                throw new CliError(String.format(ShellTable.MSG_SECRET_REQUIRED, "pake-register", "--password"));
+            }
+            passwordOpt = promptSecret("pake-register", "--password", true);
         }
         // TODO #376: never register the empty password.
         if (passwordOpt.isEmpty()) {
@@ -2877,14 +2927,14 @@ public final class HerraduraCli {
             System.out.println("- aPAKE login succeeded; session key: " + hexBytes(sk));
         } else {
             System.out.println("+ aPAKE login failed!");
-            System.exit(1);
+            throw new CliExit(1);
         }
         byte[] wrongSk = Hpake.loginDemo(record, "wrong-password".getBytes(java.nio.charset.StandardCharsets.UTF_8), key.pub, key.nbits, RNG);
         if (wrongSk == null) {
             System.out.println("- aPAKE correctly rejects wrong password");
         } else {
             System.out.println("+ aPAKE accepted wrong password! (security failure)");
-            System.exit(1);
+            throw new CliExit(1);
         }
     }
 
@@ -2975,6 +3025,53 @@ public final class HerraduraCli {
     /** The longest secret --passphrase-file / --password-file may hold (TODO #396). */
     static final int SECRET_FILE_MAX = 1024;
 
+    /** TODO #471: the value parseOpts gives a secret flag given WITHOUT one;
+     *  compared by identity, so no typed argument can be mistaken for it. */
+    @SuppressWarnings("StringOperationCanBeSimplified")
+    static final String PROMPT = new String("\u0001<prompt>");
+
+    /** Read --FLAG from the terminal with echo off (TODO #471; the rule and
+     *  texts every CLI shares).  Off a terminal it is refused by name and
+     *  nothing is read: a secret is never taken from a pipe that was not named
+     *  as its source (--FLAG-file -).  The char[] entries are zeroed. */
+    static String promptSecret(String cmd, String flag, boolean confirm) {
+        java.io.Console con = System.console();
+        if (con == null || !Shell.isTty(0)) {
+            throw new CliError(String.format(ShellTable.MSG_SECRET_NO_TTY, cmd, flag, flag));
+        }
+        Shell.beforePrompt();
+        char[] a = con.readPassword(ShellTable.MSG_SECRET_PROMPT, cmd, flag);
+        if (a == null) throw new CliError("\n" + String.format(ShellTable.MSG_SECRET_NONE, cmd, flag));
+        try {
+            if (confirm) {
+                char[] b = con.readPassword(ShellTable.MSG_SECRET_AGAIN, cmd, flag);
+                if (b == null) throw new CliError("\n" + String.format(ShellTable.MSG_SECRET_NONE, cmd, flag));
+                boolean same = Arrays.equals(a, b);
+                Arrays.fill(b, '\0');
+                if (!same) throw new CliError(String.format(ShellTable.MSG_SECRET_DIFFER, cmd, flag));
+            }
+            for (char c : a) {
+                if (c == 0) throw new CliError(String.format(ShellTable.MSG_SECRET_NUL, cmd, flag));
+            }
+            String s = new String(a);
+            if (s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > SECRET_FILE_MAX) {
+                throw new CliError(String.format(ShellTable.MSG_SECRET_TOO_LONG, cmd, flag,
+                                                 Integer.toString(SECRET_FILE_MAX)));
+            }
+            for (int i = 0; i < s.length(); i++) {      // a lone surrogate is not UTF-8
+                char c = s.charAt(i);
+                if (Character.isHighSurrogate(c) && i + 1 < s.length()
+                        && Character.isLowSurrogate(s.charAt(i + 1))) { i++; continue; }
+                if (Character.isSurrogate(c)) {
+                    throw new CliError(String.format(ShellTable.MSG_SECRET_UTF8, cmd, flag));
+                }
+            }
+            return s;
+        } finally {
+            Arrays.fill(a, '\0');
+        }
+    }
+
     /**
      * TODO #396: when --NAME-file was given, read it into opt as --NAME, so
      * every check the inline flag already has (#376) applies to it unchanged.
@@ -2987,6 +3084,16 @@ public final class HerraduraCli {
     private static void resolveSecret(Map<String, String> opt, String cmd, String name,
                                       String path, boolean stdinTaken) {
         String fileFlag = name + "-file";
+        // TODO #471: --NAME without a value prompts for it, twice where the
+        // secret is being set.
+        if (opt.get(name) == PROMPT) {
+            if (path != null) {
+                throw new CliError(cmd + ": give only one of --" + name + " or --" + fileFlag);
+            }
+            opt.put(name, promptSecret(cmd, "--" + name,
+                Arrays.asList(ShellTable.CONFIRM_SECRET).contains(cmd)));
+            return;
+        }
         if (path == null) return;
         if (opt.containsKey(name)) {
             throw new CliError(cmd + ": give only one of --" + name + " or --" + fileFlag);
@@ -3044,7 +3151,7 @@ public final class HerraduraCli {
      * whatever mode that target had (a world-readable file stayed
      * world-readable).  NOFOLLOW_LINKS is O_NOFOLLOW.  {@code durable} forces
      * the data to disk before returning (the one-time-signature sidecars). */
-    private static void writeOutFile(String path, byte[] data, boolean durable) throws IOException {
+    static void writeOutFile(String path, byte[] data, boolean durable) throws IOException {
         Path p = Paths.get(path);
         try {
             Files.createFile(p, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(

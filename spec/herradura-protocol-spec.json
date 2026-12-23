@@ -1210,11 +1210,12 @@
       "implementations": [
         "c",
         "go",
+        "java",
         "python"
       ],
       "has_algo_flag": false,
       "protocol": null,
-      "unfiled_reason": "Utility, not a protocol: the interactive shell (TODO #467), which runs the other subcommands and has no construction of its own."
+      "unfiled_reason": "Utility, not a protocol: the interactive shell (TODO #467, #471), which runs the other subcommands and has no construction of its own."
     },
     "genpkey": {
       "implementations": [
@@ -2712,21 +2713,6 @@
   "cli_surface_gaps": [
     {
       "kind": "subcommand",
-      "subcommand": "shell",
-      "flag": null,
-      "present_in": [
-        "c",
-        "go",
-        "python"
-      ],
-      "missing_from": [
-        "java"
-      ],
-      "status": "acknowledged",
-      "reason": "TODO #467: the interactive shell lands in the Python CLI first, as the reference, while its UX settles; C (#468) and Go (#469) followed, Java follows in #470. It adds no artifact, flag or wire format: every action it takes is one ordinary main(argv) call, so a CLI without it loses no interoperability."
-    },
-    {
-      "kind": "subcommand",
       "subcommand": "threshold-verify",
       "flag": null,
       "present_in": [
@@ -2790,7 +2776,7 @@
   "unfiled_cli_surface": [
     {
       "subcommand": "shell",
-      "reason": "Utility, not a protocol: the interactive shell (TODO #467), which runs the other subcommands and has no construction of its own."
+      "reason": "Utility, not a protocol: the interactive shell (TODO #467, #471), which runs the other subcommands and has no construction of its own."
     },
     {
       "subcommand": "pkey",

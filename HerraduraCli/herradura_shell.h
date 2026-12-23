@@ -1,21 +1,30 @@
-/* herradura_shell.h -- the C CLI's interactive shell (TODO #468; the Python
- * CLI's is HerraduraCli/herradura_shell.py, TODO #467).
+/* herradura_shell.h -- the C CLI's interactive shell (TODO #468, #471).
  *
  * `herradura_cli shell`, `-i`, or a bare `herradura_cli` with stdin and stdout
  * both terminals.  The shell is a layer ON TOP of the one-shot CLI: every
  * action is one hkx_oneshot(argc, argv) call -- the function a one-shot
- * invocation runs -- in a child process, so exits, refusals, files and formats
- * are the CLI's own.  The shell only decides WHICH argv to run:
+ * invocation runs -- so exits, refusals, files and formats are the CLI's own.
+ * The shell only decides WHICH argv to run:
  *
  *   - a plain line is a subcommand, as on the command line;
  *   - the session context (/algo, /use) fills --algo and key flags the line
  *     left out, only where the generated key-label table (HKX_KEY_SITES)
  *     accepts the key;
- *   - a required flag still missing is asked for (guided mode), from the
- *     generated shell table (HKX_SHELL_CMDS, read from the reference parser by
- *     spec/generate_spec.py), never from a list of its own;
+ *   - a required flag still missing is asked for (guided mode);
  *   - whenever the argv differs from what was typed, the equivalent one-shot
  *     command is printed.
+ *
+ * TODO #471: one design for the four CLIs.  Every string this shell prints and
+ * every table it reads is GENERATED into herradura_shell_table.h from
+ * SHELL_SPEC (spec/generate_spec.py), the rows the Python, Go and Java shells
+ * read too; the line editor is the same raw-mode editor and keymap as theirs.
+ *
+ * Why C forks where the others run in-process: the one-shot path keeps secrets
+ * and state in static buffers (prompt_secret, secret_arg, g_enc_passphrase)
+ * and exits on every refusal, so each action runs in a forked child -- a copy
+ * of this process, no exec, no new program, no argv for `ps` to show -- whose
+ * memory, secrets included, is gone when it exits.  The parent wipes its own
+ * copy of every line and token.
  *
  * Secrets: the shell never asks for a secret itself -- a passphrase flag given
  * without a value is prompted for by the CLI (prompt_secret, echo off).  A line
@@ -32,7 +41,7 @@ static int hkx_oneshot(int argc, char **argv);
 #ifdef _WIN32
 static int hkx_shell_run(void)
 {
-    fputs("shell: not available on this platform\n", stderr);
+    fputs(HS_MSG_UNSUPPORTED "\n", stderr);
     return 1;
 }
 #else
@@ -51,37 +60,22 @@ static int hkx_shell_run(void)
 /* The bare number, sliced off the banner so there is one string to keep current. */
 #define HS_VERSION (HS_VERSION_BANNER + sizeof "Herradura Suite CLI v" - 1)
 #define HS_TARGET "c"
+#define HS_PROG "herradura_cli"
 #define HS_LINE_MAX 4096
 #define HS_TOK_MAX 256
-#define HS_HIST_MAX 1000
+
+/* Wipe a buffer that may have held a secret: explicit_bzero, which the
+ * compiler may not drop as a dead store. */
+static void hs_wipe(void *p, size_t n) { if (p && n) explicit_bzero(p, n); }
+
+static void hs_free_str(char *s)
+{
+    if (s) { hs_wipe(s, strlen(s)); free(s); }
+}
 
 /* ── Theme: blue-favouring, three tiers (TODO #467 "Look") ───────────────── */
 
 enum { HS_NONE = 0, HS_16, HS_256, HS_TRUE };
-enum { HSR_PROMPT, HSR_HEADING, HSR_HINT, HSR_OK, HSR_WARN, HSR_ERROR };
-
-/* role -> (truecolor RGB, 256-colour index, 16-colour SGR); the Python shell's
- * ROLES table, value for value. */
-static const struct { int r, g, b, c256; const char *c16; } HS_ROLES[] = {
-    {0x3B, 0x82, 0xF6, 33,  "94"},   /* prompt  */
-    {0x60, 0xA5, 0xFA, 75,  "94"},   /* heading */
-    {0x64, 0x74, 0x8B, 67,  "2"},    /* hint    */
-    {0x22, 0xD3, 0xEE, 51,  "96"},   /* ok      */
-    {0xFB, 0xBF, 0x24, 214, "33"},   /* warn    */
-    {0xF8, 0x71, 0x71, 203, "31"},   /* error   */
-};
-static const int HS_GRAD[3][3] = {{0x1E, 0x3A, 0x8A}, {0x25, 0x63, 0xEB}, {0x38, 0xBD, 0xF8}};
-static const int HS_GRAD_256[9] = {18, 19, 20, 26, 27, 33, 32, 38, 39};
-static const char *const HS_GRAD_16[9] = {"34", "34", "34", "94", "94", "94", "36", "96", "96"};
-
-/* The block-letter wordmark (chosen 2026-12-21): the horseshoe mark, then
- * HERRADURA, one gradient stop per letter. */
-static const char *const HS_MARK[3] = {"▄▀▀▀▄", "█   █", "▀   ▀"};
-static const char *const HS_LETTERS[2][9] = {
-    {"█ █", "█▀▀", "█▀█", "█▀█", "▄▀█", "█▀▄", "█ █", "█▀█", "▄▀█"},
-    {"█▀█", "██▄", "█▀▄", "█▀▄", "█▀█", "█▄▀", "█▄█", "█▀▄", "█▀█"},
-};
-#define HS_LOGO_WIDTH 45
 
 static int hs_tier;
 
@@ -94,43 +88,58 @@ static int hs_color_tier(void)
     return HS_16;
 }
 
-static void hs_sgr_rgb(char *out, size_t cap, int r, int g, int b, int c256, const char *c16)
+static void hs_rgb(const char *hex, int c[3])
 {
-    if (hs_tier == HS_TRUE) snprintf(out, cap, "\033[38;2;%d;%d;%dm", r, g, b);
-    else if (hs_tier == HS_256) snprintf(out, cap, "\033[38;5;%dm", c256);
-    else snprintf(out, cap, "\033[%sm", c16);
+    unsigned v = (unsigned)strtoul(hex, NULL, 16);
+    c[0] = (int)((v >> 16) & 0xFF); c[1] = (int)((v >> 8) & 0xFF); c[2] = (int)(v & 0xFF);
 }
 
 static void hs_sgr(int role, char *out, size_t cap)
 {
-    hs_sgr_rgb(out, cap, HS_ROLES[role].r, HS_ROLES[role].g, HS_ROLES[role].b,
-               HS_ROLES[role].c256, HS_ROLES[role].c16);
+    const HsRole *r = &HS_ROLES[role];
+    if (hs_tier == HS_TRUE) {
+        int c[3];
+        hs_rgb(r->hex, c);
+        snprintf(out, cap, "\033[38;2;%d;%d;%dm", c[0], c[1], c[2]);
+    } else if (hs_tier == HS_256) {
+        snprintf(out, cap, "\033[38;5;%dm", r->c256);
+    } else {
+        snprintf(out, cap, "\033[%sm", r->c16);
+    }
 }
 
-/* Write text in a role's colour (plain when colour is off). */
+/* Text in a role's colour (plain when colour is off). */
 static void hs_fpaint(FILE *f, int role, const char *text)
 {
-    if (!hs_tier || !*text) { fputs(text, f); return; }
+    if (!hs_tier || role < 0 || !*text) { fputs(text, f); return; }
     char sgr[32];
     hs_sgr(role, sgr, sizeof sgr);
     fprintf(f, "%s%s\033[0m", sgr, text);
 }
 
+static void hs_spaint(char *out, size_t cap, int role, const char *text)
+{
+    if (!hs_tier || role < 0 || !*text) { snprintf(out, cap, "%s", text); return; }
+    char sgr[32];
+    hs_sgr(role, sgr, sizeof sgr);
+    snprintf(out, cap, "%s%s\033[0m", sgr, text);
+}
+
 static void hs_say(int role, const char *fmt, ...)
 {
-    char buf[2048];
+    char buf[4096];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
-    if (role < 0) fputs(buf, stdout); else hs_fpaint(stdout, role, buf);
+    hs_fpaint(stdout, role, buf);
     fputc('\n', stdout);
     fflush(stdout);
 }
 
 static void hs_err(const char *fmt, ...)
 {
-    char buf[2048];
+    char buf[4096];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(buf, sizeof buf, fmt, ap);
@@ -140,24 +149,26 @@ static void hs_err(const char *fmt, ...)
     fflush(stderr);
 }
 
-/* Gradient stop i of n, as the Python shell's Theme.stop computes it. */
+/* Gradient stop i of n: the computation every shell makes, rounding half up. */
 static void hs_stop(int i, int n, const char *text)
 {
     if (!hs_tier) { fputs(text, stdout); return; }
     char sgr[32];
+    int den = n > 1 ? n - 1 : 1;
     if (hs_tier == HS_TRUE) {
-        double t = (double)i / (n > 1 ? n - 1 : 1), x = t * 2;
+        double x = (double)i * (HS_GRADIENT_N - 1) / den;
         int seg = (int)x;
-        if (seg > 1) seg = 1;
+        if (seg > HS_GRADIENT_N - 2) seg = HS_GRADIENT_N - 2;
         double u = x - seg;
-        int c[3];
-        for (int k = 0; k < 3; k++)
-            c[k] = (int)(HS_GRAD[seg][k] + (HS_GRAD[seg + 1][k] - HS_GRAD[seg][k]) * u + 0.5);
+        int a[3], b[3], c[3];
+        hs_rgb(HS_GRADIENT[seg], a);
+        hs_rgb(HS_GRADIENT[seg + 1], b);
+        for (int k = 0; k < 3; k++) c[k] = (int)(a[k] + (b[k] - a[k]) * u + 0.5);
         snprintf(sgr, sizeof sgr, "\033[38;2;%d;%d;%dm", c[0], c[1], c[2]);
     } else {
-        int k = (int)((double)i * 8 / (n > 1 ? n - 1 : 1) + 0.5);
-        if (hs_tier == HS_256) snprintf(sgr, sizeof sgr, "\033[38;5;%dm", HS_GRAD_256[k]);
-        else snprintf(sgr, sizeof sgr, "\033[%sm", HS_GRAD_16[k]);
+        int k = (int)((double)i * (HS_GRADIENT_16_N - 1) / den + 0.5);
+        if (hs_tier == HS_256) snprintf(sgr, sizeof sgr, "\033[38;5;%dm", HS_GRADIENT_256[k]);
+        else snprintf(sgr, sizeof sgr, "\033[%sm", HS_GRADIENT_16[k]);
     }
     printf("%s%s\033[0m", sgr, text);
 }
@@ -172,26 +183,26 @@ static int hs_cols(void)
 static void hs_banner(void)
 {
     if (!hs_tier || hs_cols() < HS_LOGO_WIDTH) {
-        printf("Herradura v%s · %s · /help for commands\n", HS_VERSION, HS_TARGET);
+        hs_say(-1, HS_MSG_BANNER_LINE, HS_VERSION, HS_TARGET);
         return;
     }
-    for (int row = 0; row < 3; row++) {
+    int n = 9 + 1;
+    for (int row = 0; row < HS_LOGO_MARK_N; row++) {
         fputs("  ", stdout);
-        hs_stop(0, 10, HS_MARK[row]);
+        hs_stop(0, n, HS_LOGO_MARK[row]);
         if (row < 2) {
             fputs("   ", stdout);
             for (int i = 0; i < 9; i++) {
                 if (i) fputc(' ', stdout);
-                hs_stop(i + 1, 10, HS_LETTERS[row][i]);
+                hs_stop(i + 1, n, HS_LOGO_LETTERS[row][i]);
             }
         }
         fputc('\n', stdout);
     }
-    char tail[96];
-    snprintf(tail, sizeof tail, "v%s · %s · /help for commands", HS_VERSION, HS_TARGET);
-    fputs("          ", stdout);
-    hs_fpaint(stdout, HSR_HINT, tail);
-    fputc('\n', stdout);
+    char tail[128], painted[192];
+    snprintf(tail, sizeof tail, HS_MSG_BANNER_TAIL, HS_VERSION, HS_TARGET);
+    hs_spaint(painted, sizeof painted, HSR_HINT, tail);
+    hs_say(-1, "          %s", painted);
 }
 
 /* ── Tokens: shlex-style split and join ──────────────────────────────────── */
@@ -200,7 +211,7 @@ typedef struct { char *v[HS_TOK_MAX]; int n; } HsToks;
 
 static void hs_toks_free(HsToks *t)
 {
-    for (int i = 0; i < t->n; i++) free(t->v[i]);
+    for (int i = 0; i < t->n; i++) hs_free_str(t->v[i]);
     t->n = 0;
 }
 
@@ -219,7 +230,7 @@ static int hs_split(const char *line, HsToks *t, const char **err)
 {
     char cur[HS_LINE_MAX];
     size_t k = 0;
-    int in_tok = 0;
+    int in_tok = 0, rc = 0;
     t->n = 0;
     for (const char *p = line; ; p++) {
         char c = *p;
@@ -231,14 +242,14 @@ static int hs_split(const char *line, HsToks *t, const char **err)
         in_tok = 1;
         if (c == '\'') {
             const char *q = strchr(p + 1, '\'');
-            if (!q) { *err = "No closing quotation"; hs_toks_free(t); return -1; }
+            if (!q) { *err = "No closing quotation"; hs_toks_free(t); rc = -1; break; }
             for (p++; p < q && k < sizeof cur - 1; p++) cur[k++] = *p;
         } else if (c == '"') {
             for (p++; *p && *p != '"'; p++) {
                 if (*p == '\\' && (p[1] == '"' || p[1] == '\\' || p[1] == '$' || p[1] == '`')) p++;
                 if (k < sizeof cur - 1) cur[k++] = *p;
             }
-            if (*p != '"') { *err = "No closing quotation"; hs_toks_free(t); return -1; }
+            if (*p != '"') { *err = "No closing quotation"; hs_toks_free(t); rc = -1; break; }
         } else if (c == '\\' && p[1]) {
             p++;
             if (k < sizeof cur - 1) cur[k++] = *p;
@@ -246,15 +257,18 @@ static int hs_split(const char *line, HsToks *t, const char **err)
             cur[k++] = c;
         }
     }
-    return 0;
+    hs_wipe(cur, sizeof cur);
+    return rc;
 }
 
-/* shlex.quote: safe tokens bare, anything else in single quotes. */
+/* shlex.quote: safe ASCII tokens bare, anything else in single quotes. */
 static void hs_quote(const char *s, char *out, size_t cap)
 {
     int safe = *s != '\0';
-    for (const char *p = s; *p; p++)
-        if (!(isalnum((unsigned char)*p) || strchr("@%+=:,./-_", *p))) { safe = 0; break; }
+    for (const char *p = s; *p; p++) {
+        unsigned char ch = (unsigned char)*p;
+        if (!(ch < 128 && (isalnum(ch) || strchr("@%+=:,./-_", ch)))) { safe = 0; break; }
+    }
     if (safe) { snprintf(out, cap, "%s", s); return; }
     size_t k = 0;
     if (k < cap - 1) out[k++] = '\'';
@@ -266,14 +280,7 @@ static void hs_quote(const char *s, char *out, size_t cap)
     out[k] = '\0';
 }
 
-/* ── The CLI, as its generated tables describe it ───────────────────────── */
-
-static const HkxFlagSet *hs_flagset(const char *cmd)
-{
-    for (int i = 0; i < HKX_FLAG_SETS_N; i++)
-        if (strcmp(HKX_FLAG_SETS[i].cmd, cmd) == 0) return &HKX_FLAG_SETS[i];
-    return NULL;
-}
+/* ── The CLI, as the generated table describes it ───────────────────────── */
 
 static const HkxShellCmd *hs_cmd(const char *cmd)
 {
@@ -282,23 +289,27 @@ static const HkxShellCmd *hs_cmd(const char *cmd)
     return NULL;
 }
 
+static int hs_in(const char *const *list, int n, const char *s)
+{
+    for (int i = 0; i < n; i++) if (list[i] && strcmp(list[i], s) == 0) return 1;
+    return 0;
+}
+
 static int hs_has_flag(const char *cmd, const char *flag)
 {
-    const HkxFlagSet *s = hs_flagset(cmd);
-    return s && hkx_set_has(s->flags, s->n, flag);
+    const HkxShellCmd *c = hs_cmd(cmd);
+    return c && hs_in(c->flags, c->nflags, flag);
 }
 
 static int hs_takes_value(const char *cmd, const char *flag)
 {
-    const HkxFlagSet *s = hs_flagset(cmd);
-    return s && hkx_set_has(s->valued, s->nv, flag);
+    const HkxShellCmd *c = hs_cmd(cmd);
+    return c && hs_in(c->valued, c->nvalued, flag);
 }
 
 static int hs_algo_ok(const HkxShellCmd *c, const char *algo)
 {
-    if (!c || !algo) return 0;
-    for (int i = 0; i < c->nalgos; i++) if (strcmp(c->algos[i], algo) == 0) return 1;
-    return 0;
+    return c && algo && hs_in(c->algos, c->nalgos, algo);
 }
 
 /* Every --algo tag any subcommand of this CLI takes. */
@@ -347,18 +358,17 @@ static int hs_present(const HsToks *t, const char *flag)
     return 0;
 }
 
-static int hs_is_secret_flag(const char *a)
-{
-    return strcmp(a, "--passphrase") == 0 || strcmp(a, "--password") == 0;
-}
-
-/* A secret given WITH a value, by this CLI's rule for a value: the next token,
- * unless it is a flag the subcommand knows (mark_secret_prompts's test). */
+/* A secret given WITH a value: `--FLAG=v`, or `--FLAG v` where v is not a
+ * flag the subcommand has -- the rule every shell applies. */
 static int hs_secret_at(const HsToks *t, int i)
 {
     const char *a = t->v[i];
-    if (!strncmp(a, "--passphrase=", 13) || !strncmp(a, "--password=", 11)) return 1;
-    return hs_is_secret_flag(a) && i + 1 < t->n && !hs_has_flag(t->v[0], t->v[i + 1]);
+    for (int k = 0; k < HS_SECRET_FLAGS_N; k++) {
+        size_t fl = strlen(HS_SECRET_FLAGS[k]);
+        if (strncmp(a, HS_SECRET_FLAGS[k], fl) == 0 && a[fl] == '=') return 1;
+    }
+    return hs_in(HS_SECRET_FLAGS, HS_SECRET_FLAGS_N, a) && i + 1 < t->n &&
+           !hs_has_flag(t->v[0], t->v[i + 1]);
 }
 
 static int hs_carries_secret(const HsToks *t)
@@ -370,31 +380,28 @@ static int hs_carries_secret(const HsToks *t)
 /* The echo of the argv that runs, with any typed secret as `--FLAG-file -`. */
 static void hs_echo(const HsToks *t)
 {
-    char line[HS_LINE_MAX] = "  ↳ herradura_cli", q[1024];
+    char line[HS_LINE_MAX] = HS_PROG, q[1024];
     size_t k = strlen(line);
-    for (int i = 0; i < t->n; i++) {
+    for (int i = 0; i < t->n && k < sizeof line; i++) {
         const char *tok = t->v[i];
-        char red[32];
         if (i > 0 && hs_secret_at(t, i)) {
             const char *eq = strchr(tok, '=');
-            size_t fl = eq ? (size_t)(eq - tok) : strlen(tok);
-            snprintf(red, sizeof red, "%.*s-file", (int)fl, tok);
-            k += (size_t)snprintf(line + k, sizeof line - k, " %s -", red);
+            int fl = eq ? (int)(eq - tok) : (int)strlen(tok);
+            k += (size_t)snprintf(line + k, sizeof line - k, " %.*s-file -", fl, tok);
             if (!eq) i++;
             continue;
         }
         hs_quote(tok, q, sizeof q);
         k += (size_t)snprintf(line + k, sizeof line - k, " %s", q);
-        if (k >= sizeof line) break;
     }
-    hs_say(HSR_HINT, "%s", line);
+    hs_say(HSR_HINT, HS_MSG_ECHO, line);
 }
 
 /* ── Session ─────────────────────────────────────────────────────────────── */
 
 typedef struct {
     char algo[64], key[1024], pubkey[1024];
-    char *hist[HS_HIST_MAX];
+    char *hist[HS_HISTORY_MAX];
     int nhist;
     char hist_path[1024];
     struct termios cooked;
@@ -405,16 +412,16 @@ static HsSession hs;
 static void hs_hist_add(const char *line)
 {
     if (!*line) return;
-    if (hs.nhist == HS_HIST_MAX) {
+    if (hs.nhist == HS_HISTORY_MAX) {
         free(hs.hist[0]);
-        memmove(hs.hist, hs.hist + 1, sizeof(char *) * (HS_HIST_MAX - 1));
+        memmove(hs.hist, hs.hist + 1, sizeof(char *) * (HS_HISTORY_MAX - 1));
         hs.nhist--;
     }
     hs.hist[hs.nhist] = strdup(line);
     if (hs.hist[hs.nhist]) hs.nhist++;
 }
 
-/* The history file is created 0600, and an existing one narrowed to it. */
+/* An existing history file wider than 0600 is narrowed to it. */
 static void hs_hist_secure(void)
 {
     struct stat st;
@@ -423,9 +430,9 @@ static void hs_hist_secure(void)
 
 static void hs_hist_load(void)
 {
-    const char *env = getenv("HERRADURA_HISTORY"), *home = getenv("HOME");
+    const char *env = getenv(HS_HISTORY_ENV), *home = getenv("HOME");
     if (env && *env) snprintf(hs.hist_path, sizeof hs.hist_path, "%s", env);
-    else snprintf(hs.hist_path, sizeof hs.hist_path, "%s/.herradura_history", home ? home : ".");
+    else snprintf(hs.hist_path, sizeof hs.hist_path, "%s/%s", home ? home : ".", HS_HISTORY_FILE);
     hs_hist_secure();
     FILE *f = fopen(hs.hist_path, "r");
     if (!f) return;
@@ -468,6 +475,12 @@ static void hs_cand_add(HsCands *c, const char *s)
     if (c->n < 512) { c->v[c->n] = strdup(s); if (c->v[c->n]) c->n++; }
 }
 
+static void hs_cand_pool(HsCands *c, const char *const *pool, int n, const char *text)
+{
+    size_t tl = strlen(text);
+    for (int i = 0; i < n; i++) if (!strncmp(pool[i], text, tl)) hs_cand_add(c, pool[i]);
+}
+
 static void hs_cands_free(HsCands *c)
 {
     for (int i = 0; i < c->n; i++) free(c->v[i]);
@@ -478,10 +491,6 @@ static int hs_cmp_str(const void *a, const void *b)
 {
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
-
-static const char *const HS_SLASH[] = {"/help", "/algo", "/use", "/keys", "/explain",
-                                       "/cd", "/history", "/clear", "/exit", "/quit"};
-#define HS_NSLASH ((int)(sizeof HS_SLASH / sizeof HS_SLASH[0]))
 
 static void hs_files(HsCands *c, const char *text, int only_dirs)
 {
@@ -511,6 +520,19 @@ static void hs_files(HsCands *c, const char *text, int only_dirs)
     closedir(d);
 }
 
+static void hs_cand_cmds(HsCands *c, const char *text)
+{
+    size_t tl = strlen(text);
+    for (int i = 0; i < HKX_SHELL_CMDS_N; i++)
+        if (!strncmp(HKX_SHELL_CMDS[i].cmd, text, tl)) hs_cand_add(c, HKX_SHELL_CMDS[i].cmd);
+}
+
+static void hs_cand_algos(HsCands *c, const char *text)
+{
+    for (int i = 0; i < HKX_SHELL_CMDS_N; i++)
+        hs_cand_pool(c, HKX_SHELL_CMDS[i].algos, HKX_SHELL_CMDS[i].nalgos, text);
+}
+
 static void hs_candidates(const char *before, const char *text, HsCands *c)
 {
     HsToks w;
@@ -518,50 +540,32 @@ static void hs_candidates(const char *before, const char *text, HsCands *c)
     if (hs_split(before, &w, &err) != 0) w.n = 0;
     size_t tl = strlen(text);
     if (w.n == 0) {
-        for (int i = 0; i < HKX_SHELL_CMDS_N; i++)
-            if (!strncmp(HKX_SHELL_CMDS[i].cmd, text, tl)) hs_cand_add(c, HKX_SHELL_CMDS[i].cmd);
-        for (int i = 0; i < HS_NSLASH; i++)
-            if (!strncmp(HS_SLASH[i], text, tl)) hs_cand_add(c, HS_SLASH[i]);
-    } else {
-        const char *head = w.v[0], *prev = w.v[w.n - 1];
-        if (head[0] == '/') {
-            if (!strcmp(head, "/algo")) {
-                for (int i = 0; i < HKX_SHELL_CMDS_N; i++)
-                    for (int k = 0; k < HKX_SHELL_CMDS[i].nalgos; k++)
-                        if (!strncmp(HKX_SHELL_CMDS[i].algos[k], text, tl))
-                            hs_cand_add(c, HKX_SHELL_CMDS[i].algos[k]);
-            } else if (!strcmp(head, "/use")) {
-                if (w.n == 1) {
-                    if (!strncmp("key", text, tl)) hs_cand_add(c, "key");
-                    if (!strncmp("pubkey", text, tl)) hs_cand_add(c, "pubkey");
-                } else {
-                    hs_files(c, text, 0);
-                }
-            } else if (!strcmp(head, "/help") || !strcmp(head, "/explain")) {
-                for (int i = 0; i < HKX_SHELL_CMDS_N; i++)
-                    if (!strncmp(HKX_SHELL_CMDS[i].cmd, text, tl)) hs_cand_add(c, HKX_SHELL_CMDS[i].cmd);
-                if (!strcmp(head, "/explain"))
-                    for (int i = 0; i < HKX_SHELL_CMDS_N; i++)
-                        for (int k = 0; k < HKX_SHELL_CMDS[i].nalgos; k++)
-                            if (!strncmp(HKX_SHELL_CMDS[i].algos[k], text, tl))
-                                hs_cand_add(c, HKX_SHELL_CMDS[i].algos[k]);
-            } else if (!strcmp(head, "/cd")) {
-                hs_files(c, text, 1);
-            }
-        } else {
-            const HkxShellCmd *sc = hs_cmd(head);
-            const HkxFlagSet *fs = hs_flagset(head);
-            if (!strcmp(prev, "--algo") && sc) {
-                for (int k = 0; k < sc->nalgos; k++)
-                    if (!strncmp(sc->algos[k], text, tl)) hs_cand_add(c, sc->algos[k]);
-            } else if (text[0] == '-' && fs) {
-                for (int k = 0; k < fs->n; k++)
-                    if (!strncmp(fs->flags[k], text, tl)) hs_cand_add(c, fs->flags[k]);
-            } else if (!strncmp(prev, "--", 2) && hs_takes_value(head, prev)) {
+        hs_cand_cmds(c, text);
+        for (int i = 0; i < HS_SLASH_N; i++)
+            if (!strncmp(HS_SLASH[i][0], text, tl)) hs_cand_add(c, HS_SLASH[i][0]);
+        if (!strncmp("/quit", text, tl)) hs_cand_add(c, "/quit");
+    } else if (w.v[0][0] == '/') {
+        const char *head = w.v[0];
+        if (!strcmp(head, "/algo")) hs_cand_algos(c, text);
+        else if (!strcmp(head, "/use")) {
+            if (w.n == 1) {
+                static const char *const which[] = {"key", "pubkey"};
+                hs_cand_pool(c, which, 2, text);
+            } else {
                 hs_files(c, text, 0);
-            } else if (fs) {
-                for (int k = 0; k < fs->n; k++)
-                    if (!strncmp(fs->flags[k], text, tl)) hs_cand_add(c, fs->flags[k]);
+            }
+        } else if (!strcmp(head, "/help")) hs_cand_cmds(c, text);
+        else if (!strcmp(head, "/explain")) { hs_cand_cmds(c, text); hs_cand_algos(c, text); }
+        else if (!strcmp(head, "/cd")) hs_files(c, text, 1);
+    } else {
+        const HkxShellCmd *sc = hs_cmd(w.v[0]);
+        const char *prev = w.v[w.n - 1];
+        if (sc) {
+            if (!strcmp(prev, "--algo")) hs_cand_pool(c, sc->algos, sc->nalgos, text);
+            else if (text[0] == '-') hs_cand_pool(c, sc->flags, sc->nflags, text);
+            else if (!strncmp(prev, "--", 2) && hs_in(sc->valued, sc->nvalued, prev)) hs_files(c, text, 0);
+            else {
+                hs_cand_pool(c, sc->flags, sc->nflags, text);
                 if (!c->n) hs_files(c, text, 0);
             }
         }
@@ -591,7 +595,6 @@ static void hs_complete(const char *prompt, char *buf, size_t cap, int *listed)
         size_t sl = strlen(s);
         int dir = sl && s[sl - 1] == '/';
         snprintf(buf + ws, cap - ws, "%s%s", s, dir ? "" : " ");
-        *listed = 0;
     } else if (c.n > 1) {
         size_t common = strlen(c.v[0]);
         for (int i = 1; i < c.n; i++) {
@@ -601,7 +604,6 @@ static void hs_complete(const char *prompt, char *buf, size_t cap, int *listed)
         }
         if (common > strlen(text)) {
             snprintf(buf + ws, cap - ws, "%.*s", (int)common, c.v[0]);
-            *listed = 0;
         } else if (!*listed) {
             fputs("\r\n", stdout);
             for (int i = 0; i < c.n; i++) printf("%s%s", i ? "  " : "", c.v[i]);
@@ -612,12 +614,14 @@ static void hs_complete(const char *prompt, char *buf, size_t cap, int *listed)
         fputc('\a', stdout);
     }
     hs_cands_free(&c);
+    hs_wipe(before, sizeof before);
+    hs_wipe(text, sizeof text);
     hs_redraw(prompt, buf);
 }
 
 /* One line.  Returns 1, 0 at EOF (Ctrl-D on an empty line), -1 on Ctrl-C.
- * use_hist: Up/Down walk the history; completion: Tab completes. */
-static int hs_readline(const char *prompt, char *buf, size_t cap, int use_hist, int completion)
+ * use_hist: Up/Down walk the history. */
+static int hs_readline(const char *prompt, char *buf, size_t cap, int use_hist)
 {
     struct termios raw = hs.cooked;
     raw.c_lflag &= (tcflag_t)~(ICANON | ECHO | ISIG | IEXTEN);
@@ -634,7 +638,7 @@ static int hs_readline(const char *prompt, char *buf, size_t cap, int use_hist, 
     for (;;) {
         unsigned char ch;
         ssize_t r = read(0, &ch, 1);
-        if (r <= 0) { rc = 0; break; }
+        if (r <= 0) { fputs("\r\n", stdout); rc = 0; break; }
         if (ch != '\t') listed = 0;
         if (ch == '\r' || ch == '\n') { fputs("\r\n", stdout); break; }
         if (ch == 3) { fputs("^C\r\n", stdout); rc = -1; break; }
@@ -656,10 +660,7 @@ static int hs_readline(const char *prompt, char *buf, size_t cap, int use_hist, 
             hs_redraw(prompt, buf);
             continue;
         }
-        if (ch == '\t') {
-            if (completion) { hs_complete(prompt, buf, cap, &listed); len = strlen(buf); }
-            continue;
-        }
+        if (ch == '\t') { hs_complete(prompt, buf, cap, &listed); len = strlen(buf); continue; }
         if (ch == 27) {
             unsigned char seq[2];
             if (read(0, &seq[0], 1) != 1) continue;
@@ -689,16 +690,17 @@ static int hs_readline(const char *prompt, char *buf, size_t cap, int use_hist, 
             fflush(stdout);
         }
     }
+    hs_wipe(saved, sizeof saved);
     tcsetattr(0, TCSADRAIN, &hs.cooked);
     fflush(stdout);
+    if (rc != 1) buf[0] = '\0';
     return rc;
 }
 
-/* A guided answer: never kept in history, no completion of commands. */
+/* A guided answer: never kept in history. */
 static int hs_ask(const char *prompt, char *buf, size_t cap)
 {
-    int r = hs_readline(prompt, buf, cap, 0, 1);
-    if (r != 1) { buf[0] = '\0'; return 0; }
+    if (hs_readline(prompt, buf, cap, 0) != 1) return 0;
     size_t n = strlen(buf);
     while (n && buf[n - 1] == ' ') buf[--n] = '\0';
     char *p = buf;
@@ -707,13 +709,12 @@ static int hs_ask(const char *prompt, char *buf, size_t cap)
     return 1;
 }
 
-/* The question on its own line, then a short prompt (TODO #467: readline
- * scrolls a wide prompt sideways when TERM is unset). */
+/* The question on its own line, then a short prompt (TODO #467). */
 static int hs_confirm(const char *text)
 {
     char ans[16];
     hs_say(HSR_WARN, "%s", text);
-    if (!hs_ask("  Continue? [y/N] ", ans, sizeof ans)) return 0;
+    if (!hs_ask(HS_MSG_CONFIRM_PROMPT, ans, sizeof ans)) return 0;
     return !strcasecmp(ans, "y") || !strcasecmp(ans, "yes");
 }
 
@@ -730,67 +731,53 @@ static void hs_status(void)
         snprintf(shown, sizeof shown, "~%s", cwd + hl);
     else
         snprintf(shown, sizeof shown, "%s", cwd);
-    hs_say(HSR_HINT, "  cwd %s · algo %s · key %s · pubkey %s", shown,
+    hs_say(HSR_HINT, HS_MSG_STATUS, shown,
            *hs.algo ? hs.algo : "-", *hs.key ? hs.key : "-", *hs.pubkey ? hs.pubkey : "-");
 }
 
 static void hs_prompt(char *out, size_t cap)
 {
-    char ctx[96] = "";
-    if (*hs.algo) snprintf(ctx, sizeof ctx, "[%s] ", hs.algo);
-    if (!hs_tier) { snprintf(out, cap, "herradura %s› ", ctx); return; }
-    char sgr[32];
-    hs_sgr(HSR_PROMPT, sgr, sizeof sgr);
-    snprintf(out, cap, "%sherradura %s› \033[0m", sgr, ctx);
+    char ctx[96] = "", p[160];
+    if (*hs.algo) snprintf(ctx, sizeof ctx, HS_MSG_PROMPT_CTX, hs.algo);
+    snprintf(p, sizeof p, HS_MSG_PROMPT, ctx);
+    hs_spaint(out, cap, HSR_PROMPT, p);
 }
 
 /* ── Slash commands ──────────────────────────────────────────────────────── */
 
-static const char *const HS_SLASH_HELP[][2] = {
-    {"/help",    "[subcommand]   commands, or one subcommand's flags"},
-    {"/algo",    "[tag | -]      set (or clear) the default --algo"},
-    {"/use",     "key|pubkey FILE | -   set (or clear) the default key"},
-    {"/keys",    "               PEM files here, with their labels"},
-    {"/explain", "TAG|SUBCOMMAND the algorithm's status and security notes"},
-    {"/cd",      "DIR            change directory"},
-    {"/history", "               recent lines"},
-    {"/clear",   "               clear the screen"},
-    {"/exit",    "               leave the shell (also /quit, Ctrl-D)"},
-};
+static void hs_join(char *out, size_t cap, const char *const *v, int n)
+{
+    out[0] = '\0';
+    for (int k = 0; k < n; k++) {
+        if (k) strncat(out, " ", cap - strlen(out) - 1);
+        strncat(out, v[k], cap - strlen(out) - 1);
+    }
+}
 
 static void hs_help(const HsToks *t)
 {
+    char line[2048];
     if (t->n > 1) {
         const HkxShellCmd *c = hs_cmd(t->v[1]);
-        const HkxFlagSet *fs = hs_flagset(t->v[1]);
-        if (!c || !fs) { hs_err("/help: no subcommand '%s'", t->v[1]); return; }
-        hs_say(HSR_HEADING, "%s — %s", c->cmd, c->help);
-        char line[1024] = "  flags:";
-        for (int k = 0; k < fs->n; k++) {
-            strncat(line, " ", sizeof line - strlen(line) - 1);
-            strncat(line, fs->flags[k], sizeof line - strlen(line) - 1);
-        }
-        hs_say(-1, "%s", line);
+        if (!c) { hs_err(HS_MSG_HELP_UNKNOWN, t->v[1]); return; }
+        hs_say(HSR_HEADING, HS_MSG_HELP_TITLE, c->cmd, c->help);
+        hs_join(line, sizeof line, c->flags, c->nflags);
+        hs_say(-1, HS_MSG_HELP_FLAGS, line);
         if (c->nreq) {
-            snprintf(line, sizeof line, "  required:");
-            for (int k = 0; k < c->nreq; k++) {
-                strncat(line, " ", sizeof line - strlen(line) - 1);
-                strncat(line, c->req[k].flag, sizeof line - strlen(line) - 1);
-            }
-            hs_say(-1, "%s", line);
+            const char *req[32];
+            int n = c->nreq < 32 ? c->nreq : 32;
+            for (int k = 0; k < n; k++) req[k] = c->req[k].flag;
+            hs_join(line, sizeof line, req, n);
+            hs_say(-1, HS_MSG_HELP_REQUIRED, line);
         }
         if (c->nalgos) {
-            snprintf(line, sizeof line, "  --algo:");
-            for (int k = 0; k < c->nalgos; k++) {
-                strncat(line, " ", sizeof line - strlen(line) - 1);
-                strncat(line, c->algos[k], sizeof line - strlen(line) - 1);
-            }
-            hs_say(-1, "%s", line);
+            hs_join(line, sizeof line, c->algos, c->nalgos);
+            hs_say(-1, HS_MSG_HELP_ALGOS, line);
         }
         return;
     }
-    hs_say(HSR_HINT, "Type a subcommand as on the command line; a required flag left out is asked for.");
-    hs_say(HSR_HEADING, "Subcommands");
+    hs_say(HSR_HINT, HS_MSG_HELP_INTRO);
+    hs_say(HSR_HEADING, HS_MSG_HELP_SUBCOMMANDS);
     int w = 0;
     for (int i = 0; i < HKX_SHELL_CMDS_N; i++) {
         int l = (int)strlen(HKX_SHELL_CMDS[i].cmd);
@@ -798,29 +785,35 @@ static void hs_help(const HsToks *t)
     }
     for (int i = 0; i < HKX_SHELL_CMDS_N; i++)
         hs_say(-1, "  %-*s  %s", w, HKX_SHELL_CMDS[i].cmd, HKX_SHELL_CMDS[i].help);
-    hs_say(HSR_HEADING, "Shell commands");
-    for (size_t i = 0; i < sizeof HS_SLASH_HELP / sizeof HS_SLASH_HELP[0]; i++)
-        hs_say(-1, "  %-9s %s", HS_SLASH_HELP[i][0], HS_SLASH_HELP[i][1]);
+    hs_say(HSR_HEADING, HS_MSG_HELP_SHELL);
+    for (int i = 0; i < HS_SLASH_N; i++)
+        hs_say(-1, "  %-9s %s", HS_SLASH[i][0], HS_SLASH[i][1]);
 }
 
 static int hs_word_in(const char *list, const char *w)
 {
     size_t wl = strlen(w);
+    if (!wl) return 0;
     for (const char *p = list; (p = strstr(p, w)) != NULL; p += wl)
         if ((p == list || p[-1] == ' ') && (p[wl] == '\0' || p[wl] == ' ')) return 1;
     return 0;
 }
 
+/* textwrap.wrap's rule: break at the last space that fits, a word longer
+ * than the width split hard. */
 static void hs_wrap(const char *text, int width)
 {
     const char *p = text;
+    while (*p == ' ') p++;
     while (*p) {
         int n = (int)strlen(p);
         if (n <= width) { hs_say(-1, "  %s", p); return; }
         int cut = width;
         while (cut > 0 && p[cut] != ' ') cut--;
         if (cut == 0) cut = width;
-        hs_say(-1, "  %.*s", cut, p);
+        int end = cut;
+        while (end > 0 && p[end - 1] == ' ') end--;
+        hs_say(-1, "  %.*s", end, p);
         p += cut;
         while (*p == ' ') p++;
     }
@@ -828,7 +821,7 @@ static void hs_wrap(const char *text, int width)
 
 static void hs_explain(const HsToks *t)
 {
-    if (t->n < 2) { hs_err("/explain: give an --algo tag or a subcommand"); return; }
+    if (t->n < 2) { hs_err(HS_MSG_EXPLAIN_USAGE); return; }
     const char *what = t->v[1];
     int hits = 0, width = hs_cols();
     if (width > 100) width = 100;
@@ -839,23 +832,43 @@ static void hs_explain(const HsToks *t)
             continue;
         hits++;
         hs_say(HSR_HEADING, "%s", p->name);
-        printf("  status: ");
-        hs_fpaint(stdout, strcmp(p->status, "production") ? HSR_WARN : HSR_OK, p->status);
-        printf(" · quantum-resistant: %s", p->quantum_resistant);
-        if (*p->classical_bits) printf(" · classical: %s", p->classical_bits);
-        fputc('\n', stdout);
+        char st[128], line[512];
+        hs_spaint(st, sizeof st, strcmp(p->status, "production") ? HSR_WARN : HSR_OK, p->status);
+        int k = snprintf(line, sizeof line, HS_MSG_EXPLAIN_STATUS, st, p->quantum_resistant);
+        if (*p->classical_bits && k >= 0 && (size_t)k < sizeof line)
+            snprintf(line + k, sizeof line - (size_t)k, HS_MSG_EXPLAIN_CLASSICAL, p->classical_bits);
+        hs_say(-1, "%s", line);
         hs_wrap(p->notes, width);
     }
-    if (!hits) hs_err("/explain: no protocol entry for '%s'", what);
+    if (!hits) hs_err(HS_MSG_EXPLAIN_NONE, what);
 }
 
-static int hs_is_artifact_name(const char *n)
+/* A visible regular file ending in one of the artifact suffixes. */
+static int hs_is_artifact(const char *n)
 {
     size_t l = strlen(n);
-    const char *ext[] = {".pem", ".pub", ".key", ".sig"};
-    for (int i = 0; i < 4; i++)
-        if (l > 4 && strcmp(n + l - 4, ext[i]) == 0) return 1;
+    if (n[0] == '.') return 0;
+    struct stat st;
+    if (stat(n, &st) != 0 || !S_ISREG(st.st_mode)) return 0;
+    for (int i = 0; i < HS_ARTIFACT_SUFFIXES_N; i++) {
+        size_t sl = strlen(HS_ARTIFACT_SUFFIXES[i]);
+        if (l >= sl && strcmp(n + l - sl, HS_ARTIFACT_SUFFIXES[i]) == 0) return 1;
+    }
     return 0;
+}
+
+/* The artifact names here, sorted; returns how many (each to be freed). */
+static int hs_artifacts(char **names, int cap)
+{
+    DIR *d = opendir(".");
+    if (!d) return 0;
+    int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL && n < cap)
+        if (hs_is_artifact(e->d_name) && (names[n] = strdup(e->d_name)) != NULL) n++;
+    closedir(d);
+    qsort(names, (size_t)n, sizeof names[0], hs_cmp_str);
+    return n;
 }
 
 static int hs_same(const char *a, const char *b)
@@ -868,28 +881,17 @@ static int hs_same(const char *a, const char *b)
 
 static void hs_keys(void)
 {
-    DIR *d = opendir(".");
-    if (!d) return;
     char *names[512];
-    int n = 0, w = 0;
-    struct dirent *e;
-    while ((e = readdir(d)) != NULL && n < 512) {
-        struct stat st;
-        if (!hs_is_artifact_name(e->d_name) || stat(e->d_name, &st) != 0 || !S_ISREG(st.st_mode))
-            continue;
-        names[n] = strdup(e->d_name);
-        if (names[n]) { int l = (int)strlen(names[n]); if (l > w) w = l; n++; }
-    }
-    closedir(d);
-    if (!n) { hs_say(HSR_HINT, "  no .pem / .pub / .key / .sig files here"); return; }
-    qsort(names, (size_t)n, sizeof names[0], hs_cmp_str);
+    int n = hs_artifacts(names, 512), w = 0;
+    if (!n) { hs_say(HSR_HINT, HS_MSG_KEYS_NONE); return; }
+    for (int i = 0; i < n; i++) { int l = (int)strlen(names[i]); if (l > w) w = l; }
     for (int i = 0; i < n; i++) {
-        char label[128];
+        char label[128], mark[64] = "";
         pem_file_label(names[i], label, sizeof label);
-        printf("  %-*s  %s", w, names[i], *label ? label : "(not a PEM)");
-        if (hs_same(hs.key, names[i])) hs_fpaint(stdout, HSR_PROMPT, "  ← key");
-        else if (hs_same(hs.pubkey, names[i])) hs_fpaint(stdout, HSR_PROMPT, "  ← pubkey");
-        fputc('\n', stdout);
+        if (hs_same(hs.key, names[i])) hs_spaint(mark, sizeof mark, HSR_PROMPT, HS_MSG_KEYS_MARK_KEY);
+        else if (hs_same(hs.pubkey, names[i]))
+            hs_spaint(mark, sizeof mark, HSR_PROMPT, HS_MSG_KEYS_MARK_PUBKEY);
+        hs_say(-1, "  %-*s  %s%s", w, names[i], *label ? label : HS_MSG_KEYS_NOT_PEM, mark);
         free(names[i]);
     }
 }
@@ -901,28 +903,27 @@ static int hs_slash(const HsToks *t)
     if (!strcmp(c, "/exit") || !strcmp(c, "/quit")) return 0;
     if (!strcmp(c, "/help")) hs_help(t);
     else if (!strcmp(c, "/algo")) {
-        if (t->n < 2) hs_say(-1, "algo: %s", *hs.algo ? hs.algo : "-");
+        if (t->n < 2) hs_say(-1, HS_MSG_ALGO_SHOW, *hs.algo ? hs.algo : "-");
         else if (!strcmp(t->v[1], "-")) hs.algo[0] = '\0';
         else if (hs_any_algo(t->v[1])) snprintf(hs.algo, sizeof hs.algo, "%s", t->v[1]);
-        else hs_err("/algo: unknown tag '%s'; tab completes the tags", t->v[1]);
+        else hs_err(HS_MSG_ALGO_UNKNOWN, t->v[1]);
     } else if (!strcmp(c, "/use")) {
-        if (t->n != 3 || (strcmp(t->v[1], "key") && strcmp(t->v[1], "pubkey"))) {
-            hs_err("/use: give `key FILE`, `pubkey FILE`, or FILE '-' to clear");
-            return 1;
-        }
         struct stat st;
-        if (strcmp(t->v[2], "-") && (stat(t->v[2], &st) != 0 || !S_ISREG(st.st_mode))) {
-            hs_err("/use: %s: no such file", t->v[2]);
-            return 1;
+        if (t->n != 3 || (strcmp(t->v[1], "key") && strcmp(t->v[1], "pubkey")))
+            hs_err(HS_MSG_USE_USAGE);
+        else if (strcmp(t->v[2], "-") && (stat(t->v[2], &st) != 0 || !S_ISREG(st.st_mode)))
+            hs_err(HS_MSG_USE_MISSING, t->v[2]);
+        else {
+            char *dst = strcmp(t->v[1], "key") ? hs.pubkey : hs.key;
+            snprintf(dst, sizeof hs.key, "%s", strcmp(t->v[2], "-") ? t->v[2] : "");
+            hs_status();
         }
-        char *dst = strcmp(t->v[1], "key") ? hs.pubkey : hs.key;
-        snprintf(dst, sizeof hs.key, "%s", strcmp(t->v[2], "-") ? t->v[2] : "");
-        hs_status();
     } else if (!strcmp(c, "/keys")) hs_keys();
     else if (!strcmp(c, "/explain")) hs_explain(t);
     else if (!strcmp(c, "/cd")) {
-        const char *dir = t->n > 1 ? t->v[1] : getenv("HOME");
-        if (!dir || chdir(dir) != 0) hs_err("/cd: %s", strerror(errno));
+        const char *home = getenv("HOME");
+        const char *dir = t->n > 1 ? t->v[1] : (home ? home : ".");
+        if (chdir(dir) != 0) hs_err(HS_MSG_CD_ERROR, dir);
         else hs_status();
     } else if (!strcmp(c, "/history")) {
         for (int i = hs.nhist > 20 ? hs.nhist - 20 : 0; i < hs.nhist; i++)
@@ -931,25 +932,24 @@ static int hs_slash(const HsToks *t)
         fputs("\033[2J\033[H", stdout);
         hs_status();
     } else {
-        hs_err("%s: unknown command; /help lists them", c);
+        hs_err(HS_MSG_SLASH_UNKNOWN, c);
     }
     return 1;
 }
 
 /* ── Preparing and running a subcommand ──────────────────────────────────── */
 
-static const char *const HS_PRIVATE_SLOTS[] = {"--key", "--our"};
-static const char *const HS_PUBLIC_SLOTS[] = {"--pubkey", "--their"};
-
-static void hs_cancelled(void) { hs_say(HSR_HINT, "  cancelled; nothing ran"); }
+static int hs_cancelled(void) { hs_say(HSR_HINT, HS_MSG_CANCELLED); return 0; }
 
 /* Ask for one missing required flag.  Returns 0 to cancel. */
 static int hs_guide(const char *cmd, const HkxShellReq *rq, const char *algo, char *ans, size_t cap)
 {
     const HkxShellCmd *sc = hs_cmd(cmd);
-    char prompt[128];
+    char hint[512] = "", head[1536], prompt[160];
+    if (*rq->hint) snprintf(hint, sizeof hint, HS_MSG_GUIDE_HINT, rq->hint);
     if (!strcmp(rq->flag, "--algo") && sc && sc->nalgos) {
-        hs_say(HSR_HEADING, "  --algo%s%s", *rq->hint ? " — " : "", rq->hint);
+        snprintf(head, sizeof head, "--algo%s", hint);
+        hs_say(HSR_HEADING, HS_MSG_GUIDE_HEADING, head);
         int w = 0;
         for (int k = 0; k < sc->nalgos; k++) {
             int l = (int)strlen(sc->algos[k]);
@@ -959,42 +959,43 @@ static int hs_guide(const char *cmd, const HkxShellReq *rq, const char *algo, ch
         int per = (hs_cols() - 2) / w;
         if (per < 1) per = 1;
         for (int k = 0; k < sc->nalgos; k += per) {
-            fputs("  ", stdout);
-            for (int j = k; j < k + per && j < sc->nalgos; j++)
-                printf("%3d) %-*s", j + 1, w - 5, sc->algos[j]);
-            fputc('\n', stdout);
+            char row[2048] = "  ";
+            for (int j = k; j < k + per && j < sc->nalgos; j++) {
+                char num[16], name[128], cell[192];
+                snprintf(num, sizeof num, "%d", j + 1);
+                snprintf(name, sizeof name, "%-*s", w - 5, sc->algos[j]);
+                snprintf(cell, sizeof cell, HS_MSG_GUIDE_CHOICE, num, name);
+                strncat(row, cell, sizeof row - strlen(row) - 1);
+            }
+            size_t rl = strlen(row);
+            while (rl && row[rl - 1] == ' ') row[--rl] = '\0';
+            hs_say(-1, "%s", row);
         }
-        snprintf(prompt, sizeof prompt, "  --algo (number or name, empty cancels): ");
-        if (!hs_ask(prompt, ans, cap) || !*ans) return 0;
+        if (!hs_ask(HS_MSG_GUIDE_ALGO_PROMPT, ans, cap) || !*ans) return 0;
         char *end;
         long n = strtol(ans, &end, 10);
-        if (*end == '\0' && n >= 1 && n <= sc->nalgos) { snprintf(ans, cap, "%s", sc->algos[n - 1]); return 1; }
-        if (!hs_algo_ok(sc, ans)) { hs_err("  '%s' is not one of the choices", ans); return 0; }
+        if (*end == '\0' && ans[0] >= '0' && ans[0] <= '9' && n >= 1 && n <= sc->nalgos) {
+            snprintf(ans, cap, "%s", sc->algos[n - 1]);
+            return 1;
+        }
+        if (!hs_algo_ok(sc, ans)) { hs_err(HS_MSG_GUIDE_BAD_CHOICE, ans); return 0; }
         return 1;
     }
-    char fits[512] = "";
-    int nf = 0;
-    DIR *d = opendir(".");
-    if (d) {
-        struct dirent *e;
-        char *names[256];
-        int n = 0;
-        while ((e = readdir(d)) != NULL && n < 256)
-            if (hs_is_artifact_name(e->d_name)) names[n++] = strdup(e->d_name);
-        closedir(d);
-        qsort(names, (size_t)n, sizeof names[0], hs_cmp_str);
-        for (int i = 0; i < n; i++) {
-            if (names[i] && hs_accepts_key(cmd, algo, rq->flag, names[i]) && nf < 6) {
-                strncat(fits, nf ? ", " : "", sizeof fits - strlen(fits) - 1);
-                strncat(fits, names[i], sizeof fits - strlen(fits) - 1);
-                nf++;
-            }
-            free(names[i]);
+    char fits[1024] = "", *names[512];
+    int n = hs_artifacts(names, 512), nf = 0;
+    for (int i = 0; i < n; i++) {
+        if (nf < HS_FITS_MAX && hs_accepts_key(cmd, algo, rq->flag, names[i])) {
+            if (nf) strncat(fits, ", ", sizeof fits - strlen(fits) - 1);
+            strncat(fits, names[i], sizeof fits - strlen(fits) - 1);
+            nf++;
         }
+        free(names[i]);
     }
-    hs_say(HSR_HEADING, "  %s%s%s%s%s%s", rq->flag, *rq->hint ? " — " : "", rq->hint,
-           nf ? " (fits: " : "", fits, nf ? ")" : "");
-    snprintf(prompt, sizeof prompt, "  %s (empty cancels): ", rq->flag);
+    int k = snprintf(head, sizeof head, "%s%s", rq->flag, hint);
+    if (nf && k >= 0 && (size_t)k < sizeof head)
+        snprintf(head + k, sizeof head - (size_t)k, HS_MSG_GUIDE_FITS, fits);
+    hs_say(HSR_HEADING, HS_MSG_GUIDE_HEADING, head);
+    snprintf(prompt, sizeof prompt, HS_MSG_GUIDE_PROMPT, rq->flag);
     return hs_ask(prompt, ans, cap) && *ans;
 }
 
@@ -1004,8 +1005,7 @@ static int hs_prepare(HsToks *t)
 {
     const char *cmd = t->v[0];
     const HkxShellCmd *sc = hs_cmd(cmd);
-    const HkxFlagSet *fs = hs_flagset(cmd);
-    if (!fs) return 1;
+    if (!sc) return 1;
     if (!hs_present(t, "--algo") && *hs.algo && hs_algo_ok(sc, hs.algo)) {
         hs_toks_push(t, "--algo");
         hs_toks_push(t, hs.algo);
@@ -1013,9 +1013,10 @@ static int hs_prepare(HsToks *t)
     const char *algo = hs_value(t, "--algo");
     const char *ctx[2] = {hs.key, hs.pubkey};
     const char *const *slots[2] = {HS_PRIVATE_SLOTS, HS_PUBLIC_SLOTS};
+    const int nslots[2] = {HS_PRIVATE_SLOTS_N, HS_PUBLIC_SLOTS_N};
     for (int c = 0; c < 2; c++) {
         if (!*ctx[c]) continue;
-        for (int s = 0; s < 2; s++) {
+        for (int s = 0; s < nslots[c]; s++) {
             const char *slot = slots[c][s];
             if (hs_present(t, slot) || !hs_has_flag(cmd, slot)) continue;
             if (hs_accepts_key(cmd, algo, slot, ctx[c])) {
@@ -1034,34 +1035,25 @@ static int hs_prepare(HsToks *t)
         if (strncmp(a, "--", 2) != 0) continue;
         char name[128];
         snprintf(name, sizeof name, "%.*s", (int)strcspn(a, "="), a);
-        if (!hkx_set_has(fs->flags, fs->n, name)) {
-            if (i > 1 && hs_takes_value(cmd, t->v[i - 1])) continue;   /* a value */
-            return 1;
-        }
+        if (!hs_in(sc->flags, sc->nflags, name) && !hs_takes_value(cmd, t->v[i - 1])) return 1;
     }
-    /* Guided mode: --algo first (it decides which keys fit), then the rest. */
-    if (sc) {
-        for (int pass = 0; pass < 2; pass++)
-            for (int k = 0; k < sc->nreq; k++) {
-                const HkxShellReq *rq = &sc->req[k];
-                if ((pass == 0) != (strcmp(rq->flag, "--algo") == 0) || hs_present(t, rq->flag))
-                    continue;
-                char ans[1024];
-                if (!hs_guide(cmd, rq, hs_value(t, "--algo"), ans, sizeof ans)) {
-                    hs_cancelled();
-                    return 0;
-                }
-                hs_toks_push(t, rq->flag);
-                hs_toks_push(t, ans);
-            }
+    /* Guided mode, in the table's order: --algo first (it decides which keys fit). */
+    for (int k = 0; k < sc->nreq; k++) {
+        const HkxShellReq *rq = &sc->req[k];
+        if (hs_present(t, rq->flag)) continue;
+        char ans[1024];
+        if (!hs_guide(cmd, rq, hs_value(t, "--algo"), ans, sizeof ans)) return hs_cancelled();
+        hs_toks_push(t, rq->flag);
+        hs_toks_push(t, ans);
+        hs_wipe(ans, sizeof ans);
     }
     /* A private key is not printed to the terminal unless `--out -` is asked for. */
     int secret_out = !strcmp(cmd, "genpkey") ||
                      (!strcmp(cmd, "pkey") && !hs_present(t, "--pubout") && !hs_present(t, "--text"));
     if (secret_out && hs_has_flag(cmd, "--out") && !hs_present(t, "--out")) {
         char ans[1024];
-        hs_say(HSR_HEADING, "  --out — this writes a private key; give a file, or - to print it here");
-        if (!hs_ask("  --out (empty cancels): ", ans, sizeof ans) || !*ans) { hs_cancelled(); return 0; }
+        hs_say(HSR_HEADING, HS_MSG_OUT_HEADING);
+        if (!hs_ask(HS_MSG_OUT_PROMPT, ans, sizeof ans) || !*ans) return hs_cancelled();
         hs_toks_push(t, "--out");
         hs_toks_push(t, ans);
     }
@@ -1069,33 +1061,29 @@ static int hs_prepare(HsToks *t)
     if (!strcmp(cmd, "threshold-respond")) {
         const char *nonce = hs_value(t, "--nonce");
         if (nonce) {
-            snprintf(q, sizeof q, "  threshold-respond consumes %s: it answers this one session "
-                     "and can never be used again.", nonce);
-            if (!hs_confirm(q)) { hs_cancelled(); return 0; }
+            snprintf(q, sizeof q, HS_MSG_CONFIRM_NONCE, nonce);
+            if (!hs_confirm(q)) return hs_cancelled();
         }
     }
     const char *alg = hs_value(t, "--algo");
-    if (!strcmp(cmd, "sign") && alg && (!strcmp(alg, "hpks-wots") || !strcmp(alg, "hpks-xmss"))) {
+    if (!strcmp(cmd, "sign") && alg && hs_in(HS_ONE_TIME_ALGOS, HS_ONE_TIME_ALGOS_N, alg)) {
         const char *key = hs_value(t, "--key");
-        snprintf(q, sizeof q, "  this uses one-time signing state for %s (%s.idx); a used leaf "
-                 "is never reused.", key ? key : "?", key ? key : "?");
-        if (!hs_confirm(q)) { hs_cancelled(); return 0; }
+        snprintf(q, sizeof q, HS_MSG_CONFIRM_ONE_TIME, key ? key : "?", key ? key : "?");
+        if (!hs_confirm(q)) return hs_cancelled();
     }
-    for (int k = 0; k < fs->nv; k++) {
-        const char *flag = fs->valued[k];
+    for (int k = 0; k < sc->nvalued; k++) {
+        const char *flag = sc->valued[k];
         size_t fl = strlen(flag);
         if (fl < 3 || strcmp(flag + fl - 3, "out") != 0) continue;
         const char *path = hs_value(t, flag);
         struct stat st;
         if (path && strcmp(path, "-") && stat(path, &st) == 0) {
-            snprintf(q, sizeof q, "  %s %s exists and will be overwritten.", flag, path);
-            if (!hs_confirm(q)) { hs_cancelled(); return 0; }
+            snprintf(q, sizeof q, HS_MSG_CONFIRM_OVERWRITE, flag, path);
+            if (!hs_confirm(q)) return hs_cancelled();
         }
     }
     return 1;
 }
-
-static const char *const HS_FRAMES[] = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"};
 
 static double hs_now(void)
 {
@@ -1104,61 +1092,79 @@ static double hs_now(void)
     return (double)ts.tv_sec + ts.tv_nsec / 1e9;
 }
 
-/* A verdict line keeps its text and takes the success or error colour. */
+/* A complete short ASCII line keeps its text and takes a colour when it is a
+ * verdict: the one rule every shell applies to an action's output. */
 static int hs_verdict_role(const char *line, size_t n)
 {
     if (n == 0 || n > 120) return -1;
     for (size_t i = 0; i < n; i++)
         if ((unsigned char)line[i] < 32 || (unsigned char)line[i] > 126) return -1;
     if (n >= 3 && memcmp(line + n - 3, " OK", 3) == 0 && line[0] >= 'A' && line[0] <= 'Z') {
+        int ok = 1;
         for (size_t i = 0; i + 3 < n; i++)
             if (!(isalnum((unsigned char)line[i]) || line[i] == ' ' || line[i] == '-' || line[i] == '_'))
-                return -1;
-        return HSR_OK;
+                ok = 0;
+        if (ok) return HSR_OK;
     }
     for (size_t i = 0; i + 6 <= n; i++) if (memcmp(line + i, "FAILED", 6) == 0) return HSR_ERROR;
     if (n >= 7 && memcmp(line, "WARNING", 7) == 0) return HSR_WARN;
     return -1;
 }
 
-static void hs_relay(const char *buf, size_t n)
+/* The action's output, a line at a time: a partial line is held until its
+ * newline, the end, or a pause (a prompt waiting for input), as the other
+ * shells do. */
+typedef struct { char part[8192]; size_t n; } HsRelay;
+
+static void hs_relay_line(const char *s, size_t n, int nl)
 {
-    size_t start = 0;
+    int role = hs_tier ? hs_verdict_role(s, n) : -1;
+    char sgr[32] = "";
+    if (role >= 0) { hs_sgr(role, sgr, sizeof sgr); fputs(sgr, stdout); }
+    fwrite(s, 1, n, stdout);
+    if (role >= 0) fputs("\033[0m", stdout);
+    if (nl) fputc('\n', stdout);
+}
+
+static void hs_relay(HsRelay *r, const char *buf, size_t n)
+{
     for (size_t i = 0; i < n; i++) {
-        if (buf[i] != '\n') continue;
-        int role = hs_tier ? hs_verdict_role(buf + start, i - start) : -1;
-        if (role >= 0) {
-            char sgr[32];
-            hs_sgr(role, sgr, sizeof sgr);
-            fputs(sgr, stdout);
-            fwrite(buf + start, 1, i - start, stdout);
-            fputs("\033[0m\n", stdout);
+        if (buf[i] == '\n') {
+            hs_relay_line(r->part, r->n, 1);
+            r->n = 0;
+        } else if (r->n == sizeof r->part) {
+            fwrite(r->part, 1, r->n, stdout);       /* an overlong line goes through as is */
+            r->n = 0;
+            r->part[r->n++] = buf[i];
         } else {
-            fwrite(buf + start, 1, i - start + 1, stdout);
+            r->part[r->n++] = buf[i];
         }
-        start = i + 1;
     }
-    if (start < n) fwrite(buf + start, 1, n - start, stdout);
     fflush(stdout);
 }
 
-/* Run one action: a child runs the one-shot path on this argv, its output
- * relayed through a pipe so the spinner can stand aside and verdicts take
- * their colour.  stdin stays the terminal, for the CLI's own secret prompts. */
+/* Run one action: a forked child runs the one-shot path on this argv, its
+ * output relayed through a pipe so the spinner can stand aside and verdicts
+ * take their colour.  stdin stays the terminal, for the CLI's own prompts. */
 static int hs_run(HsToks *t, int changed)
 {
     if (changed) hs_echo(t);
     char *argv[HS_TOK_MAX + 1];
-    argv[0] = "herradura_cli";
+    argv[0] = HS_PROG;
     for (int i = 0; i < t->n; i++) argv[i + 1] = t->v[i];
     argv[t->n + 1] = NULL;
     int p[2];
-    if (pipe(p) != 0) { hs_err("cannot run: %s", strerror(errno)); return 1; }
+    if (pipe(p) != 0) { hs_err(HS_MSG_EXIT_STATUS, strerror(errno)); return 1; }
     fflush(stdout);
     fflush(stderr);
     double t0 = hs_now();
     pid_t pid = fork();
-    if (pid < 0) { hs_err("cannot run: %s", strerror(errno)); close(p[0]); close(p[1]); return 1; }
+    if (pid < 0) {
+        hs_err(HS_MSG_EXIT_STATUS, strerror(errno));
+        close(p[0]);
+        close(p[1]);
+        return 1;
+    }
     if (pid == 0) {
         signal(SIGINT, SIG_DFL);
         dup2(p[1], 1);
@@ -1174,6 +1180,8 @@ static int hs_run(HsToks *t, int changed)
     void (*old_int)(int) = signal(SIGINT, SIG_IGN);
     int stopped = 0, drawn = 0, frame = 0;
     char buf[8192];
+    static HsRelay relay;
+    relay.n = 0;
     for (;;) {
         fd_set rf;
         FD_ZERO(&rf);
@@ -1188,32 +1196,46 @@ static int hs_run(HsToks *t, int changed)
                 if (drawn) { fputs("\r\033[K", stderr); fflush(stderr); }
                 stopped = 1;
             }
-            hs_relay(buf, (size_t)n);
-        } else if (!stopped && isatty(2) && hs_now() - t0 > 0.4) {
-            char lbl[256];
-            snprintf(lbl, sizeof lbl, " %s %4.1fs", t->v[0], hs_now() - t0);
+            hs_relay(&relay, buf, (size_t)n);
+        } else if (relay.n) {
+            /* Nothing more for a while: a partial line is a prompt waiting on
+             * the terminal (prompt_secret), so it goes out as it is. */
+            hs_relay_line(relay.part, relay.n, 0);
+            relay.n = 0;
+            fflush(stdout);
+        } else if (!stopped && isatty(2) && (hs_now() - t0) * 1000 > HS_SPINNER_DELAY_MS) {
+            char lbl[256], el[32];
+            snprintf(el, sizeof el, "%4.1fs", hs_now() - t0);
+            snprintf(lbl, sizeof lbl, " %s ", t->v[0]);
             fputs("\r", stderr);
-            hs_fpaint(stderr, HSR_PROMPT, HS_FRAMES[frame++ % 10]);
-            hs_fpaint(stderr, HSR_HINT, lbl);
+            hs_fpaint(stderr, HSR_PROMPT, HS_FRAMES[frame++ % HS_FRAMES_N]);
+            fputs(lbl, stderr);
+            hs_fpaint(stderr, HSR_HINT, el);
             fputs("\033[K", stderr);
             fflush(stderr);
             drawn = 1;
         }
     }
     close(p[0]);
+    if (relay.n) { hs_relay_line(relay.part, relay.n, 0); relay.n = 0; fflush(stdout); }
+    hs_wipe(buf, sizeof buf);
+    hs_wipe(relay.part, sizeof relay.part);
     if (!stopped && drawn) { fputs("\r\033[K", stderr); fflush(stderr); }
     int st = 0;
     while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
     signal(SIGINT, old_int);
     double el = hs_now() - t0;
+    char num[32];
     if (WIFSIGNALED(st)) {
-        if (WTERMSIG(st) == SIGINT) hs_err("interrupted");
-        else hs_err("✗ killed by signal %d", WTERMSIG(st));
+        if (WTERMSIG(st) == SIGINT) { hs_err(HS_MSG_INTERRUPTED); return 130; }
+        snprintf(num, sizeof num, "signal %d", WTERMSIG(st));
+        hs_err(HS_MSG_EXIT_STATUS, num);
         return 1;
     }
     int code = WIFEXITED(st) ? WEXITSTATUS(st) : 1;
-    if (code) hs_err("✗ exit %d", code);
-    else if (el >= 1.0) hs_say(HSR_OK, "✓ %.1fs", el);
+    snprintf(num, sizeof num, "%d", code);
+    if (code) hs_err(HS_MSG_EXIT_STATUS, num);
+    else if (el >= 1.0) { snprintf(num, sizeof num, "%.1f", el); hs_say(HSR_OK, HS_MSG_ELAPSED, num); }
     return code;
 }
 
@@ -1222,18 +1244,17 @@ static int hs_handle(const char *line)
 {
     HsToks t;
     const char *err = NULL;
-    if (hs_split(line, &t, &err) != 0) { hs_err("cannot parse the line: %s", err); return 1; }
-    if (t.n == 0) return 1;
-    if (t.v[0][0] != '/' && (!strcmp(t.v[0], "herradura_cli") || !strcmp(t.v[0], "herradura"))) {
-        free(t.v[0]);
+    if (hs_split(line, &t, &err) != 0) { hs_err(HS_MSG_PARSE_ERROR, err); return 1; }
+    if (t.n && (!strcmp(t.v[0], HS_PROG) || !strcmp(t.v[0], "herradura"))) {
+        hs_free_str(t.v[0]);
         memmove(t.v, t.v + 1, sizeof(char *) * (size_t)(--t.n));
-        if (t.n == 0) return 1;
     }
     int keep = 1;
-    if (t.v[0][0] == '/') keep = hs_slash(&t);
+    if (t.n == 0) keep = 1;
+    else if (t.v[0][0] == '/') keep = hs_slash(&t);
     else if (!strcmp(t.v[0], "exit") || !strcmp(t.v[0], "quit")) keep = 0;
-    else if (!strcmp(t.v[0], "shell")) hs_err("already in the shell");
-    else if (!hs_flagset(t.v[0])) hs_err("%s: not a subcommand; /help lists them", t.v[0]);
+    else if (!strcmp(t.v[0], "shell")) hs_err(HS_MSG_ALREADY_IN_SHELL);
+    else if (!hs_cmd(t.v[0])) hs_err(HS_MSG_NOT_SUBCOMMAND, t.v[0]);
     else {
         int typed = t.n;
         if (hs_prepare(&t)) hs_run(&t, t.n != typed);
@@ -1246,14 +1267,10 @@ static int hs_in_shell;
 
 static int hkx_shell_run(void)
 {
-    if (!isatty(0) || !isatty(1)) {
-        fputs("shell: stdin and stdout must both be terminals; for scripts, "
-              "run the subcommands directly\n", stderr);
-        return 1;
-    }
-    if (hs_in_shell) { fputs("shell: already in the shell\n", stderr); return 1; }
+    if (!isatty(0) || !isatty(1)) { fputs(HS_MSG_NEEDS_TERMINAL "\n", stderr); return 1; }
+    if (hs_in_shell) { fputs(HS_MSG_ALREADY_IN_SHELL "\n", stderr); return 1; }
+    if (tcgetattr(0, &hs.cooked) != 0) { fputs(HS_MSG_NEEDS_TERMINAL "\n", stderr); return 1; }
     hs_in_shell = 1;
-    if (tcgetattr(0, &hs.cooked) != 0) { fputs("shell: cannot read the terminal\n", stderr); return 1; }
     hs_tier = hs_color_tier();
     hs_hist_load();
     hs_banner();
@@ -1261,14 +1278,18 @@ static int hkx_shell_run(void)
     char line[HS_LINE_MAX], prompt[256];
     for (;;) {
         hs_prompt(prompt, sizeof prompt);
-        int r = hs_readline(prompt, line, sizeof line, 1, 1);
+        int r = hs_readline(prompt, line, sizeof line, 1);
         if (r == 0) break;
         if (r < 0) continue;
         hs_remember(line);
-        if (!hs_handle(line)) break;
+        int keep = hs_handle(line);
+        hs_wipe(line, sizeof line);
+        if (!keep) break;
     }
     hs_hist_save();
     for (int i = 0; i < hs.nhist; i++) free(hs.hist[i]);
+    hs.nhist = 0;
+    hs_in_shell = 0;
     return 0;
 }
 #endif /* _WIN32 */
