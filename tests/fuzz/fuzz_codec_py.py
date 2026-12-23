@@ -14,12 +14,12 @@ raise anything other than ValueError (or return successfully) -- an
 uncaught IndexError, TypeError, etc. indicates a missing bounds/type check.
 
 Usage: python3 tests/fuzz/fuzz_codec_py.py
-       (or: cd Fuzz && python3 -m pytest fuzz_codec_py.py -q, if pytest is available)
+       (or: cd tests/fuzz && python3 -m pytest fuzz_codec_py.py -q, if pytest is available)
 """
 import sys
 import os
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src/python"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src/python"))
 
 from hypothesis import given, settings, strategies as st, HealthCheck
 import codec
