@@ -168,6 +168,15 @@ class (BitArray.random(n)). Notable constants: KEYBITS, GF_POLY, GF_GEN, I_VALUE
 R_VALUE.
 
 ## HerraduraCli — OpenSSL-style CLI (herradura.py / herradura_cli.c / herradura_cli_go / Java herradurakex.HerraduraCli)
+INTERACTIVE SHELL (all four CLIs, TODO #467/#471):
+`herradura.py shell` / `herradura_cli shell` / `herradura_cli_go shell` /
+`herradurakex shell`, `-i`, or a bare call when stdin AND stdout
+are terminals (from a pipe or redirect a bare call prints usage on stderr and exits 2).  `shell` off a terminal is refused.  Every shell action
+is one ordinary one-shot invocation (run in-process; in C, a fork), printed back as its
+one-shot command; agents and scripts should call the subcommands directly.  In every CLI
+a --passphrase / --password given WITHOUT a value prompts with echo off (twice when
+setting it) and is refused off a terminal; pipe a secret with --FLAG-file -.  A bare
+call off a terminal exits 2 in every CLI.
 All four implementations share one PEM wire format and subcommand interface;
 PEM files from any one are byte-for-byte readable by the others.  Per-CLI support
 for every --algo tag and flag is in spec/herradura-protocol-spec.json
@@ -399,7 +408,7 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
     --username exists in Python and Java only; it is a lookup label, not bound into the
     record, so C and Go records are byte-comparable (spec cli_surface_gaps).
     pake-register needs a non-empty --password in every CLI (Python alone may prompt
-    for it, on a terminal); pake-demo defaults to "demo-password" but refuses ''
+    for it, twice, on a terminal); pake-demo defaults to "demo-password" but refuses ''
     (TODO #376).
   cred-issue --our FILE --in FILE [--rounds N] --out FILE
   cred-prove --in FILE [--msg STR] [--rounds N] --out FILE

@@ -1206,6 +1206,17 @@
     "PEM_ZKP_RNL_PROOF": "HERRADURA ZKP-RNL PROOF"
   },
   "cli_subcommands": {
+    "shell": {
+      "implementations": [
+        "c",
+        "go",
+        "java",
+        "python"
+      ],
+      "has_algo_flag": false,
+      "protocol": null,
+      "unfiled_reason": "Utility, not a protocol: the interactive shell (TODO #467, #471), which runs the other subcommands and has no construction of its own."
+    },
     "genpkey": {
       "implementations": [
         "c",
@@ -2399,6 +2410,7 @@
         "python": true
       }
     },
+    "shell": {},
     "sign": {
       "--algo": {
         "c": true,
@@ -2762,6 +2774,10 @@
   ],
   "cli_flag_value_gaps": [],
   "unfiled_cli_surface": [
+    {
+      "subcommand": "shell",
+      "reason": "Utility, not a protocol: the interactive shell (TODO #467, #471), which runs the other subcommands and has no construction of its own."
+    },
     {
       "subcommand": "pkey",
       "reason": "Utility, not a protocol: derives a public key from any private-key PEM."

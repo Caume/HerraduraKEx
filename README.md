@@ -1,4 +1,4 @@
-# Herradura Cryptographic Suite (v24.0.0)
+# Herradura Cryptographic Suite (v24.1.0)
 
 [![CI](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml/badge.svg)](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml)
 
@@ -180,6 +180,10 @@ python3 "Herradura cryptographic suite.py"
 
 # Security & performance tests (in CryptosuiteTests/)
 python3 CryptosuiteTests/Herradura_tests.py
+
+# The CLI's interactive shell: guided prompts, completion, session defaults
+python3 HerraduraCli/herradura.py      # or ./HerraduraCli/herradura_cli(_go),
+                                       # or java -cp bindings/java herradurakex.HerraduraCli
 ```
 
 ### Package managers
@@ -336,6 +340,11 @@ CryptosuiteTests/
   Herradura_tests.{c,go,py,s,asm,ino}              — security tests & benchmarks
   go.mod
 HerraduraCli/                                       — Python CLI (genpkey/pkey/kex/enc/dec/sign/verify)
+                                                      and its interactive shell (herradura_shell.py;
+                                                      the C CLI's is herradura_shell.h, the
+                                                      Go CLI's herradura_shell.go, Java's
+                                                      bindings/java/herradurakex/Shell.java; all
+                                                      read one generated table, TODO #471)
 Mcp/                                                 — MCP server exposing the CLI as agent-callable
                                                       tools (stdlib-only, no external dependency);
                                                       see Mcp/README.md for the trust model

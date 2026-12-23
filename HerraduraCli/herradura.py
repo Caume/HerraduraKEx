@@ -1556,7 +1556,65 @@ def _write_file(path, data):
 _SECRET_FILE_MAX = 1024
 
 
-def _secret_arg(cmd, flag, inline, path, stdin_taken=False):
+class _PromptForSecret:
+    """argparse `const` of a secret flag given WITHOUT a value (TODO #467).
+
+    Not a str, so nothing that reads flag values as paths or labels (the key
+    label check, `vars(args)` scans) can mistake it for one."""
+    def __repr__(self):
+        return '<prompt>'
+
+
+_PROMPT = _PromptForSecret()
+
+# TODO #467: called just before a secret prompt is shown, so the interactive
+# shell can take its spinner off the terminal first.  None outside the shell.
+_BEFORE_PROMPT = None
+
+
+def _shell_msg():
+    """The shared prompt and refusal texts (TODO #471): generated into
+    herradura_shell.py from SHELL_SPEC, the same rows the C, Go and Java CLIs
+    print."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import herradura_shell
+    finally:
+        sys.path.pop(0)
+    return herradura_shell.MSG
+
+
+def _prompt_secret(cmd, flag, confirm):
+    """Read --FLAG's secret from the terminal with echo off (TODO #467).
+
+    Off a terminal it is refused by name and nothing is read: a secret is never
+    taken from a pipe that was not named as its source (--FLAG-file -).  When
+    the secret is being SET (*confirm*), it is asked for twice and two entries
+    that differ are refused.  The result meets the --FLAG-file rules (#396)."""
+    M, f = _shell_msg(), '--' + flag
+    if not sys.stdin.isatty():
+        sys.exit(M['secret_no_tty'] % (cmd, f, f))
+    import getpass
+    if _BEFORE_PROMPT is not None:
+        _BEFORE_PROMPT()
+    try:
+        secret = getpass.getpass(M['secret_prompt'] % (cmd, f))
+        if confirm and getpass.getpass(M['secret_again'] % (cmd, f)) != secret:
+            sys.exit(M['secret_differ'] % (cmd, f))
+    except (EOFError, KeyboardInterrupt):
+        sys.exit("\n" + M['secret_none'] % (cmd, f))
+    try:
+        raw = secret.encode('utf-8')
+    except UnicodeEncodeError:
+        sys.exit(M['secret_utf8'] % (cmd, f))
+    if len(raw) > _SECRET_FILE_MAX:
+        sys.exit(M['secret_too_long'] % (cmd, f, str(_SECRET_FILE_MAX)))
+    if '\0' in secret:
+        sys.exit(M['secret_nul'] % (cmd, f))
+    return secret
+
+
+def _secret_arg(cmd, flag, inline, path, stdin_taken=False, confirm=False):
     """The value of --FLAG or --FLAG-file, whichever was given (TODO #396).
 
     Returns None when neither was.  The file form keeps the secret off the
@@ -1564,7 +1622,14 @@ def _secret_arg(cmd, flag, inline, path, stdin_taken=False):
     bytes with at most one trailing line ending removed; it must be one line of
     valid UTF-8 with no NUL and at most _SECRET_FILE_MAX bytes, so all four
     CLIs hash the same bytes.  The caller applies the inline flag's own checks
-    (#376) to the result."""
+    (#376) to the result.
+
+    TODO #467: --FLAG given without a value prompts for it on the terminal
+    (_prompt_secret), twice when *confirm*, i.e. when the secret is being set."""
+    if inline is _PROMPT:
+        if path is not None:
+            sys.exit(f"{cmd}: give only one of --{flag} or --{flag}-file")
+        return _prompt_secret(cmd, flag, confirm)
     if path is None:
         return inline
     if inline is not None:
@@ -3364,7 +3429,7 @@ def cmd_genpkey(args):
     # accepted --kdf-iterations alone and ignored it.  Both are refused before
     # any key is generated.
     args.passphrase = _secret_arg('genpkey', 'passphrase', args.passphrase,
-                                  args.passphrase_file)
+                                  args.passphrase_file, confirm=True)
     if args.passphrase == '':
         sys.exit("genpkey: --passphrase must not be empty")
     if args.kdf_iterations is not None and args.passphrase is None:
@@ -5158,22 +5223,20 @@ def cmd_pake_register(args):
     """Register a new user for aPAKE.  Outputs HERRADURA PAKE RECORD PEM."""
     # TODO #396: resolved before --key is read, so `-` twice is refused first.
     args.password = _secret_arg('pake-register', 'password', args.password,
-                                args.password_file, stdin_taken=(args.key == '-'))
+                                args.password_file, stdin_taken=(args.key == '-'),
+                                confirm=True)
     oprf_key, nbits = _load_oprf_key(args.key)
     username = args.username or "user"
     # TODO #376: a record is never written under a password nobody chose.  An
     # omitted --password prompts only when there is a terminal to prompt on;
-    # '' (given or typed) is refused, as in the other three CLIs.
+    # '' (given or typed) is refused, as in the other three CLIs.  TODO #467:
+    # the prompt asks twice, since a mistyped password is registered for good.
     if args.password is not None:
         password = args.password
     elif sys.stdin.isatty():
-        import getpass
-        try:
-            password = getpass.getpass(f"Password for {username!r}: ")
-        except (EOFError, KeyboardInterrupt):
-            sys.exit("\npake-register: no password entered")
+        password = _prompt_secret('pake-register', 'password', True)
     else:
-        sys.exit("pake-register: --password required (stdin is not a terminal to prompt on)")
+        sys.exit(_shell_msg()['secret_required'] % ('pake-register', '--password'))
     if password == '':
         sys.exit("pake-register: --password must not be empty")
     password = password.encode()
@@ -5373,9 +5436,16 @@ def _retired_hpke_stern(algo):
 def build_parser():
     p = argparse.ArgumentParser(
         prog='herradura',
-        description='Herradura Cryptographic Suite CLI',
+        description='Herradura Cryptographic Suite CLI.  Run with no arguments on a '
+                    'terminal, or as `herradura shell` / `herradura -i`, for the '
+                    'interactive shell (TODO #467).',
     )
     sub = p.add_subparsers(dest='cmd', required=True)
+
+    # shell (TODO #467): the interactive layer; every action it takes is one
+    # main(argv) call, so it adds no flag, format or output path of its own.
+    sh = sub.add_parser('shell', help='Interactive shell: guided prompts, completion, '
+                                      'session defaults (TODO #467)')
 
     # genpkey
     gp = sub.add_parser('genpkey', help='Generate a private key')
@@ -5390,10 +5460,11 @@ def build_parser():
     gp.add_argument('--xmss-height', type=_dec_type('genpkey', '--xmss-height', 1, _XMSS_MAX_H), default=10, dest='xmss_height',
                     help='XMSS tree height (default 10 → 1024 leaves)')
     gp.add_argument('--out', default='-')
-    gp.add_argument('--passphrase', default=None,
+    gp.add_argument('--passphrase', default=None, nargs='?', const=_PROMPT,
                     help='Encrypt the exported private key PEM under this passphrase '
                          '(TODO #166; PBKDF2-HFSCX256 + HSKE-NL-AEAD). Omit for the '
-                         'existing cleartext behavior.')
+                         'existing cleartext behavior; give it without a value to '
+                         'be prompted twice, echo off (TODO #467).')
     gp.add_argument('--passphrase-file', default=None, dest='passphrase_file',
                     help='Read the passphrase from FILE (- = stdin) instead of the '
                          'command line, where other local users can see it (TODO #396)')
@@ -5412,8 +5483,9 @@ def build_parser():
     pk.add_argument('--decrypt', action='store_true',
                     help='Decrypt a --passphrase-protected private key PEM (TODO #166) '
                          'back to cleartext; requires --passphrase.')
-    pk.add_argument('--passphrase', default=None,
-                    help='Passphrase for --decrypt.')
+    pk.add_argument('--passphrase', default=None, nargs='?', const=_PROMPT,
+                    help='Passphrase for --decrypt; give it without a value to be '
+                         'prompted, echo off (TODO #467).')
     pk.add_argument('--passphrase-file', default=None, dest='passphrase_file',
                     help='Read the --decrypt passphrase from FILE (- = stdin) instead '
                          'of the command line (TODO #396)')
@@ -5686,8 +5758,9 @@ def build_parser():
                     help='OPRF PRIVATE KEY PEM (server OPRF key)')
     pr.add_argument('--username', default='user',
                     help='Username to register (default: "user")')
-    pr.add_argument('--password', default=None,
-                    help='Password (omit to prompt interactively)')
+    pr.add_argument('--password', default=None, nargs='?', const=_PROMPT,
+                    help='Password (omit, or give without a value, to be prompted '
+                         'twice, echo off)')
     pr.add_argument('--password-file', default=None, dest='password_file',
                     help='Read the password from FILE (- = stdin) instead of the '
                          'command line, where other local users can see it (TODO #396)')
@@ -5701,8 +5774,9 @@ def build_parser():
                     help='OPRF PRIVATE KEY PEM')
     pd.add_argument('--username', default='demo-user',
                     help='Demo username (default: "demo-user")')
-    pd.add_argument('--password', default=None,
-                    help='Demo password (default: "demo-password")')
+    pd.add_argument('--password', default=None, nargs='?', const=_PROMPT,
+                    help='Demo password (default: "demo-password"); give it without '
+                         'a value to be prompted, echo off (TODO #467)')
     pd.add_argument('--password-file', default=None, dest='password_file',
                     help='Read the password from FILE (- = stdin) instead of the '
                          'command line, where other local users can see it (TODO #396)')
@@ -5776,13 +5850,34 @@ _DISPATCH = {
     'cred-issue':  cmd_cred_issue,
     'cred-prove':  cmd_cred_prove,
     'cred-verify': cmd_cred_verify,
+    'shell':       lambda args: _run_shell(),
 }
 
+# TODO #467: True while the interactive shell runs, so it cannot nest.
+_IN_SHELL = False
 
-def main():
-    _fpe_renamed(sys.argv)          # TODO #443, before argparse
+
+def _run_shell():
+    """Start the interactive shell (HerraduraCli/herradura_shell.py).  It refuses unless
+    stdin and stdout are both terminals."""
+    import herradura_shell as shell
+    sys.exit(shell.run(sys.modules[__name__]))
+
+
+def main(argv=None):
+    """One CLI invocation.  *argv* is the argument list without the program
+    name; None reads sys.argv.  The interactive shell calls main(argv) once per
+    action, so a shell action and the one-shot command are the same code."""
+    full = sys.argv if argv is None else ['herradura'] + list(argv)
+    _fpe_renamed(full)              # TODO #443, before argparse
+    # TODO #467: a bare `herradura` starts the shell only when stdin AND stdout
+    # are terminals; from a pipe, a redirect, CI or the MCP server it still
+    # prints usage and exits 2.  `-i` / `--interactive` alone asks for it.
+    if argv is None and (full[1:] in (['-i'], ['--interactive']) or
+                         (len(full) == 1 and sys.stdin.isatty() and sys.stdout.isatty())):
+        _run_shell()
     parser = build_parser()
-    args   = parser.parse_args()
+    args   = parser.parse_args(full[1:])
     # TODO #422: HPKS-Ring is forgeable with no secret key (#415); sign and
     # verify refuse it before any file is read, until the redesign.
     # TODO #366: every key flag's label, against the generated table.

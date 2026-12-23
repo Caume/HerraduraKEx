@@ -123,6 +123,33 @@ for them to read and about 30 s for the pure-Python CLI.  Before v22.2.6 every C
 default was 1000.  An existing envelope keeps the count it was written with, and no
 subcommand re-encrypts a key, so raising it means generating a new key.
 
+### Typing a secret, and the interactive shell
+
+A passphrase or password typed on a command line is visible to every local user
+in the process list while the command runs; `--passphrase-file` keeps it off the command
+line.  `--passphrase` / `--password` given WITHOUT a value prompts on the terminal
+with echo off, and is refused, reading nothing, off a terminal (TODO #467, #471).
+
+The interactive shell (`shell`, `-i`, or a bare call on a terminal) runs each action
+inside its own process: in-process in the Python, Go and Java CLIs, in a fork in C.  So
+a secret typed on a shell line is never in any process's arguments, a property
+`CliTest/test_shell.sh` checks with a scan of every process's command line.  Such a line
+is never written to the history file (`~/.herradura_history`, 0600), and the echoed
+one-shot command shows `--FLAG-file -` in its place.
+
+How long a secret stays in memory differs by CLI:
+
+| CLI | After use |
+|---|---|
+| C | prompt and line buffers wiped (`explicit_bzero`); a forked action's memory is discarded when it ends |
+| Java | prompted `char[]` entries zeroed, but the `String` built from them cannot be wiped |
+| Go, Python | strings are immutable and cannot be wiped |
+
+So in the Go, Python and Java shells a typed or prompted secret may stay in the shell's
+memory until the session ends; end the session to release it.  A session run under a
+debugger, or one whose memory is swapped to an unencrypted disk, is outside this
+document's threat model.
+
 ## Side-Channel Posture
 
 Timing and other physical side channels are audited **only in the C implementation**, and

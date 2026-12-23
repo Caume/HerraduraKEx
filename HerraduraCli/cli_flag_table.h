@@ -37,6 +37,8 @@ static const char *const hkx_flags_pkey[] = {"--decrypt", "--in", "--out", "--pa
 static const char *const hkx_valued_pkey[] = {"--in", "--out", "--passphrase", "--passphrase-file"};
 static const char *const hkx_flags_rand[] = {"--bytes", "--hex", "--out", "--personalization", "--reseed", "--seed", "--state"};
 static const char *const hkx_valued_rand[] = {"--bytes", "--out", "--personalization", "--reseed", "--seed", "--state"};
+static const char *const hkx_flags_shell[] = {0};
+static const char *const hkx_valued_shell[] = {0};
 static const char *const hkx_flags_sign[] = {"--algo", "--digest", "--in", "--key", "--out", "--ring", "--rounds"};
 static const char *const hkx_valued_sign[] = {"--algo", "--digest", "--in", "--key", "--out", "--ring", "--rounds"};
 static const char *const hkx_flags_threshold_aggregate[] = {"--commit", "--commits", "--digest", "--in", "--out"};
@@ -73,6 +75,7 @@ static const HkxFlagSet HKX_FLAG_SETS[] = {
     {"pake-register", hkx_flags_pake_register, 4, hkx_valued_pake_register, 4},
     {"pkey", hkx_flags_pkey, 7, hkx_valued_pkey, 4},
     {"rand", hkx_flags_rand, 7, hkx_valued_rand, 6},
+    {"shell", hkx_flags_shell, 0, hkx_valued_shell, 0},
     {"sign", hkx_flags_sign, 7, hkx_valued_sign, 7},
     {"threshold-aggregate", hkx_flags_threshold_aggregate, 5, hkx_valued_threshold_aggregate, 5},
     {"threshold-combine", hkx_flags_threshold_combine, 4, hkx_valued_threshold_combine, 4},
@@ -131,6 +134,7 @@ static const char HKX_HELP_SYNOPSIS[] =
     "                       --pubout --text\n"
     "  rand                 --bytes --hex --out --personalization --reseed --seed\n"
     "                       --state\n"
+    "  shell                (no flags)\n"
     "  sign                 --algo --digest --in --key --out --ring --rounds\n"
     "                       --algo: hpks hpks-nl hpks-stern rnl-sigma nl-zkboo\n"
     "                               nl-zkbpp hpks-xmss hpks-wots hpks-ring\n"

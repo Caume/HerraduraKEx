@@ -31139,3 +31139,367 @@ the honest nonce.  Commitment and nonce PEMs gain a field each (MIGRATING.md
 section 66).
 
 Status: **DONE v24.0.0** — HPKS-T is MuSig2 with two nonces per signer; the concurrent-session ROS forgery is refused.
+
+### #467: An interactive shell for the CLIs, in the style of Claude Code / Codex / opencode
+
+Today the CLIs are one-shot, OpenSSL-style programs: `herradura <subcommand> [flags]`
+does one thing and exits.  Run bare, each prints its usage, and they disagree on the
+exit status: Python exits 2, Go and Java 1, C 0.  The only interactive input is the
+Python CLI's `pake-register` password prompt (`getpass`).  The Java CLI refuses even
+that ("interactive prompting is not supported").  A user exploring the suite's 24
+subcommands and their dozens of `--algo` tags has to learn the flags up front.
+
+**Goal.**  Add a full-screen-feeling interactive shell, modelled on the agentic coding
+CLIs (Claude Code, Codex CLI, opencode): a banner and status line, a prompt that shows
+context, slash commands, completion, guided input, and live feedback for long
+operations.  It must sit ON TOP of the existing CLI, not replace it.  Every action the
+shell takes is exactly one ordinary invocation of the same `main()`, so the
+OpenSSL-like surface, file formats, exit codes and scripted use are untouched.
+
+**Proposed UX.**
+- **Entry:** `herradura shell` (also `-i`), or a bare `herradura` on a terminal
+  (decision 2).
+- **Banner and status:** version, build target (py/c/go/java), cwd, and the session
+  context: the current algorithm, default key and default peer key.
+- **Two kinds of input:**
+  - Plain lines are subcommands, exactly as on the command line (`sign --algo hpks
+    --key a.pem --in m.txt --out m.sig`).
+  - Slash commands manage the session: `/help [topic]`, `/algo <tag>`,
+    `/use key|pubkey <file>`, `/keys` (PEMs in cwd with their labels),
+    `/history`, `/clear`, `/exit`.  `/explain <algo>` shows the SPEC.md /
+    SECURITY.md row for an algorithm, including its demo-only status.
+- **Guided mode:** a subcommand with required flags missing asks for each one in turn,
+  offering choices from the generated tables (algo tags valid for that subcommand,
+  key files whose PEM label fits).
+- **Completion:** of subcommands, flags, `--algo` values and paths, from the GENERATED
+  tables in `spec/generate_spec.py`, never from a hand-kept list.
+- **Show the equivalent command:** after every guided or context-filled action, print
+  the exact one-shot command it ran, so the shell teaches the scriptable form.
+- **Feedback:** a spinner or elapsed-time line for slow operations, such as Stern-F
+  signing at 219 rounds, QC-MDPC keygen and the PBKDF2 key unlock.  Results come as
+  a coloured verdict line ("Signature OK", refusals in red, with the CLI's own text
+  unchanged).
+- **One-time state:** before an action consumes it (WOTS/XMSS `.idx`, the threshold
+  nonce file), say so and ask for confirmation.  Likewise before overwriting an
+  existing file.
+
+**Constraints (each from a standing rule).**
+- **No third-party dependency** in any shipped CLI.  Python: stdlib `readline` (absent
+  on Windows: fall back to plain input), `getpass`, ANSI.  C: no GNU readline; a
+  termios line editor or plain `fgets`.  Go: no `golang.org/x/term`; `syscall`
+  termios or plain line mode.  Java: `System.console()`.
+- **Secrets:**
+  - Passphrases and passwords are read with echo off.
+  - They are never written to history, and never shown in the equivalent command,
+    which prints `--passphrase-file -` instead.
+  - The history file is created mode 0600.  Lines carrying `--passphrase`/`--password`
+    values are not recorded.
+  - Decrypted plaintext and private keys are never printed to the terminal unless
+    `--out -` was asked for.
+- **One output writer:** every file still goes through `hkx_fopen_out` / `writeOutFile`
+  / `_open_out`.  The shell adds no output path of its own.
+- **Non-TTY:** if stdin or stdout is not a terminal, `shell` refuses by name and exits
+  non-zero.  It never reads a pipe as a session, so the MCP server (stdin DEVNULL,
+  #463) and every CliTest script are unaffected.
+- **Colour:** honour `NO_COLOR` and `TERM=dumb`; no colour when not a TTY.
+- **Failure handling:** a failing subcommand reports its error and exit status and
+  returns to the prompt.  Ctrl-C cancels the current input or operation; Ctrl-D exits.
+
+**Decided (2026-12-21).**
+1. **Scope: Python first.**  The Python CLI is the reference implementation.
+   `check_language_parity.py` gets an exemption row for `shell`, with a reason: one
+   CLI only, until the ports land.  When this ships, file one follow-up TODO per port
+   (C, Go, Java) to bring the shell, the one-shot prompting and the bare-launch
+   behaviour to it.  The Java TODO also closes its `pake-register` prompting gap.
+2. **A bare launch starts the shell, on a terminal only.**  `herradura` with no
+   arguments starts the shell when stdin AND stdout are both terminals.  Otherwise
+   (a pipe, a redirect, the MCP server, CI) it keeps printing usage and exiting 2,
+   exactly as today.  The four CLIs' differing bare exit statuses (Python 2, Go and
+   Java 1, C 0) are made to agree in the port TODOs, not here.  MIGRATING.md gets a
+   note on the bare-TTY change, though it is not MAJOR: nothing scripted can reach it.
+3. **One-shot commands prompt for missing secrets.**  `--passphrase`, `--password`
+   and their siblings, given WITHOUT a value, prompt with echo off.  Off a terminal
+   they are refused by name, never read from a pipe.  `--passphrase-file -` stays the
+   way to pipe a secret in.  The prompt confirms by asking twice wherever a secret is
+   being SET (genpkey, pkey re-encryption, pake-register), and once where it is used.
+
+**Look.**
+- **Colours favour blue.**  The theme has a single owner (one table in the Python
+  CLI) and three tiers, chosen from the terminal:
+  - truecolor when `COLORTERM` is `truecolor`/`24bit`;
+  - 256 colours when `TERM` says so;
+  - otherwise the 16-colour blue/cyan.
+
+  | role | truecolor | 256 | 16 |
+  |---|---|---|---|
+  | logo gradient | `#1E3A8A` to `#2563EB` to `#38BDF8` | 18, 27, 39 | blue, bright blue, bright cyan |
+  | prompt and accent | `#3B82F6` | 33 | bright blue |
+  | headings and slash commands | `#60A5FA` | 75 | bright blue |
+  | hints, equivalent command | `#64748B` | 67 | dim |
+  | success verdict | `#22D3EE` | 51 | bright cyan |
+  | warning (one-time state, overwrite) | `#FBBF24` | 214 | yellow |
+  | refusal / error | `#F87171` | 203 | red |
+
+  Errors and warnings stay red and amber, outside the blue family, so a refusal is
+  never mistaken for success.  The colour is never the only signal: every verdict
+  keeps the CLI's own text.  `NO_COLOR`, `TERM=dumb` or a non-terminal turns all
+  colour off.
+- **Logo: the block-letter wordmark** (chosen 2026-12-21 from four drafts).  A small
+  horseshoe ("herradura") mark sits beside HERRADURA in a two-row block font, with
+  the version line under it:
+
+  ```
+    ▄▀▀▀▄   █ █ █▀▀ █▀█ █▀█ ▄▀█ █▀▄ █ █ █▀█ ▄▀█
+    █   █   █▀█ ██▄ █▀▄ █▀▄ █▀█ █▄▀ █▄█ █▀▄ █▀█
+    ▀   ▀
+            v24.0.0 · python · /help for commands
+  ```
+
+  The gradient runs left to right across the letters (`#1E3A8A` to `#38BDF8`, one
+  step per letter).  The mark takes the darkest stop, and the version line the hint
+  colour.  The art is 4 lines and 45 columns; the version and target in the last
+  line are filled in at run time.  It is printed once at shell start, and only on a
+  terminal at least 45 columns wide.  On a narrower terminal, or with
+  `NO_COLOR`, a one-line `Herradura vX.Y.Z` banner replaces it.  The banner never
+  appears in one-shot output.
+
+**Tests.**  A pty-driven script (`CliTest/test_shell.sh`, Python's stdlib `pty`):
+- **Equivalence:** a scripted session (genpkey, sign, verify, enc/dec) produces files
+  byte-identical to the same one-shot commands, with a passing control first.
+- **Completion and guided prompts:** offer only tags valid for the subcommand, and
+  only key files whose label fits.
+- **Secrets:** a passphrase entered in the shell appears in neither the history
+  file, the terminal echo, nor the equivalent-command line.  A negative control
+  that records it must be shown to fire.
+- **Refusals and modes:** non-TTY `shell` is refused, `NO_COLOR` produces no escape
+  codes, and a failing subcommand returns to the prompt.
+- **Bare launch:** a bare `herradura` under a pty starts the shell.  With stdin a
+  pipe, or stdout redirected, it prints usage and exits 2, byte-identical to v24.0.0.
+- **One-shot prompts:** `--passphrase` with no value prompts under a pty.  When
+  setting a secret, two entries that differ are refused.  Off a terminal the same
+  call is refused by name and reads nothing from stdin, with `--passphrase-file -`
+  as the passing control.
+- **Look:** each colour tier emits only its own escape forms; the logo falls back
+  to the one-line banner below its width; no banner bytes appear in one-shot output.
+- **One-time state:** the confirmation appears and declining it leaves the `.idx` or
+  nonce file untouched.
+- **Censuses:** `test_unknown_flags`, the `--help` generator and the parity checker
+  each get the new subcommand row they ask for.
+
+**Docs:** README usage section, `docs/TUTORIAL.md` (a short shell walkthrough),
+`llms.txt`'s CLI section, and `HerraduraCli/CLAUDE.md` (the rule that the shell only
+ever calls `main()`).
+
+**Version:** MINOR: a new subcommand, plus prompting for flags given without a value.
+The bare-TTY launch changes no scripted behaviour; it gets a MIGRATING.md note.
+
+**Resolution (v24.1.0).**  `HerraduraCli/herradura_shell.py` plus a `shell` subcommand,
+`-i`, and the bare-terminal launch in `herradura.py`'s `main(argv)`.  Built as decided:
+Python first; the bare launch only when stdin AND stdout are terminals; one-shot secret
+prompts for the four secret flags; the blue three-tier palette and the block-letter
+wordmark.  Two refinements:
+- **The usage text is not byte-identical to v24.0.0.**  The `shell` subcommand now
+  appears in it.  `CliTest/test_shell.sh` checks instead that a bare call from a pipe
+  or a redirect prints usage on stderr, exits 2 and writes nothing to stdout.
+- **The prompt for an omitted `pake-register --password` now asks twice too,** like
+  every prompt that sets a secret.
+
+The one-time-state decline test stops a `threshold-respond` whose inputs are missing,
+so the untouched nonce shows the decline only together with the check that the
+question was asked.  Its accepting control shows that the run goes ahead once the
+answer is yes.  C, Go and Java: TODOs #468, #469 and #470.
+
+
+**Reworked by #471 (same PR, v24.1.0):** the shell moves to one architecture shared by
+all four CLIs.  Its strings and tables are generated from one source; the line editor
+replaces `readline` with the shared termios editor; actions still run in-process.
+Status: **DONE v24.1.0** — `herradura.py shell` / `-i` / bare on a terminal; one-shot secret prompts; blue theme and wordmark; Python only, ports in #468–#470.
+
+### #468: Port the interactive shell and one-shot secret prompts to the C CLI
+
+TODO #467 shipped them in the Python CLI (`HerraduraCli/herradura_shell.py`, v24.1.0).
+Bring the same behaviour to `herradura_cli.c`:
+- `shell`, `-i`, and a bare launch when stdin AND stdout are terminals.
+- The bare exit status becomes 2 off a terminal, to match Python; C exits 0 today.
+- Secret flags given without a value prompt with echo off (termios; no GNU readline).
+- The same slash commands, guided mode, `↳` echo, history rules, theme and logo.
+
+Choices come from the generated tables (`cli_flag_table.h`, `key_label_table.h`).
+Drop `shell` from `CLI_SUBCOMMAND_PARITY` once all four CLIs have it, and extend
+`CliTest/test_shell.sh` to run its checks against this CLI.
+
+**Resolution:** `HerraduraCli/herradura_shell.h`, included by `herradura_cli.c`.  `main`
+became `hkx_oneshot` (the one-shot path) plus the entry logic; each shell action runs
+`hkx_oneshot` in a forked child, because the C CLI ends every error with `exit()`.  The
+shell's choices are generated: `spec/generate_spec.py` reads the Python `build_parser()`
+and the spec into `HKX_SHELL_CMDS` and `HKX_PROTOCOLS` in `cli_flag_table.h`.  A secret
+flag without a value is rewritten in argv to the `HKX_PROMPT` sentinel (compared by
+pointer, so no typed value can match it), which `secret_arg` turns into an echo-off
+prompt.  `CliTest/test_shell.sh` now takes the CLI as its argument and runs all 47 checks
+against both; with no argument it runs both and fails if C is not built.  It moved to the
+cross-CLI interop job, which builds C.  The same four mutations fire against C (history
+filter, echo redaction, echo-off, `NO_COLOR`), and the C shell is clean under ASan/UBSan.
+`shell` stays in `CLI_SUBCOMMAND_PARITY`, now `("c", "python")`, until Go and Java
+(#469, #470) have it.
+
+
+**Reworked by #471 (same PR, v24.1.0):** C keeps fork-without-exec, now justified by
+its static secret buffers (a child's memory is discarded), with its tables and strings
+generated from the one shell source shared by all four CLIs.
+Status: **DONE v24.1.0** — the interactive shell and one-shot secret prompts in the C CLI; a bare C call off a terminal exits 2.
+
+### #469: Port the interactive shell and one-shot secret prompts to the Go CLI
+
+As #468, for `herradura_cli_go`:
+- No `golang.org/x/term`: use `syscall` termios, or plain line mode with echo
+  switched off for secrets.
+- The bare exit status becomes 2 off a terminal; Go exits 1 today.
+- Choices come from the generated flag table region of `herradura_cli.go`.
+
+**Resolution:** `HerraduraCli/herradura_shell.go`, with the terminal in build-tagged
+`herradura_tty_*.go` files (Linux `TCGETS`, macOS/BSD `TIOCGETA`, a no-terminal fallback
+elsewhere) through `syscall` alone.  Go cannot fork, so each action re-runs the binary
+on that action's arguments.  That would put a secret typed on a shell line in the
+child's argv, which a process listing shows, so the shell hands it over on fd 3
+(`--passphrase-file /dev/fd/3`); checked against `/proc/*/cmdline` while a slow
+`genpkey` ran, and by a new `test_shell.sh` check that the key it made decrypts with
+it.  The tables are a generated region of `herradura_shell.go` (`shellCmds`,
+`shellProtocols`), from a new `extract_bool_flags_go`.  `markSecretPrompts` runs inside
+`parseArgs`, where the subcommand's own flag set says what is a flag.  `build_go.sh`
+names the files and picks the platform's tty set, because a file list ignores build
+tags and `go build .` refuses the C sources beside it.  `test_shell.sh` passes 48/0
+against Python, C and Go; the four mutations fire against Go; `go vet` is clean and
+the CLI cross-builds for macOS, FreeBSD and Windows.  `shell` stays in
+`CLI_SUBCOMMAND_PARITY`, now `("c", "go", "python")`, until Java (#470) has it.
+
+
+**Reworked by #471 (same PR, v24.1.0):** the Go shell's re-run of its own binary, and
+the fd-3 secret hand-over it needed, are replaced by in-process actions behind one exit
+hook (`os.Exit` and `flag.ExitOnError` routed through it).
+Status: **DONE v24.1.0** — the interactive shell and one-shot secret prompts in the Go CLI; a bare Go call off a terminal exits 2.
+
+### #470: Port the interactive shell and one-shot secret prompts to the Java CLI
+
+As #468, for `herradurakex.HerraduraCli`, through `System.console()`:
+- This closes Java's prompting gap: `pake-register` refuses today with "interactive
+  prompting is not supported by this Java CLI".
+- The bare exit status becomes 2 off a terminal; Java exits 1 today.
+- Choices come from `CliFlagTable.java` and `KeyLabelTable.java`.
+
+**Superseded by #471.**  Porting the shell to one CLI at a time let the ports drift:
+each carried its own copy of the theme, confirmation texts and slash-command help, and
+the Go port re-ran its own binary for every action.  #471 redesigns the shell for all
+four CLIs at once, and the Java shell is built there, on the shared contract.
+
+Status: **DEPRECATED** — folded into #471, which builds the Java shell with the other three.
+
+### #471: One interactive-shell architecture for all four CLIs
+
+#467–#469 added the shell to Python, C and Go one CLI at a time, and it drifted.  Each
+port carried its own copy of the colour roles, logo, confirmation texts, prompt texts
+and slash-command help.  The Go port re-ran its own binary for every action, so a
+typed secret had to be smuggled past `ps` on fd 3, and a binary replaced mid-session
+would run.  Java (#470) had not started.  This item replaces that with one design,
+built for all four CLIs in one change, so the four shells cannot diverge.
+
+**1. One contract: `run(argv) → exit code`, which never ends the process.**
+- **Python:** `main(argv)` already is this; the shell catches `SystemExit`.
+- **Java:** `run(args)` already throws `CliError`; convert its 14 direct `System.exit`
+  calls so that only `main` exits.
+- **Go:** route all `os.Exit` calls (238) through one `exit(code)` hook and every
+  `flag.NewFlagSet` (25, `ExitOnError`) through one helper using `ContinueOnError`
+  with today's messages and codes.  In one-shot use the hook calls `os.Exit`; in the
+  shell it raises a typed panic that the dispatcher recovers.  Any other panic is a
+  bug and still crashes.
+- **C:** keep fork-without-exec (`hkx_oneshot` in a forked child).  C's errors end in
+  `exit()` throughout, and its secrets sit in static buffers (`secret_arg`,
+  `prompt_secret`, `g_enc_passphrase`); a forked child's memory is discarded after each
+  action, which in-process execution could not give C.  No exec, so no argv exposure
+  and no binary swap.
+- **One-shot `main`** in every CLI becomes `exit(run(argv))`, with no change in
+  behaviour.
+
+**2. The shell runs actions in-process (C: forked), never by re-running a binary.**
+- **Output:** the action's stdout and stderr are redirected to a pipe for its
+  duration, so the spinner stands aside on the first byte and verdict lines take their
+  colour.  stdin stays the terminal, for the CLI's own secret prompts.
+- **Secrets:** a typed secret is an ordinary in-memory argument; it never reaches an
+  argv, a history line or the `↳` echo (which shows `--FLAG-file -`).  Go's fd-3
+  hand-over and its re-run are removed.  Prompt and secret buffers are wiped after use
+  where the language allows (C `explicit_bzero`/volatile memset, Java's `char[]` from
+  `readPassword`); Go and Python strings cannot be wiped, and SECURITY.md says so.
+- **State between actions:** each action starts from the same state as a one-shot run.
+  Any package-level mutable state an action touches is reset per action, and a test
+  holds that two actions in one session give the same bytes as two one-shot runs.
+
+**3. Every shell string and table generated from one source.**
+- `spec/generate_spec.py` emits one shell model, from the Python `build_parser()`, the
+  spec and a new `SHELL_SPEC` table, into all four CLIs:
+  - subcommands, their flags, value-taking flags, required flags with hints, and the
+    `--algo` tags each CLI dispatches;
+  - the secret flags, which of them ask twice, and the prompt and refusal texts;
+  - the confirmation rules (threshold nonce, WOTS/XMSS state, overwriting an `*out`
+    file, a private key to the terminal) and their texts;
+  - slash commands and their help, the colour roles in all three tiers, the gradient
+    and the wordmark;
+  - the protocol rows for `/explain`.
+- The emitted forms are a marked region of `herradura_shell.py`, the C header, a marked
+  region of `herradura_shell.go`, and a generated `ShellTable.java`.
+- The Python shell reads the generated table too, instead of its own copies.
+  `--check` fails a stale copy.
+
+**4. One line editor, one keymap.**
+- **Design:** a raw-mode editor: Tab completion (single → replace plus space; several
+  → common prefix, else list), Up/Down history, Backspace, Ctrl-U/W, Ctrl-C (cancel the
+  line) and Ctrl-D (exit on an empty line), with confirmation questions printed on their
+  own line.
+- **Python:** drops `readline` for this editor over the stdlib `termios`/`tty`.  That
+  ends the `TERM`-unset horizontal-scroll bug.
+- **C, Go:** keep their termios editors, made to the same keymap.
+- **Java:** switches the terminal to raw mode by running `/bin/stty` by absolute path,
+  never through `PATH`, and restores it in a `finally` and a shutdown hook.  Where
+  `/bin/stty` is missing, it falls back to `System.console().readLine()` (no
+  completion) and says so once.
+- **Secret prompts:** all four use echo-off reads (termios; Java `readPassword`) and
+  restore the terminal on interrupt.
+
+**5. Entry and exit, as #467 settled them, in all four:**
+- `shell`, `-i`, or a bare call with stdin AND stdout terminals starts the shell.
+- A bare call off a terminal prints usage on stderr and exits 2 (Java exits 1 today).
+- `shell` off a terminal is refused by name.
+- A `--passphrase` / `--password` without a value prompts on a terminal (twice where
+  set) and is refused by name off one.  For Java this closes the `pake-register`
+  prompting gap.
+
+**Tests:**
+- **Conformance:** `CliTest/test_shell.sh` drives one scripted session against each of
+  the four CLIs.
+  - The transcripts must match after normalising only the CLI's name and the platform
+    error text for a missing file.
+  - Every file the sessions write must be byte-identical to the one-shot command's
+    output, or verify under it.
+  - Java is skipped only when there is no JDK, as `lib_build.sh` decides; a missing
+    build fails the run.
+- **Isolation:** two actions in one session produce the same results as two one-shot
+  runs.  A secret from the first action is not visible to the second (it is
+  re-prompted, not reused).  No action's arguments ever contain a typed secret: assert
+  on `/proc/<pid>/cmdline` of every process the shell starts, which for Python, Go
+  and Java must be none.
+- **Mutations:** the history filter, echo redaction, echo-off and `NO_COLOR` must each
+  be shown to fire in every CLI.  Add one for the exit hook: an action that fails
+  returns to the prompt.
+- **Generated table:** `--check` fails when any CLI's copy is stale.
+- **Spec censuses:** `CLI_SUBCOMMAND_PARITY["shell"]` is dropped once all four have it.
+- **Unchanged one-shot behaviour, held by the existing scripts:** the four-CLI scripts
+  (`test_arg_hygiene`, `test_unknown_flags`, `test_secret_files`, `test_empty_secrets`,
+  `test_numeric_flags`, `test_file_modes`, `test_passphrase_envelope`), every
+  `test_<lang>_*.sh`, the cross-language matrices and `Mcp/test_server.py` must pass
+  unchanged.
+- C under ASan/UBSan, `go vet`, and the Java compile with `-Xlint`.
+
+**Version and PR:** lands in PR #443 (v24.1.0, MINOR), which stays unmerged until this is
+done, so `master` only ever gets the final design.  Rewrite the 24.1.0 CHANGELOG entry to
+describe the final design rather than the interim ports.  Add notes to #467–#469 in
+`TODO_DONE.md` that #471 reworks them.  Update MIGRATING.md section 67 for all four CLIs.
+
+Status: **DONE v24.1.0** — one shell design in all four CLIs: run(argv) exit contract, in-process actions (C: fork), one generated SHELL_SPEC table, one raw-mode editor; test_shell.sh holds all four to one transcript, isolation and no secret in any argv.

@@ -200,6 +200,47 @@ python3 docs/examples/python/hello_herradura.py
 
 See [`docs/examples/python/hello_herradura.py`](examples/python/hello_herradura.py).
 
+### Interactive shell (all four CLIs)
+
+Run any of the four CLIs with no arguments on a terminal, or as `herradura.py shell`,
+`herradura_cli shell`, `herradura_cli_go shell` or `herradurakex shell`, for an
+interactive shell (TODO #467, #471).  Lines are ordinary subcommands; the shell adds session
+defaults, guided prompts for flags left out, Tab completion, and a spinner for slow
+operations:
+
+```
+$ python3 HerraduraCli/herradura.py
+herradura › /algo hpks
+herradura [hpks] › genpkey
+  --out — this writes a private key; give a file, or - to print it here
+  --out (empty cancels): alice.pem
+  ↳ herradura genpkey --algo hpks --out alice.pem
+herradura [hpks] › pkey --in alice.pem --pubout --out alice.pub
+herradura [hpks] › /use key alice.pem
+herradura [hpks] › /use pubkey alice.pub
+herradura [hpks] › sign --in msg.txt --out msg.sig
+  ↳ herradura sign --in msg.txt --out msg.sig --algo hpks --key alice.pem
+herradura [hpks] › verify --in msg.txt --sig msg.sig
+  ↳ herradura verify --in msg.txt --sig msg.sig --algo hpks --pubkey alice.pub
+Signature OK
+```
+
+Each action is one ordinary CLI invocation, and the `↳` line is its one-shot form, so
+anything done in the shell can be scripted.  `/help` lists the shell commands
+(`/algo`, `/use`, `/keys`, `/explain`, `/cd`, `/history`, `/clear`, `/exit`), and
+`/help SUBCOMMAND` shows a subcommand's flags.  Before an action consumes one-time state
+(a threshold nonce, a WOTS/XMSS leaf) or overwrites a file, the shell asks first.
+
+Secrets: a `--passphrase` or `--password` given without a value is prompted for with
+echo off, in the shell and in one-shot use alike (twice when the secret is being set).
+A line that carries a typed secret is kept out of the history file
+(`~/.herradura_history`, mode 0600, or `$HERRADURA_HISTORY`), and the `↳` line shows
+`--passphrase-file -` in its place.  Colours follow the terminal (truecolor, 256 or
+16); `NO_COLOR` turns them off.  The four shells are one design, from one generated
+table, and print the same transcript; only the program name in the `↳` echo
+(`herradura_cli`, `herradura_cli_go`, `herradurakex`) differs.  In the Go, Python and
+Java shells a typed secret may stay in memory until the session ends (SECURITY.md).
+
 ---
 
 ## Classical protocols

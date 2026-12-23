@@ -71,7 +71,7 @@ const (
 func bounded(v, lo, hi int, what, where string) int {
 	if v < lo || v > hi {
 		fmt.Fprintf(os.Stderr, "%s: %s is %d (expected %d..%d)\n", where, what, v, lo, hi)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	return v
 }
@@ -90,7 +90,7 @@ func boundedN(v int, where string) int {
 	v = bounded(v, 16, sternMaxN, "n", where)
 	if v%8 != 0 {
 		fmt.Fprintf(os.Stderr, "%s: n is %d (expected a multiple of 8)\n", where, v)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	return v
 }
@@ -111,7 +111,7 @@ func gfWidth(v int, where string) int {
 		return v
 	}
 	fmt.Fprintf(os.Stderr, "%s: n is %d (expected 32, 64, 128 or 256)\n", where, v)
-	os.Exit(1)
+	hkxExit(1)
 	return 0
 }
 
@@ -122,7 +122,7 @@ func wireInt(b []byte, what, where string) int {
 	if len(b) == 0 || len(b) > 4 {
 		fmt.Fprintf(os.Stderr, "%s: %s is not a valid count (%d-byte field)\n",
 			where, what, len(b))
-		os.Exit(1)
+		hkxExit(1)
 	}
 	return bytesToInt(b)
 }
@@ -135,7 +135,7 @@ func rnlWireN(b []byte, where string) int {
 	v := bounded(wireInt(b, "ring dimension n", where), 8, RnlN, "ring dimension n", where)
 	if v&(v-1) != 0 {
 		fmt.Fprintf(os.Stderr, "%s: ring dimension n is %d (expected a power of two)\n", where, v)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	return v
 }
@@ -147,7 +147,7 @@ func rnlWireN(b []byte, where string) int {
 func rnlSameRing(ours int, theirs []byte, where string) {
 	if t := rnlWireN(theirs, where); t != ours {
 		fmt.Fprintf(os.Stderr, "%s: ring size mismatch (ours=%d, theirs=%d)\n", where, ours, t)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -201,7 +201,7 @@ func fitBytes(b []byte, width int, what, where string) []byte {
 	if (v.BitLen()+7)/8 > width {
 		fmt.Fprintf(os.Stderr, "%s: %s is %d bytes (expected at most %d)\n",
 			where, what, (v.BitLen()+7)/8, width)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	return v.FillBytes(make([]byte, width))
 }
@@ -1146,6 +1146,7 @@ func isBoolFlag(f *flag.Flag) bool {
 
 func parseArgs(fs *flag.FlagSet, args []string) {
 	cmd := fs.Name()
+	args = markSecretPrompts(fs, args) // TODO #467/#469
 	for i := 0; i < len(args); i++ {
 		f, name, hasEq := flagOf(fs, args[i])
 		if f == nil {
@@ -1154,7 +1155,7 @@ func parseArgs(fs *flag.FlagSet, args []string) {
 		if isBoolFlag(f) {
 			if hasEq {
 				fmt.Fprintf(os.Stderr, "%s: --%s takes no value\n", cmd, name)
-				os.Exit(2)
+				hkxExit(2)
 			}
 			continue
 		}
@@ -1163,25 +1164,61 @@ func parseArgs(fs *flag.FlagSet, args []string) {
 		}
 		if i+1 >= len(args) {
 			fmt.Fprintf(os.Stderr, "%s: --%s needs a value\n", cmd, name)
-			os.Exit(2)
+			hkxExit(2)
 		}
 		if g, _, _ := flagOf(fs, args[i+1]); g != nil {
 			fmt.Fprintf(os.Stderr, "%s: --%s needs a value\n", cmd, name)
-			os.Exit(2)
+			hkxExit(2)
 		}
 		i++ // its value
 	}
-	fs.Parse(args)
+	// TODO #471: ContinueOnError, so a refusal in a shell action ends that
+	// action, not the shell; the statuses are ExitOnError's (-h 0, else 2).
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			hkxExit(0)
+		}
+		hkxExit(2)
+	}
 	if fs.NArg() > 0 {
 		fmt.Fprintf(os.Stderr, "%s: unexpected argument '%s'\n", cmd, fs.Arg(0))
-		os.Exit(2)
+		hkxExit(2)
 	}
 	for _, r := range requiredFlags[cmd] {
 		if !isSet(fs, r) {
 			fmt.Fprintf(os.Stderr, "%s: --%s required\n", cmd, r)
-			os.Exit(1)
+			hkxExit(1)
 		}
 	}
+}
+
+// markSecretPrompts gives a secret flag (--passphrase, --password) given
+// WITHOUT a value -- at the end of args, or followed by a flag this subcommand
+// knows, the test below that refuses a missing value -- the promptSentinel as
+// its value, so resolveSecret prompts for it instead (TODO #467/#469).
+func markSecretPrompts(fs *flag.FlagSet, args []string) []string {
+	var out []string
+	for i, a := range args {
+		f, name, hasEq := flagOf(fs, a)
+		bare := f != nil && !hasEq && secretFlags[name]
+		if bare && i+1 < len(args) {
+			if g, _, _ := flagOf(fs, args[i+1]); g == nil {
+				bare = false
+			}
+		}
+		if bare && out == nil {
+			out = append([]string(nil), args[:i]...)
+		}
+		if bare {
+			out = append(out, "--"+name+"="+promptSentinel)
+		} else if out != nil {
+			out = append(out, a)
+		}
+	}
+	if out == nil {
+		return args
+	}
+	return out
 }
 
 // secretFileMax is the longest secret --passphrase-file / --password-file may
@@ -1197,12 +1234,21 @@ const secretFileMax = 1024
 // bytes.  stdinTaken refuses `-` when another input already reads stdin.
 func resolveSecret(fs *flag.FlagSet, cmd, name string, path *string, stdinTaken bool) {
 	fileFlag := name + "-file"
-	if !isSet(fs, fileFlag) {
-		return
-	}
 	fail := func(msg string) {
 		fmt.Fprintf(os.Stderr, "%s: %s\n", cmd, msg)
-		os.Exit(1)
+		hkxExit(1)
+	}
+	// TODO #467/#469: --NAME without a value prompts for it, twice when the
+	// secret is being set.
+	if isSet(fs, name) && fs.Lookup(name).Value.String() == promptSentinel {
+		if isSet(fs, fileFlag) {
+			fail(fmt.Sprintf("give only one of --%s or --%s", name, fileFlag))
+		}
+		_ = fs.Set(name, promptSecret(cmd, name, confirmSecret[cmd]))
+		return
+	}
+	if !isSet(fs, fileFlag) {
+		return
 	}
 	if isSet(fs, name) {
 		fail(fmt.Sprintf("give only one of --%s or --%s", name, fileFlag))
@@ -1488,7 +1534,7 @@ func otsRequireKeyFile(cmd, path, flagName string) {
 		fmt.Fprintf(os.Stderr, "%s: a one-time-signature key must be a regular file given by %s "+
 			"(its state lives in <key>.idx); it cannot be read from or written to "+
 			"stdin, a pipe or a device\n", cmd, flagName)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -1583,7 +1629,7 @@ func otsStateRead(keyPath string, max uint64) uint64 {
 	if why != "" {
 		fmt.Fprintf(os.Stderr, "sign: one-time-signature state file %s is %s; refusing to sign "+
 			"(restore it, or generate a new key)\n", p, why)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	return v
 }
@@ -1599,7 +1645,7 @@ func wotsWriteIdx(keyPath string, val int) {
 	p := wotsIdxPath(keyPath)
 	if err := writeOutFile(p, []byte(fmt.Sprintf("%d\n", val)), true); err != nil {
 		fmt.Fprintf(os.Stderr, "cannot write one-time-signature state file %s: %v\n", p, err)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -1677,11 +1723,11 @@ func loadRing(ringArg string) ([]RingMember, int) {
 	}
 	if len(paths) == 0 {
 		fmt.Fprintln(os.Stderr, "hpks-ring: --ring needs at least one member public key")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if len(paths) > ringMaxK {
 		fmt.Fprintf(os.Stderr, "hpks-ring: --ring lists %d members, at most %d supported\n", len(paths), ringMaxK)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	var ring []RingMember
 	ringN := -1
@@ -1692,14 +1738,14 @@ func loadRing(ringArg string) ([]RingMember, int) {
 		}
 		if label != lblHpksSternPub {
 			fmt.Fprintf(os.Stderr, "hpks-ring: ring member '%s' is %s, expected hpks-stern\n", p, label)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		n := sternWireN(ints[2], "hpks-ring")
 		if ringN < 0 {
 			ringN = n
 		} else if n != ringN {
 			fmt.Fprintln(os.Stderr, "hpks-ring: all ring members must share the same n")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		m := RingMember{
 			Seed:     sternLField(ints[1], n, "seed", "hpks-ring"),
@@ -1708,7 +1754,7 @@ func loadRing(ringArg string) ([]RingMember, int) {
 		for _, o := range ring {
 			if bytes.Equal(o.Seed, m.Seed) && bytes.Equal(o.Syndrome, m.Syndrome) {
 				fmt.Fprintf(os.Stderr, "hpks-ring: --ring lists the member '%s' twice\n", p)
-				os.Exit(1)
+				hkxExit(1)
 			}
 		}
 		ring = append(ring, m)
@@ -1735,7 +1781,7 @@ func decodeRingSig(path string) ([]byte, int, int, int) {
 	if data, err := readFile(path); err == nil {
 		if label, _, err := PemUnwrap(string(data)); err == nil && label == lblRingSigV1 {
 			fmt.Fprintln(os.Stderr, "verify: "+ringV1Refused)
-			os.Exit(1)
+			hkxExit(1)
 		}
 	}
 	label, ints, err := readPEMInts(path)
@@ -1744,7 +1790,7 @@ func decodeRingSig(path string) ([]byte, int, int, int) {
 	}
 	if label != lblRingSig {
 		fmt.Fprintf(os.Stderr, "verify: expected HPKS-RING-V2 SIGNATURE PEM, got %q\n", label)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	n := boundedSternN(wireInt(ints[0], "n", "verify"), "verify")
 	k := bounded(wireInt(ints[1], "ring member count", "verify"), 1, ringMaxK, "ring member count", "verify")
@@ -1791,7 +1837,7 @@ func strIn(list []string, s string) bool {
 func resolveKeyParams(algo string, bitsSet bool, bitsS string, levelSet bool, levelS string) int {
 	fail := func(f string, a ...interface{}) {
 		fmt.Fprintf(os.Stderr, f+"\n", a...)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if strIn(paramFixed, algo) {
 		if bitsSet || levelSet {
@@ -1900,7 +1946,7 @@ func resolveKeyParams(algo string, bitsSet bool, bitsS string, levelSet bool, le
 }
 
 func cmdGenpkey(args []string) {
-	fs := flag.NewFlagSet("genpkey", flag.ExitOnError)
+	fs := flag.NewFlagSet("genpkey", flag.ContinueOnError)
 	algo := fs.String("algo", "", "Algorithm (hkex-gf|hkex-rnl|hpks|hpks-nl|hpke|hpke-nl|hpke-nl3|hpks-stern|hpke-stern|hcred|hpks-wots|hpks-xmss)")
 	bitsS := fs.String("bits", "", "Key size in bits: key width, HKEX-RNL ring dimension or Stern-F N, from the algorithm's listed values (TODO #379); prefer --level")
 	levelS := fs.String("level", "", "Parameter set by the strength it is sized for: demo, 128 (192, 256 reserved)")
@@ -1917,7 +1963,7 @@ func cmdGenpkey(args []string) {
 
 	if *algo == "" {
 		fmt.Fprintln(os.Stderr, "genpkey: --algo required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	// TODO #376: a GIVEN passphrase must be non-empty.  Before #376 this read
 	// --passphrase '' as no passphrase and wrote the key in the clear, and
@@ -1925,11 +1971,11 @@ func cmdGenpkey(args []string) {
 	// before any key is generated.
 	if isSet(fs, "passphrase") && *passphrase == "" {
 		fmt.Fprintln(os.Stderr, "genpkey: --passphrase must not be empty")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if isSet(fs, "kdf-iterations") && !isSet(fs, "passphrase") {
 		fmt.Fprintln(os.Stderr, "genpkey: --kdf-iterations requires --passphrase")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	// TODO #379: every width comes from the parameter-set table.
@@ -2005,14 +2051,14 @@ func cmdGenpkey(args []string) {
 				fmt.Fprintf(os.Stderr,
 					"genpkey hpks-zkp-nl: --bits must be a positive even integer <= %d, got %s\n",
 					ZkpNlMaxN, *bitsS)
-				os.Exit(1)
+				hkxExit(1)
 			}
 			zkpN = v
 		}
 		A, B, y, kerr := ZkpNlKeygen(zkpN)
 		if kerr != nil {
 			fmt.Fprintln(os.Stderr, "genpkey:", kerr)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		pem = encodeZkpNlPriv(A, B, y, zkpN)
 
@@ -2020,18 +2066,18 @@ func cmdGenpkey(args []string) {
 		k, kerr := OprfKeygen(n)
 		if kerr != nil {
 			fmt.Fprintln(os.Stderr, "genpkey:", kerr)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		kDer, e1 := derIntBig(k, n/8)
 		nDer, e2 := derIntSmall(n)
 		if e1 != nil || e2 != nil {
 			fmt.Fprintln(os.Stderr, "genpkey: DER encode error")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		seq, e3 := DerSeqEnc(kDer, nDer)
 		if e3 != nil {
 			fmt.Fprintln(os.Stderr, "genpkey: DER seq error")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		pem = PemWrap(lblOprfPriv, seq)
 
@@ -2042,12 +2088,12 @@ func cmdGenpkey(args []string) {
 		ld, e2 := derIntSmall(0) // leaf_idx = 0
 		if e1 != nil || e2 != nil {
 			fmt.Fprintln(os.Stderr, "genpkey: DER encode error")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		seq, e3 := DerSeqEnc(sd, ld)
 		if e3 != nil {
 			fmt.Fprintln(os.Stderr, "genpkey: DER seq error")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		pem = PemWrap(lblHpksWotsPriv, seq)
 		wotsWriteIdx(*out, 0)
@@ -2070,19 +2116,19 @@ func cmdGenpkey(args []string) {
 		bd, e4 := derIntBig(new(big.Int).SetBytes(blob), len(blob))
 		if e1 != nil || e2 != nil || e3 != nil || e4 != nil {
 			fmt.Fprintln(os.Stderr, "genpkey: DER encode error")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		seq, e5 := DerSeqEnc(sd, hd, id, bd)
 		if e5 != nil {
 			fmt.Fprintln(os.Stderr, "genpkey: DER seq error")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		pem = PemWrap(lblHpksXmssPriv, seq)
 		xmssWriteIdx(*out, 0)
 
 	default:
 		fmt.Fprintf(os.Stderr, "genpkey: unknown algorithm %q\n", *algo)
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	if err != nil {
@@ -2120,7 +2166,7 @@ func printParamLines(algo string, width int) {
 }
 
 func cmdPkey(args []string) {
-	fs := flag.NewFlagSet("pkey", flag.ExitOnError)
+	fs := flag.NewFlagSet("pkey", flag.ContinueOnError)
 	in     := fs.String("in", "", "Input private key file")
 	pubout := fs.Bool("pubout", false, "Extract public key")
 	text   := fs.Bool("text", false, "Print key fields")
@@ -2133,7 +2179,7 @@ func cmdPkey(args []string) {
 
 	if *in == "" {
 		fmt.Fprintln(os.Stderr, "pkey: --in required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	// TODO #268: --decrypt reverses genpkey --passphrase, recovering the PEM
 	// byte-for-byte so it can be fed to any other subcommand unmodified.  It is
@@ -2144,7 +2190,7 @@ func cmdPkey(args []string) {
 		// under '' before #376 stays readable.
 		if !isSet(fs, "passphrase") {
 			fmt.Fprintln(os.Stderr, "pkey --decrypt: --passphrase required")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		plain, derr := decryptPEMFile(*in, *passphrase)
 		if derr != nil {
@@ -2157,11 +2203,11 @@ func cmdPkey(args []string) {
 	}
 	if isSet(fs, "passphrase") {
 		fmt.Fprintln(os.Stderr, "pkey: --passphrase is only meaningful with --decrypt")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if !*pubout && !*text {
 		fmt.Fprintln(os.Stderr, "pkey: specify --pubout or --text")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	// Handle ZKP-NL private key (raw binary PEM — not DER SEQUENCE)
@@ -2174,7 +2220,7 @@ func cmdPkey(args []string) {
 		// all four CLIs.
 		if strings.HasSuffix(lbl, " PUBLIC KEY") {
 			fmt.Fprintf(os.Stderr, "pkey: '%s' is a public key (pkey reads a private key)\n", lbl)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		if lbl == lblZkpNlPriv {
 			body, rerr := readRawPEM(*in, lblZkpNlPriv)
@@ -2236,7 +2282,7 @@ func cmdPkey(args []string) {
 	algo := privToAlgo[label]
 	if algo == "" {
 		fmt.Fprintf(os.Stderr, "pkey: unrecognised PEM label %q\n", label)
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	if *pubout {
@@ -2297,7 +2343,7 @@ func cmdPkey(args []string) {
 			hd, e2 := derIntSmall(h)
 			if e1 != nil || e2 != nil {
 				fmt.Fprintln(os.Stderr, "pkey: DER encode error")
-				os.Exit(1)
+				hkxExit(1)
 			}
 			seq, e3 := DerSeqEnc(rd, hd)
 			if e3 != nil {
@@ -2310,7 +2356,7 @@ func cmdPkey(args []string) {
 			inv, ok := QcMdpcInv(h0)
 			if !ok {
 				fmt.Fprintln(os.Stderr, "pkey: h0 not invertible")
-				os.Exit(1)
+				hkxExit(1)
 			}
 			pem, err = encodeKemPub(QcMdpcMul(h1, inv))
 
@@ -2324,7 +2370,7 @@ func cmdPkey(args []string) {
 			// TODO #374: an OPRF server key has no public half; any other
 			// label reaching here wrote an empty file and exited 0.
 			fmt.Fprintf(os.Stderr, "pkey --pubout: %s has no public key\n", algo)
-			os.Exit(1)
+			hkxExit(1)
 		}
 
 		if err != nil {
@@ -2422,7 +2468,7 @@ func cmdPkey(args []string) {
 
 	default:
 		fmt.Fprintf(os.Stderr, "pkey --text: no text form for %s\n", algo)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -2443,7 +2489,7 @@ func kexNoResponderKey(algo, our string) {
 			"--our; `--their` stays the peer's PUBLIC KEY and `--out` the "+
 			"RESPONSE PEM.  (--our is still required for the initiator's "+
 			"completing step, where `--their` is a RESPONSE PEM.)\n", algo)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -2452,12 +2498,12 @@ func kexNoResponderKey(algo, our string) {
 func kexRequireOur(algo, our, role string) {
 	if our == "" {
 		fmt.Fprintf(os.Stderr, "kex %s: --our required (%s)\n", algo, role)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
 func cmdKex(args []string) {
-	fs  := flag.NewFlagSet("kex", flag.ExitOnError)
+	fs  := flag.NewFlagSet("kex", flag.ContinueOnError)
 	algo := fs.String("algo", "", "Algorithm (hkex-gf|hkex-rnl|hybrid-rnl-stern)")
 	our  := fs.String("our", "", "Our private key file")
 	their := fs.String("their", "", "Their public key or response file")
@@ -2470,7 +2516,7 @@ func cmdKex(args []string) {
 
 	if *algo == "" || *their == "" {
 		fmt.Fprintln(os.Stderr, "kex: --algo, --their required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	// TODO #456: --our is not required here any more, because the RESPONDER
 	// step does not take one -- its HKEX-RNL private key is sampled per
@@ -2488,11 +2534,11 @@ func cmdKex(args []string) {
 	} else if *kdf == "sp800227" {
 		if *algo != "hkex-rnl" {
 			fmt.Fprintln(os.Stderr, "kex: --kdf sp800227 is only defined for --algo hkex-rnl (TODO #165)")
-			os.Exit(1)
+			hkxExit(1)
 		}
 	} else if *kdf != "" && *kdf != "hfscx-256" {
 		fmt.Fprintf(os.Stderr, "kex: unsupported --kdf value %q (choices: none, hfscx-256, sp800227)\n", *kdf)
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	// applyKDF returns a new BitArray with HFSCX-256 applied when --kdf is set.
@@ -2568,7 +2614,7 @@ func cmdKex(args []string) {
 
 			if !RnlValidateMBlind(m_A, RnlQ) {
 				fmt.Fprintln(os.Stderr, "kex hkex-rnl: peer m_blind failed entropy check — possible substitution attack")
-				os.Exit(1)
+				hkxExit(1)
 			}
 
 			// TODO #456: sample (s_B, C_B = round_p(m_A * s_B)) for THIS
@@ -2668,7 +2714,7 @@ func cmdKex(args []string) {
 			fmt.Fprintf(os.Stderr,
 				"kex hkex-rnl: --their must be HKEX-RNL PUBLIC KEY or RESPONSE PEM (got %q)\n",
 				theirLabel)
-			os.Exit(1)
+			hkxExit(1)
 		}
 
 	case "hybrid-rnl-stern":
@@ -2684,7 +2730,7 @@ func cmdKex(args []string) {
 			// ── Step 1: Bob responds — encapsulator for both components ──────
 			if *theirKem == "" {
 				fmt.Fprintln(os.Stderr, "kex hybrid-rnl-stern: --their-kem required (Alice's HPKE-Stern-KEM public key)")
-				os.Exit(1)
+				hkxExit(1)
 			}
 			kexNoResponderKey("hybrid-rnl-stern", *our)
 			n   := rnlWireN(theirInts[2], "kex")
@@ -2700,7 +2746,7 @@ func cmdKex(args []string) {
 
 			if !RnlValidateMBlind(m_A, RnlQ) {
 				fmt.Fprintln(os.Stderr, "kex hybrid-rnl-stern: peer m_blind failed entropy check — possible substitution attack")
-				os.Exit(1)
+				hkxExit(1)
 			}
 
 			_, kemInts, err := readPEMInts(*theirKem)
@@ -2739,7 +2785,7 @@ func cmdKex(args []string) {
 			kexRequireOur("hybrid-rnl-stern", *our, "the initiator's own HKEX-RNL private key")
 			if *ourKem == "" {
 				fmt.Fprintln(os.Stderr, "kex hybrid-rnl-stern: --our-kem required (Alice's own HPKE-Stern-KEM private key)")
-				os.Exit(1)
+				hkxExit(1)
 			}
 			_, ourInts, err := readPEMInts(*our)
 			if err != nil {
@@ -2759,7 +2805,7 @@ func cmdKex(args []string) {
 			_, C_B, hintPacked, nResp, n_B, syn, c1, rQC := decodeHybridResponse(theirInts)
 			if n != nResp {
 				fmt.Fprintf(os.Stderr, "Ring size mismatch: ours n=%d, response n=%d\n", n, nResp)
-				os.Exit(1)
+				hkxExit(1)
 			}
 
 			_, kemInts, err := readPEMInts(*ourKem)
@@ -2770,7 +2816,7 @@ func cmdKex(args []string) {
 			h0Inv, ok := QcMdpcInv(h0)
 			if !ok {
 				fmt.Fprintln(os.Stderr, "kex hybrid-rnl-stern: h0 not invertible")
-				os.Exit(1)
+				hkxExit(1)
 			}
 			hPub := QcMdpcMul(h1, h0Inv)
 
@@ -2804,19 +2850,19 @@ func cmdKex(args []string) {
 			fmt.Fprintf(os.Stderr,
 				"kex hybrid-rnl-stern: --their must be HKEX-RNL PUBLIC KEY or HYBRID-RNL-STERN RESPONSE PEM (got %q)\n",
 				theirLabel)
-			os.Exit(1)
+			hkxExit(1)
 		}
 
 	default:
 		fmt.Fprintf(os.Stderr, "kex: unsupported algorithm %q\n", *algo)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
 // ── dgst ─────────────────────────────────────────────────────────────────────
 
 func cmdDgst(args []string) {
-	fs := flag.NewFlagSet("dgst", flag.ExitOnError)
+	fs := flag.NewFlagSet("dgst", flag.ContinueOnError)
 	algo := fs.String("algo", "hfscx-256", "Digest algorithm")
 	in   := fs.String("in", "-", "Input file (- = stdin)")
 	out  := fs.String("out", "-", "Output: - = hex to stdout; path = DIGEST PEM")
@@ -2835,7 +2881,7 @@ func cmdDgst(args []string) {
 		digest = Hfscx256DS(0x01, data, nil)
 	default:
 		fmt.Fprintf(os.Stderr, "dgst: unsupported algorithm %q\n", *algo)
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	if *out == "-" {
@@ -2879,18 +2925,18 @@ func loadHdrbgState(path string) *HDrbg {
 	}
 	if label != lblHdrbg {
 		fmt.Fprintf(os.Stderr, "rand: expected HDRBG STATE PEM, got %q\n", label)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if len(ints) < 2 {
 		fmt.Fprintln(os.Stderr, "rand: malformed HDRBG state")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	state := fitBytes(ints[0], 32, "HDRBG state", "rand")
 	return DrbgFromState(state, uint64(bytesToInt(ints[1])))
 }
 
 func cmdRand(args []string) {
-	fs := flag.NewFlagSet("rand", flag.ExitOnError)
+	fs := flag.NewFlagSet("rand", flag.ContinueOnError)
 	seed   := fs.String("seed", "", "Seed/entropy file to instantiate the DRBG")
 	state  := fs.String("state", "", "HDRBG STATE PEM to resume from and/or update")
 	pers   := fs.String("personalization", "", "Personalization string (with --seed only)")
@@ -2912,7 +2958,7 @@ func cmdRand(args []string) {
 		d = loadHdrbgState(*state)
 	default:
 		fmt.Fprintln(os.Stderr, "rand: one of --seed or --state is required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	if *reseed != "" {
@@ -2934,7 +2980,7 @@ func cmdRand(args []string) {
 		outBytes, ok := d.DrbgGenerate(nbytes)
 		if !ok {
 			fmt.Fprintln(os.Stderr, "rand: output limit reached — reseed required")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		var data []byte
 		if *asHex {
@@ -2949,7 +2995,7 @@ func cmdRand(args []string) {
 		}
 	} else if *reseed == "" {
 		fmt.Fprintln(os.Stderr, "rand: nothing to do (specify --bytes and/or --reseed)")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	if *state != "" {
@@ -3314,7 +3360,7 @@ func encodeKemCT(syn *big.Int, c1 []byte, E *big.Int) (string, error) {
 func decodeKemCT(ints [][]byte) (syn, E *big.Int, c1 []byte) {
 	if len(ints) != 4 {
 		fmt.Fprintf(os.Stderr, "malformed PEM '%s': %d DER items, expected 4\n", lblCT, len(ints))
-		os.Exit(1)
+		hkxExit(1)
 	}
 	bounded(wireInt(ints[3], "QC-MDPC r", "QC-MDPC ciphertext"), QcMdpcR, QcMdpcR,   // TODO #371
 		"QC-MDPC r", "QC-MDPC ciphertext")
@@ -3519,7 +3565,7 @@ const (
 func sym256OK(n int, ctx, what string) {
 	if n != 256 {
 		fmt.Fprintf(os.Stderr, "%s: requires a 256-bit %s; got %d-bit\n", ctx, what, n)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -3529,7 +3575,7 @@ func nla1WidthOK(n int, ctx, what string) {
 		fmt.Fprintf(os.Stderr,
 			"%s: hske-nla1 %s width must be a multiple of 8 between %d and %d; "+
 				"got %d-bit (BITARRAY.md §2)\n", ctx, what, nla1MinWidth, nla1MaxWidth, n)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -3539,7 +3585,7 @@ func nla1SameWidth(keyN, ctN int, ctx string) {
 		fmt.Fprintf(os.Stderr,
 			"%s: hske-nla1 ciphertext declares %d-bit, key is %d-bit "+
 				"(BITARRAY.md §3: a mixed width is never coerced)\n", ctx, ctN, keyN)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -3554,12 +3600,12 @@ func aeadAlgo(algo string) bool { return algo == "hske-nla1" || algo == "hske-nl
 func aeadFlagsOK(cmd, algo string, adSet, aeadSet bool) {
 	if aeadSet && !aeadAlgo(algo) {
 		fmt.Fprintf(os.Stderr, "%s: --aead is only for --algo hske-nla1 or hske-nla3, not '%s'\n", cmd, algo)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if adSet && algo != "hske-duplex" && algo != "hske-duplex3" && !aeadAlgo(algo) {
 		fmt.Fprintf(os.Stderr, "%s: --ad is only for --algo hske-duplex, hske-duplex3, "+
 			"hske-nla1 or hske-nla3, not '%s'\n", cmd, algo)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -3573,7 +3619,7 @@ func oneBlockOK(algo string, inLen, nbytes int) {
 		}
 		fmt.Fprintf(os.Stderr, "enc: --algo %s encrypts one %d-byte block; --in is %d bytes (%s)\n",
 			algo, nbytes, inLen, hint)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -4307,7 +4353,7 @@ func decodeHcredProof(body []byte) (*HcredProof, int, error) {
 // ── cred-issue / cred-prove / cred-verify ────────────────────────────────────
 
 func cmdCredIssue(args []string) {
-	fs := flag.NewFlagSet("cred-issue", flag.ExitOnError)
+	fs := flag.NewFlagSet("cred-issue", flag.ContinueOnError)
 	in := fs.String("in", "", "User HCRED public (or private) key PEM")
 	our := fs.String("our", "", "Issuer hpks-stern/hpke-stern private key PEM")
 	out := fs.String("out", "-", "HCRED CREDENTIAL PEM output")
@@ -4318,11 +4364,11 @@ func cmdCredIssue(args []string) {
 
 	if *in == "" {
 		fmt.Fprintln(os.Stderr, "cred-issue: --in (HCRED public/private key) required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if *our == "" {
 		fmt.Fprintln(os.Stderr, "cred-issue: --our (hpks-stern private key) required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	fmt.Fprintln(os.Stderr, "WARNING: Stern-F at N=256 provides only ~24-38 bits of security (demo parameters); the 128-bit set is N=2304 (genpkey --level 128). Do not use for production.")
 
@@ -4337,7 +4383,7 @@ func cmdCredIssue(args []string) {
 	}
 	if label != lblHpksSternPriv && label != lblHpkeSternPriv {
 		fmt.Fprintf(os.Stderr, "cred-issue: --our must be an hpks-stern or hpke-stern private key, got %q\n", label)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	issuerN := sternWireN(ourInts[2], "cred-issue")
 	r := rounds
@@ -4368,7 +4414,7 @@ func cmdCredIssue(args []string) {
 }
 
 func cmdCredProve(args []string) {
-	fs := flag.NewFlagSet("cred-prove", flag.ExitOnError)
+	fs := flag.NewFlagSet("cred-prove", flag.ContinueOnError)
 	in := fs.String("in", "", "User HCRED PRIVATE KEY PEM")
 	out := fs.String("out", "-", "HCRED PROOF PEM output")
 	msg := fs.String("msg", "", "Message to bind into the proof")
@@ -4379,7 +4425,7 @@ func cmdCredProve(args []string) {
 
 	if *in == "" {
 		fmt.Fprintln(os.Stderr, "cred-prove: --in (HCRED private key) required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	body, rerr := readRawPEM(*in, lblHcredPriv)
@@ -4408,7 +4454,7 @@ func cmdCredProve(args []string) {
 }
 
 func cmdCredVerify(args []string) {
-	fs := flag.NewFlagSet("cred-verify", flag.ExitOnError)
+	fs := flag.NewFlagSet("cred-verify", flag.ContinueOnError)
 	proofPath := fs.String("proof", "", "HCRED PROOF PEM")
 	pubkeyPath := fs.String("pubkey", "", "User HCRED PUBLIC (or PRIVATE) KEY PEM")
 	credPath := fs.String("cred", "", "HCRED CREDENTIAL PEM (optional; verify issuer binding)")
@@ -4424,11 +4470,11 @@ func cmdCredVerify(args []string) {
 
 	if *proofPath == "" {
 		fmt.Fprintln(os.Stderr, "cred-verify: --proof required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if *pubkeyPath == "" {
 		fmt.Fprintln(os.Stderr, "cred-verify: --pubkey required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	body, rerr := readRawPEM(*proofPath, lblHcredProof)
@@ -4454,20 +4500,20 @@ func cmdCredVerify(args []string) {
 	// (TODO #383 stage 3); same text in all CLIs.
 	if proofN != pubN {
 		fmt.Fprintf(os.Stderr, "cred-verify: proof n is %d, public key n is %d\n", proofN, pubN)
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	msgBytes := []byte(*msg)
 	okProof := HcredVerify(mPoly, cPoly, seedH, syndr, proof, pubN, r, msgBytes)
 	if !okProof {
 		fmt.Println("Verification FAILED (proof)")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	if *credPath != "" {
 		if *issuerPath == "" {
 			fmt.Fprintln(os.Stderr, "cred-verify: --cred requires --issuer (hpks-stern public key)")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		_, credInts, cerr := readPEMInts(*credPath)
 		if cerr != nil {
@@ -4489,12 +4535,12 @@ func cmdCredVerify(args []string) {
 		}
 		if issLabel != lblHpksSternPub && issLabel != lblHpkeSternPub {
 			fmt.Fprintf(os.Stderr, "cred-verify: --issuer must be an hpks-stern or hpke-stern public key, got %q\n", issLabel)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		issuerN := sternWireN(issInts[2], "cred-verify")
 		if credN != issuerN { // panicked in the Stern verifier (TODO #383 stage 3)
 			fmt.Fprintf(os.Stderr, "cred-verify: credential n is %d, issuer key n is %d\n", credN, issuerN)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		var okCred bool
 		if SternIsLong(issuerN) {
@@ -4508,7 +4554,7 @@ func cmdCredVerify(args []string) {
 		}
 		if !okCred {
 			fmt.Println("Verification FAILED (credential)")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		fmt.Println("Credential OK")
 	}
@@ -4527,7 +4573,7 @@ func retiredHpkeStern(sub, algo string) {
 		fmt.Fprintf(os.Stderr, "%s: --algo hpke-stern was removed in v20.0.0 (TODO #413): "+
 			"its ciphertext carried the error vector, so anyone could decrypt it; "+
 			"use --algo hpke-stern-kem\n", sub)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -4545,7 +4591,7 @@ func symCtTagOK(algo string, ctInts [][]byte) int {
 	items := [3]int{3, 4, 5}
 	fail := func(format string, a ...interface{}) {
 		fmt.Fprintf(os.Stderr, "dec: "+format+"\n", a...)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if len(ctInts) < 1 {
 		fail("empty ciphertext")
@@ -4588,7 +4634,7 @@ func warnNoIntegrity(sub, algo string, authenticated bool) {
 }
 
 func cmdEnc(args []string) {
-	fs := flag.NewFlagSet("enc", flag.ExitOnError)
+	fs := flag.NewFlagSet("enc", flag.ContinueOnError)
 	algo   := fs.String("algo", "", "Encryption algorithm")
 	key    := fs.String("key", "", "Key file (symmetric algos and HPKE enc uses --pubkey)")
 	pubkey := fs.String("pubkey", "", "Recipient public key file (asymmetric algos)")
@@ -4602,7 +4648,7 @@ func cmdEnc(args []string) {
 
 	if *algo == "" {
 		fmt.Fprintln(os.Stderr, "enc: --algo required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	aeadFlagsOK("enc", *algo, isSet(fs, "ad"), isSet(fs, "aead"))
 	warnNoIntegrity("enc", *algo, *aead)
@@ -4619,7 +4665,7 @@ func cmdEnc(args []string) {
 		dplexV3 := *algo == "hske-duplex3"
 		if *key == "" {
 			fmt.Fprintf(os.Stderr, "enc: --key required for %s\n", *algo)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		keyInt, n, err := loadKey(*key)
 		if err != nil {
@@ -4627,7 +4673,7 @@ func cmdEnc(args []string) {
 		}
 		if n != 256 {
 			fmt.Fprintf(os.Stderr, "enc: %s requires a 256-bit key\n", *algo)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		K := NewBitArray(n, keyInt)
 		nonce := NewRandBitArray(n)
@@ -4649,7 +4695,7 @@ func cmdEnc(args []string) {
 		// TODO #444: format tag 5, SEQ(5, steps, E, nbits).
 		if *key == "" {
 			fmt.Fprintln(os.Stderr, "enc: --key required for hske-otp")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		keyInt, n, err := loadKey(*key)
 		if err != nil {
@@ -4675,7 +4721,7 @@ func cmdEnc(args []string) {
 	case "hske", "hske-nla1", "hske-nla2", "hske-nla3":
 		if *key == "" {
 			fmt.Fprintf(os.Stderr, "enc: --key required for %s\n", *algo)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		keyInt, n, err := loadKey(*key)
 		if err != nil {
@@ -4700,7 +4746,7 @@ func cmdEnc(args []string) {
 				// HSKE-NL-AEAD (TODO #95): format tag 2 with auth tag
 				if n != 256 {
 					fmt.Fprintln(os.Stderr, "enc: --aead requires a 256-bit key")
-					os.Exit(1)
+					hkxExit(1)
 				}
 				ct, authTag := HskeNlAeadEncrypt(K, nonce, []byte(*ad), msgPad(inBytes, nb))
 				pem, err = encodeSymCTTag("hske-nla1", new(big.Int).SetBytes(ct), n,
@@ -4709,7 +4755,7 @@ func cmdEnc(args []string) {
 			}
 			if isSet(fs, "ad") {
 				fmt.Fprintln(os.Stderr, "enc: --ad requires --aead")
-				os.Exit(1)
+				hkxExit(1)
 			}
 			nla1WidthOK(n, "enc", "key")
 			E     := HskeNlA1Encrypt(P, K, nonce)
@@ -4733,7 +4779,7 @@ func cmdEnc(args []string) {
 			}
 			if isSet(fs, "ad") {
 				fmt.Fprintln(os.Stderr, "enc: --ad requires --aead")
-				os.Exit(1)
+				hkxExit(1)
 			}
 			E := NlFscxRevolveV3(P, K, 5*n/8)
 			pem, err = encodeSymCT("hske-nla3", E.BigInt(), n, nil)
@@ -4748,7 +4794,7 @@ func cmdEnc(args []string) {
 	case "hpke", "hpke-nl", "hpke-nl3":
 		if *pubkey == "" {
 			fmt.Fprintf(os.Stderr, "enc: --pubkey required for %s\n", *algo)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		_, theirInts, err := readPEMInts(*pubkey)
 		if err != nil {
@@ -4804,7 +4850,7 @@ func cmdEnc(args []string) {
 	case "hpke-stern-kem":
 		if *pubkey == "" {
 			fmt.Fprintln(os.Stderr, "enc: --pubkey required for hpke-stern-kem")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		_, theirInts, err := readPEMInts(*pubkey)
 		if err != nil {
@@ -4827,7 +4873,7 @@ func cmdEnc(args []string) {
 	case "hpke-rnl-kem":
 		if *pubkey == "" {
 			fmt.Fprintln(os.Stderr, "enc: --pubkey required for hpke-rnl-kem")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		_, theirInts, err := readPEMInts(*pubkey)
 		if err != nil {
@@ -4851,14 +4897,14 @@ func cmdEnc(args []string) {
 
 	default:
 		fmt.Fprintf(os.Stderr, "enc: unsupported algorithm %q\n", *algo)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
 // ── dec ───────────────────────────────────────────────────────────────────────
 
 func cmdDec(args []string) {
-	fs := flag.NewFlagSet("dec", flag.ExitOnError)
+	fs := flag.NewFlagSet("dec", flag.ContinueOnError)
 	algo := fs.String("algo", "", "Decryption algorithm")
 	key  := fs.String("key", "", "Key or private key file")
 	in   := fs.String("in", "-", "Ciphertext PEM input file")
@@ -4870,7 +4916,7 @@ func cmdDec(args []string) {
 
 	if *algo == "" {
 		fmt.Fprintln(os.Stderr, "dec: --algo required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	aeadFlagsOK("dec", *algo, isSet(fs, "ad"), false)
 	// hske-nla1's integrity is the ciphertext's (format tag 2): warned below.
@@ -4882,7 +4928,7 @@ func cmdDec(args []string) {
 		dplexV3 := *algo == "hske-duplex3"
 		if *key == "" {
 			fmt.Fprintf(os.Stderr, "dec: --key required for %s\n", *algo)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		keyInt, keyBits, err := loadKey(*key)
 		if err != nil {
@@ -4900,7 +4946,7 @@ func cmdDec(args []string) {
 		if len(ctInts) < 6 || bytesToInt(ctInts[0]) != wantFmt {
 			fmt.Fprintf(os.Stderr, "dec: not a V%d-Duplex (format %d) ciphertext\n",
 				wantFmt-1, wantFmt)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		n := bytesToInt(ctInts[5])
 		sym256OK(n, "dec "+*algo, "ciphertext")
@@ -4925,7 +4971,7 @@ func cmdDec(args []string) {
 		if len(payload) > ctLen {
 			fmt.Fprintf(os.Stderr, "dec: V%d-Duplex ciphertext declares %d bytes "+
 				"but carries %d\n", wantFmt-1, ctLen, len(payload))
-			os.Exit(1)
+			hkxExit(1)
 		}
 		ct := make([]byte, ctLen)
 		if ctLen > 0 {
@@ -4942,7 +4988,7 @@ func cmdDec(args []string) {
 		if !ok {
 			fmt.Fprintln(os.Stderr, "dec: authentication tag mismatch — "+
 				"ciphertext corrupt, wrong key, or wrong --ad")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		if err := writeBytes(*out, pt); err != nil {
 			die("dec", err)
@@ -4953,7 +4999,7 @@ func cmdDec(args []string) {
 		// TODO #444: format tag 5, SEQ(5, steps, E, nbits).
 		if *key == "" {
 			fmt.Fprintln(os.Stderr, "dec: --key required for hske-otp")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		keyInt, keyBits, err := loadKey(*key)
 		if err != nil {
@@ -4967,7 +5013,7 @@ func cmdDec(args []string) {
 		if len(ctInts) != 4 || bytesToInt(ctInts[0]) != 5 {
 			fmt.Fprintln(os.Stderr, "dec: not an hske-otp ciphertext (format tag 5); "+
 				"use the --algo that produced it")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		n := wireInt(ctInts[3], "n", "dec")
 		sym256OK(n, "dec hske-otp", "ciphertext")
@@ -4981,7 +5027,7 @@ func cmdDec(args []string) {
 	case "hske", "hske-nla1", "hske-nla2", "hske-nla3":
 		if *key == "" {
 			fmt.Fprintf(os.Stderr, "dec: --key required for %s\n", *algo)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		keyInt, keyBits, err := loadKey(*key)
 		if err != nil {
@@ -5012,7 +5058,7 @@ func cmdDec(args []string) {
 			if !ok {
 				fmt.Fprintln(os.Stderr, "dec: authentication tag mismatch — "+
 					"ciphertext corrupt, wrong key, or wrong --ad")
-				os.Exit(1)
+				hkxExit(1)
 			}
 			if err := writeBytes(*out, pt); err != nil {
 				die("dec", err)
@@ -5022,7 +5068,7 @@ func cmdDec(args []string) {
 		if fmtTag == 2 {
 			if *algo != "hske-nla1" {
 				fmt.Fprintln(os.Stderr, "dec: AEAD ciphertext requires --algo hske-nla1 or hske-nla3")
-				os.Exit(1)
+				hkxExit(1)
 			}
 			if len(ctInts) != 5 {
 				die("dec", checkDerItemsExact(lblCT, ctInts, 5))
@@ -5037,7 +5083,7 @@ func cmdDec(args []string) {
 			if !ok {
 				fmt.Fprintln(os.Stderr, "dec: authentication tag mismatch — "+
 					"ciphertext corrupt, wrong key, or wrong --ad")
-				os.Exit(1)
+				hkxExit(1)
 			}
 			if err := writeBytes(*out, pt); err != nil {
 				die("dec", err)
@@ -5077,12 +5123,12 @@ func cmdDec(args []string) {
 			if isSet(fs, "ad") {
 				fmt.Fprintln(os.Stderr, "dec: --ad given, but this hske-nla1 ciphertext "+
 					"is not an AEAD one (it has no tag to bind it to)")
-				os.Exit(1)
+				hkxExit(1)
 			}
 			warnNoIntegrity("dec", *algo, false)
 			if nonceInt == nil {
 				fmt.Fprintln(os.Stderr, "dec: hske-nla1 ciphertext missing nonce")
-				os.Exit(1)
+				hkxExit(1)
 			}
 			nla1WidthOK(keyBits, "dec", "key")
 			nla1WidthOK(n, "dec", "ciphertext")
@@ -5100,7 +5146,7 @@ func cmdDec(args []string) {
 			if isSet(fs, "ad") {
 				fmt.Fprintln(os.Stderr, "dec: --ad given, but this hske-nla3 ciphertext "+
 					"is not an AEAD one (it has no tag to bind it to)")
-				os.Exit(1)
+				hkxExit(1)
 			}
 			warnNoIntegrity("dec", *algo, false)
 			// no key check: v3 has no weak class (TODO #255)
@@ -5113,7 +5159,7 @@ func cmdDec(args []string) {
 	case "hpke", "hpke-nl", "hpke-nl3":
 		if *key == "" {
 			fmt.Fprintf(os.Stderr, "dec: --key required for %s\n", *algo)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		_, ourInts, err := readPEMInts(*key)
 		if err != nil {
@@ -5156,7 +5202,7 @@ func cmdDec(args []string) {
 	case "hpke-stern-kem":
 		if *key == "" {
 			fmt.Fprintln(os.Stderr, "dec: --key required for hpke-stern-kem")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		_, ourInts, err := readPEMInts(*key)
 		if err != nil {
@@ -5181,7 +5227,7 @@ func cmdDec(args []string) {
 	case "hpke-rnl-kem":
 		if *key == "" {
 			fmt.Fprintln(os.Stderr, "dec: --key required for hpke-rnl-kem")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		_, ourInts, err := readPEMInts(*key)
 		if err != nil {
@@ -5210,14 +5256,14 @@ func cmdDec(args []string) {
 
 	default:
 		fmt.Fprintf(os.Stderr, "dec: unsupported algorithm %q\n", *algo)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
 // ── sign ──────────────────────────────────────────────────────────────────────
 
 func cmdSign(args []string) {
-	fs := flag.NewFlagSet("sign", flag.ExitOnError)
+	fs := flag.NewFlagSet("sign", flag.ContinueOnError)
 	algo   := fs.String("algo", "", "Signature algorithm (hpks|hpks-nl|hpks-stern)")
 	key    := fs.String("key", "", "Private key file")
 	in     := fs.String("in", "-", "Message input file")
@@ -5236,7 +5282,7 @@ func cmdSign(args []string) {
 
 	if *algo == "" || *key == "" {
 		fmt.Fprintln(os.Stderr, "sign: --algo and --key required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	inBytes, err := readFile(*in)
@@ -5263,7 +5309,7 @@ func cmdSign(args []string) {
 		body, rerr := readRawPEM(*key, lblZkpNlPriv)
 		if rerr != nil {
 			fmt.Fprintf(os.Stderr, "sign nl-zkboo: %v\n", rerr)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		A, B, y, zkpN, derr := decodeZkpNlPriv(body)
 		if derr != nil {
@@ -5285,7 +5331,7 @@ func cmdSign(args []string) {
 		body, rerr := readRawPEM(*key, lblZkpNlPriv)
 		if rerr != nil {
 			fmt.Fprintf(os.Stderr, "sign nl-zkbpp: %v\n", rerr)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		A, B, y, zkpN, derr := decodeZkpNlPriv(body)
 		if derr != nil {
@@ -5383,7 +5429,7 @@ func cmdSign(args []string) {
 		fmt.Fprintln(os.Stderr, "WARNING: Stern-F at N=256 provides only ~24-38 bits of security (demo parameters); the 128-bit set is N=2304 (genpkey --level 128). Do not use for production.")
 		if *ring == "" {
 			fmt.Fprintln(os.Stderr, "hpks-ring sign: --ring (comma-separated member public keys) required")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		n := sternWireN(ourInts[2], "sign")
 		e := sternLField(ourInts[0], n, "e", "sign")
@@ -5397,7 +5443,7 @@ func cmdSign(args []string) {
 		members, ringN := loadRing(*ring)
 		if ringN != n {
 			fmt.Fprintf(os.Stderr, "hpks-ring sign: signer n=%d != ring n=%d\n", n, ringN)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		// The signer's own public key, matched by seed AND syndrome.
 		j := -1
@@ -5410,7 +5456,7 @@ func cmdSign(args []string) {
 		if j < 0 {
 			fmt.Fprintln(os.Stderr, "hpks-ring sign: signer's public key is not in --ring "+
 				"(run pkey --pubout on the signer key and include it)")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		rsig, err := HpksSternRingSign(msgPad(inBytes, 32), e, j, members, n, sternRounds)
 		if err != nil {
@@ -5425,7 +5471,7 @@ func cmdSign(args []string) {
 		if wotsIsUsed(*key) {
 			fmt.Fprintln(os.Stderr, "sign: this HPKS-WOTS key was already used — WOTS keys "+
 				"are ONE-TIME. Generate a fresh key (genpkey --algo hpks-wots).")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		seed := fitBytes(ourInts[0], 32, "WOTS seed", "sign")
 		var leafIdx uint32
@@ -5447,7 +5493,7 @@ func cmdSign(args []string) {
 		}
 		if label != lblHpksXmssPriv {
 			fmt.Fprintf(os.Stderr, "sign: expected HPKS-XMSS private key, got %q\n", label)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		seed := fitBytes(xmssInts[0], 32, "XMSS seed", "sign")
 		h := bounded(wireInt(xmssInts[1], "XMSS height", "sign"), 1, xmssMaxH,
@@ -5464,7 +5510,7 @@ func cmdSign(args []string) {
 		if leafIdx >= numLeaves {
 			fmt.Fprintf(os.Stderr, "sign: XMSS key exhausted (%d leaves used). Generate a new key.\n",
 				numLeaves)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		xmssWriteIdx(*key, leafIdx+1) // TODO #417: consume the leaf before its signature exists
 		sig, serr := HpksXmssSign(inBytes, kp, leafIdx)
@@ -5484,7 +5530,7 @@ func cmdSign(args []string) {
 		nd, e5 := derIntSmall(256)
 		if e1 != nil || e2 != nil || e3 != nil || e4 != nil || e5 != nil {
 			fmt.Fprintln(os.Stderr, "sign: DER encode error")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		seq, e6 := DerSeqEnc(ld, sd, pd, hd, nd)
 		if e6 != nil {
@@ -5499,14 +5545,14 @@ func cmdSign(args []string) {
 
 	default:
 		fmt.Fprintf(os.Stderr, "sign: unsupported algorithm %q\n", *algo)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
 // ── verify ────────────────────────────────────────────────────────────────────
 
 func cmdVerify(args []string) {
-	fs := flag.NewFlagSet("verify", flag.ExitOnError)
+	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	algo   := fs.String("algo", "", "Signature algorithm")
 	pubkey := fs.String("pubkey", "", "Public key file")
 	in     := fs.String("in", "-", "Message input file")
@@ -5522,11 +5568,11 @@ func cmdVerify(args []string) {
 
 	if *algo == "" || *sig == "" {
 		fmt.Fprintln(os.Stderr, "verify: --algo and --sig required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if *algo != "hpks-t" && *algo != "hpks-ring" && *pubkey == "" {
 		fmt.Fprintln(os.Stderr, "verify: --pubkey required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	inBytes, err := readFile(*in)
@@ -5541,26 +5587,26 @@ func cmdVerify(args []string) {
 	if *algo == "hpks-ring" {
 		if *ring == "" {
 			fmt.Fprintln(os.Stderr, "hpks-ring verify: --ring (comma-separated member public keys) required")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		members, n := loadRing(*ring)
 		rsig, sigN, sigK, sigRounds := decodeRingSig(*sig)
 		requireRounds(sigRounds, minRounds, "hpks-ring signature", "verify")
 		if sigN != n {
 			fmt.Fprintf(os.Stderr, "hpks-ring verify: signature n=%d != ring n=%d\n", sigN, n)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		if sigK != len(members) {
 			fmt.Fprintf(os.Stderr, "hpks-ring verify: signature ring size %d != %d provided members\n",
 				sigK, len(members))
-			os.Exit(1)
+			hkxExit(1)
 		}
 		if HpksSternRingVerify(msgPad(inBytes, 32), rsig, members, n, sigRounds) {
 			fmt.Println("Signature OK")
-			os.Exit(0)
+			hkxExit(0)
 		}
 		fmt.Println("Verification FAILED")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	// hpks-t: checked against --pubkey's group (TODO #412), in cmdThresholdVerify.
@@ -5583,7 +5629,7 @@ func cmdVerify(args []string) {
 		pubBody, rerr := readRawPEM(*pubkey, lblZkpNlPub)
 		if rerr != nil {
 			fmt.Fprintf(os.Stderr, "verify nl-zkboo: %v\n", rerr)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		B, y, zkpN, derr := decodeZkpNlPub(pubBody)
 		if derr != nil {
@@ -5592,7 +5638,7 @@ func cmdVerify(args []string) {
 		proofBody, perr := readRawPEM(*sig, lblZkpNlProof)
 		if perr != nil {
 			fmt.Fprintf(os.Stderr, "verify nl-zkboo: %v\n", perr)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		// TODO #408: a proof over another n is not about this key, and its
 		// fields are sized from its own n, so compare before reading them.
@@ -5613,10 +5659,10 @@ func cmdVerify(args []string) {
 		requireRounds(len(proof), minRounds, "nl-zkboo proof", "verify")
 		if ZkpNlVerify(B, y, zkpN, len(proof), msgPad(inBytes, 32), proof) {
 			fmt.Println("Signature OK")
-			os.Exit(0)
+			hkxExit(0)
 		} else {
 			fmt.Println("Verification FAILED")
-			os.Exit(1)
+			hkxExit(1)
 		}
 	}
 
@@ -5625,7 +5671,7 @@ func cmdVerify(args []string) {
 		pubBody, rerr := readRawPEM(*pubkey, lblZkpNlPub)
 		if rerr != nil {
 			fmt.Fprintf(os.Stderr, "verify nl-zkbpp: %v\n", rerr)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		B, y, zkpN, derr := decodeZkpNlPub(pubBody)
 		if derr != nil {
@@ -5634,7 +5680,7 @@ func cmdVerify(args []string) {
 		proofBody, perr := readRawPEM(*sig, lblZkpNlPpSig)
 		if perr != nil {
 			fmt.Fprintf(os.Stderr, "verify nl-zkbpp: %v\n", perr)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		// TODO #408: a proof over another n is not about this key, and its
 		// fields are sized from its own n, so compare before reading them.
@@ -5650,10 +5696,10 @@ func cmdVerify(args []string) {
 		requireRounds(len(proof), minRounds, "nl-zkbpp proof", "verify")
 		if ZkpNlVerifypp(B, y, zkpN, len(proof), msgPad(inBytes, 32), proof) {
 			fmt.Println("Signature OK")
-			os.Exit(0)
+			hkxExit(0)
 		} else {
 			fmt.Println("Verification FAILED")
-			os.Exit(1)
+			hkxExit(1)
 		}
 	}
 
@@ -5672,7 +5718,7 @@ func cmdVerify(args []string) {
 		proofBody, perr := readRawPEM(*sig, lblZkpRnlProof)
 		if perr != nil {
 			fmt.Fprintf(os.Stderr, "verify rnl-sigma: %v\n", perr)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		w, c, z, prfN, derr := decodeZkpRnlProof(proofBody)
 		if derr != nil {
@@ -5685,10 +5731,10 @@ func cmdVerify(args []string) {
 		}
 		if RnlSigmaVerify(zkpM, zkpCp, zkpN, msgPad(inBytes, 32), w, c, z) {
 			fmt.Println("Signature OK")
-			os.Exit(0)
+			hkxExit(0)
 		} else {
 			fmt.Println("Verification FAILED")
-			os.Exit(1)
+			hkxExit(1)
 		}
 
 	case "hpks", "hpks-nl":
@@ -5724,7 +5770,7 @@ func cmdVerify(args []string) {
 		lhs := GfMul(GfPow(GfGenBA(n), NewBitArray(n, sInt)), GfPow(pub, eV))
 		if lhs.BigInt().Cmp(R) != 0 {
 			fmt.Println("Verification FAILED")
-			os.Exit(1)
+			hkxExit(1)
 		}
 		// TODO #372: the stored challenge is part of the signature's bytes, so
 		// one that is not the recomputed e is a second encoding of the same
@@ -5740,7 +5786,7 @@ func cmdVerify(args []string) {
 			die("verify", errors.New("signature scalar s is not below the order of g (rejected: non-canonical signature)"))
 		}
 		fmt.Println("Signature OK")
-		os.Exit(0)
+		hkxExit(0)
 
 	case "hpks-stern":
 		fmt.Fprintln(os.Stderr, "WARNING: Stern-F at N=256 provides only ~24-38 bits of security (demo parameters); the 128-bit set is N=2304 (genpkey --level 128). Do not use for production.")
@@ -5775,10 +5821,10 @@ func cmdVerify(args []string) {
 		}
 		if ok {
 			fmt.Println("Signature OK")
-			os.Exit(0)
+			hkxExit(0)
 		} else {
 			fmt.Println("Verification FAILED")
-			os.Exit(1)
+			hkxExit(1)
 		}
 
 	case "hpks-xmss":
@@ -5801,10 +5847,10 @@ func cmdVerify(args []string) {
 		}
 		if HpksXmssVerify(inBytes, sig, root) {
 			fmt.Println("Signature OK")
-			os.Exit(0)
+			hkxExit(0)
 		} else {
 			fmt.Println("Verification FAILED")
-			os.Exit(1)
+			hkxExit(1)
 		}
 
 	case "hpks-wots":
@@ -5816,15 +5862,15 @@ func cmdVerify(args []string) {
 		sigArr := wotsBlobUnpack(sigInts[0])
 		if HpksWotsVerify(inBytes, sigArr, pk) {
 			fmt.Println("Signature OK")
-			os.Exit(0)
+			hkxExit(0)
 		} else {
 			fmt.Println("Verification FAILED")
-			os.Exit(1)
+			hkxExit(1)
 		}
 
 	default:
 		fmt.Fprintf(os.Stderr, "verify: unsupported algorithm %q\n", *algo)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -5853,7 +5899,7 @@ const (
 )
 
 func cmdEncfile(args []string) {
-	fs := flag.NewFlagSet("encfile", flag.ExitOnError)
+	fs := flag.NewFlagSet("encfile", flag.ContinueOnError)
 	algo := fs.String("algo", "hske-nla1", "Encryption algorithm (hske-nla1)")
 	key  := fs.String("key", "", "Session key file")
 	in   := fs.String("in", "-", "Plaintext input file")
@@ -5862,11 +5908,11 @@ func cmdEncfile(args []string) {
 
 	if *algo != "hske-nla1" {
 		fmt.Fprintf(os.Stderr, "encfile: unsupported algorithm %q\n", *algo)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if *key == "" {
 		fmt.Fprintln(os.Stderr, "encfile: --key required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	keyInt, nbits, err := loadKey(*key)
@@ -5875,7 +5921,7 @@ func cmdEncfile(args []string) {
 	}
 	if nbits != 256 {
 		fmt.Fprintf(os.Stderr, "encfile: key must be 256-bit; got %d-bit\n", nbits)
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	plaintext, err := readFile(*in)
@@ -5936,7 +5982,7 @@ func cmdEncfile(args []string) {
 }
 
 func cmdDecfile(args []string) {
-	fs := flag.NewFlagSet("decfile", flag.ExitOnError)
+	fs := flag.NewFlagSet("decfile", flag.ContinueOnError)
 	algo := fs.String("algo", "hske-nla1", "Decryption algorithm (hske-nla1)")
 	key  := fs.String("key", "", "Session key file")
 	in   := fs.String("in", "-", "Input .hkx file")
@@ -5945,11 +5991,11 @@ func cmdDecfile(args []string) {
 
 	if *algo != "hske-nla1" {
 		fmt.Fprintf(os.Stderr, "decfile: unsupported algorithm %q\n", *algo)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if *key == "" {
 		fmt.Fprintln(os.Stderr, "decfile: --key required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	keyInt, nbits, err := loadKey(*key)
@@ -5958,7 +6004,7 @@ func cmdDecfile(args []string) {
 	}
 	if nbits != 256 {
 		fmt.Fprintf(os.Stderr, "decfile: key must be 256-bit; got %d-bit\n", nbits)
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	raw, err := readFile(*in)
@@ -5969,15 +6015,15 @@ func cmdDecfile(args []string) {
 	// Validate header
 	if len(raw) < hkxMinSize {
 		fmt.Fprintln(os.Stderr, "decfile: file too short to be a valid .hkx container")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if string(raw[:4]) != hkxMagic {
 		fmt.Fprintf(os.Stderr, "decfile: invalid magic %q (expected %q)\n", raw[:4], hkxMagic)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if raw[4] != hkxAlgoNLA1 {
 		fmt.Fprintf(os.Stderr, "decfile: unsupported algo byte 0x%02x\n", raw[4])
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	// Bound the wire length by the file before converting it: a value past
@@ -5985,7 +6031,7 @@ func cmdDecfile(args []string) {
 	ptLen64  := binary.BigEndian.Uint64(raw[5:13])
 	if ptLen64 > uint64(len(raw)) {
 		fmt.Fprintln(os.Stderr, "decfile: file truncated (ciphertext blocks or auth tag missing)")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	ptLen    := int(ptLen64)
 	nonceBuf := raw[13:45]
@@ -5994,12 +6040,12 @@ func cmdDecfile(args []string) {
 
 	if len(raw) < ctEnd+hkxBlock {
 		fmt.Fprintln(os.Stderr, "decfile: file truncated (ciphertext blocks or auth tag missing)")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	// TODO #368: exactly one encoding per file -- nothing after the tag.
 	if len(raw) > ctEnd+hkxBlock {
 		fmt.Fprintf(os.Stderr, "decfile: %d bytes after the auth tag\n", len(raw)-ctEnd-hkxBlock)
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	ctBytes   := raw[hkxHdrSize:ctEnd]
@@ -6025,7 +6071,7 @@ func cmdDecfile(args []string) {
 
 	if subtle.ConstantTimeCompare(tagStored, tagComputed) != 1 {
 		fmt.Fprintln(os.Stderr, "decfile: authentication tag mismatch — file corrupt or wrong key")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	// Decrypt and trim to exact plaintext length
@@ -6055,7 +6101,7 @@ func cmdDecfile(args []string) {
 func block32OK(cmd string, data []byte) {
 	if len(data) != 32 {
 		fmt.Fprintf(os.Stderr, "%s: --in must be exactly 32 bytes (one block), got %d\n", cmd, len(data))
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -6074,7 +6120,7 @@ func fpeRenamed() {
 			"32 bytes in and 32 raw bytes out.  The construction is unchanged, so "+
 			"`twk --context STR` reproduces and decrypts every ciphertext `fpe` wrote "+
 			"(pass --v3 if the original did); `fpe` with no --context is `twk --context \"\"`.")
-	os.Exit(1)
+	hkxExit(1)
 }
 
 // ── twk (78.B) ───────────────────────────────────────────────────────────────
@@ -6093,7 +6139,7 @@ func decRangeArg(s string, lo, hi uint64, cmd, flagName string) uint64 {
 	if !ok || err != nil || v < lo || v > hi {
 		fmt.Fprintf(os.Stderr, "%s: %s must be a decimal integer from %d to %d, got '%s'\n",
 			cmd, flagName, lo, hi, s)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	return v
 }
@@ -6111,13 +6157,13 @@ func numFlag(fs *flag.FlagSet, name string, val *string, lo, hi uint64, deflt in
 	if v > math.MaxInt32 {
 		fmt.Fprintf(os.Stderr, "%s: --%s: internal error: bound %d exceeds int32\n",
 			fs.Name(), name, hi)
-		os.Exit(2)
+		hkxExit(2)
 	}
 	return int(v)
 }
 
 func cmdTwk(args []string) {
-	fs      := flag.NewFlagSet("twk", flag.ExitOnError)
+	fs      := flag.NewFlagSet("twk", flag.ContinueOnError)
 	keyPath := fs.String("key",     "",  "Session key PEM")
 	ctx     := fs.String("context", "",  "Context string (tweak) of any length -- the former `fpe` (TODO #443)")
 	sector  := fs.String("sector",  "0", "Sector number (decimal, 0 to 2^64-1)")
@@ -6133,11 +6179,11 @@ func cmdTwk(args []string) {
 	// TODO #377: both mode flags used to encrypt; Python and Java refused.
 	if *doEnc == *doDec {
 		fmt.Fprintln(os.Stderr, "twk: exactly one of --encrypt or --decrypt required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if *keyPath == "" {
 		fmt.Fprintln(os.Stderr, "twk: --key required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	// TODO #443: --context is the former `fpe` tweak.  Its own tag (0x20, 0x22
 	// under --v3) and its own derivation, so it is a DIFFERENT permutation from
@@ -6150,7 +6196,7 @@ func cmdTwk(args []string) {
 			"twk: --context takes neither --sector nor --bidx (TODO #443): they are "+
 				"separate tweak forms under separate tags, so no one value of the tweak "+
 				"could serve both")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	// TODO #375: the tweak is sector_be64 || bidx_be32.  fs.Uint then
 	// uint32(*bidx) wrapped --bidx mod 2^32, so --bidx 4294967296 encrypted
@@ -6159,7 +6205,7 @@ func cmdTwk(args []string) {
 	bidxU := decRangeArg(*bidx, 0, math.MaxUint32, "twk", "--bidx")
 	if bidxU > math.MaxUint32 { // TODO #394: unreachable; states the bound at the conversion
 		fmt.Fprintln(os.Stderr, "twk: --bidx: internal error: exceeds 2^32-1")
-		os.Exit(2)
+		hkxExit(2)
 	}
 	bidxV := uint32(bidxU)
 	keyBig, keyBits, err := loadKey(*keyPath)
@@ -6212,11 +6258,11 @@ func oprfWire(where, path, label, what string, nIdx int) ([]*big.Int, int) {
 	}
 	if got != label {
 		fmt.Fprintf(os.Stderr, "%s: expected %s PEM, got %q\n", where, what, got)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if len(ints) <= nIdx {
 		fmt.Fprintf(os.Stderr, "%s: malformed %s PEM\n", where, what)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	n := gfWidth(wireInt(ints[nIdx], "n", label), label)
 	vals := make([]*big.Int, nIdx)
@@ -6233,14 +6279,14 @@ func oprfDer(where string, n int, vals ...*big.Int) []byte {
 		d, e := derIntBig(v, n/8)
 		if e != nil {
 			fmt.Fprintf(os.Stderr, "%s: DER encode error\n", where)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		items = append(items, d)
 	}
 	nDer, e := derIntSmall(n)
 	if e != nil {
 		fmt.Fprintf(os.Stderr, "%s: DER encode error\n", where)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	seq, e := DerSeqEnc(append(items, nDer)...)
 	if e != nil {
@@ -6250,21 +6296,21 @@ func oprfDer(where string, n int, vals ...*big.Int) []byte {
 }
 
 func cmdOprfBlind(args []string) {
-	fs    := flag.NewFlagSet("oprf-blind", flag.ExitOnError)
+	fs    := flag.NewFlagSet("oprf-blind", flag.ContinueOnError)
 	inF   := fs.String("in", "", "Input bytes file (- for stdin)")
 	bitsF := fs.Int("bits", 256, "GF(2^n) width: 32, 64, 128 or 256; the server key's n (TODO #385)")
 	outF  := fs.String("out", "-", "Output OPRF CLIENT STATE PEM")
 	parseArgs(fs, args)
 	if *inF == "" {
 		fmt.Fprintln(os.Stderr, "oprf-blind: --in required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	n := *bitsF
 	switch n {
 	case 32, 64, 128, 256:
 	default:
 		fmt.Fprintf(os.Stderr, "oprf-blind: --bits must be 32, 64, 128 or 256, got %d\n", n)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	data, err := readFile(*inF)
 	if err != nil {
@@ -6280,7 +6326,7 @@ func cmdOprfBlind(args []string) {
 }
 
 func cmdOprfEval(args []string) {
-	fs    := flag.NewFlagSet("oprf-eval", flag.ExitOnError)
+	fs    := flag.NewFlagSet("oprf-eval", flag.ContinueOnError)
 	keyF  := fs.String("key", "", "OPRF PRIVATE KEY PEM (server key)")
 	inF   := fs.String("in", "", "OPRF CLIENT STATE PEM")
 	outF  := fs.String("out", "-", "Output OPRF EVALUATION PEM")
@@ -6288,11 +6334,11 @@ func cmdOprfEval(args []string) {
 	checkKeyLabels("oprf-eval", fs) // TODO #366
 	if *keyF == "" {
 		fmt.Fprintln(os.Stderr, "oprf-eval: --key required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if *inF == "" {
 		fmt.Fprintln(os.Stderr, "oprf-eval: --in required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	/* Server key: SEQUENCE(INTEGER(k), INTEGER(n)) */
 	kv, kn := oprfWire("oprf-eval", *keyF, lblOprfPriv, "OPRF PRIVATE KEY", 1)
@@ -6300,7 +6346,7 @@ func cmdOprfEval(args []string) {
 	sv, sn := oprfWire("oprf-eval", *inF, lblOprfState, "OPRF CLIENT STATE", 2)
 	if sn != kn {
 		fmt.Fprintf(os.Stderr, "oprf-eval: client state n is %d, key n is %d\n", sn, kn)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	beta := OprfEval(sv[1], kv[0], kn)
 	if err := writeString(*outF, PemWrap(lblOprfEval, oprfDer("oprf-eval", kn, beta))); err != nil {
@@ -6309,24 +6355,24 @@ func cmdOprfEval(args []string) {
 }
 
 func cmdOprfUnblind(args []string) {
-	fs     := flag.NewFlagSet("oprf-unblind", flag.ExitOnError)
+	fs     := flag.NewFlagSet("oprf-unblind", flag.ContinueOnError)
 	stateF := fs.String("state", "", "OPRF CLIENT STATE PEM")
 	evalF  := fs.String("eval",  "", "OPRF EVALUATION PEM")
 	outF   := fs.String("out", "-", "Output PRF hex")
 	parseArgs(fs, args)
 	if *stateF == "" {
 		fmt.Fprintln(os.Stderr, "oprf-unblind: --state required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if *evalF == "" {
 		fmt.Fprintln(os.Stderr, "oprf-unblind: --eval required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	sv, sn := oprfWire("oprf-unblind", *stateF, lblOprfState, "OPRF CLIENT STATE", 2)
 	ev, en := oprfWire("oprf-unblind", *evalF, lblOprfEval, "OPRF EVALUATION", 1)
 	if en != sn {
 		fmt.Fprintf(os.Stderr, "oprf-unblind: evaluation n is %d, client state n is %d\n", en, sn)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	F := OprfUnblind(ev[0], sv[0], sn)
 	hex := fmt.Sprintf("%0*x\n", sn/4, F)
@@ -6336,7 +6382,7 @@ func cmdOprfUnblind(args []string) {
 }
 
 func cmdPakeRegister(args []string) {
-	fs    := flag.NewFlagSet("pake-register", flag.ExitOnError)
+	fs    := flag.NewFlagSet("pake-register", flag.ContinueOnError)
 	keyF  := fs.String("key",      "", "OPRF PRIVATE KEY PEM (server key)")
 	pwF   := fs.String("password", "", "Password to register (required, non-empty)")
 	pwFileF := fs.String("password-file", "", "Read the password from FILE (- = stdin), off the command line (TODO #396)")
@@ -6346,17 +6392,22 @@ func cmdPakeRegister(args []string) {
 	checkKeyLabels("pake-register", fs) // TODO #366
 	if *keyF == "" {
 		fmt.Fprintln(os.Stderr, "pake-register: --key required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	// TODO #376: a record is never written under a password nobody chose.
 	// Before #376 an omitted or empty --password registered "demo-password".
+	// TODO #467/#469: omitted, it is asked for on a terminal, twice, as in the
+	// Python CLI; off a terminal it is still required.
 	if !isSet(fs, "password") {
-		fmt.Fprintln(os.Stderr, "pake-register: --password required")
-		os.Exit(1)
+		if !isTerminal(os.Stdin) {
+			fmt.Fprintf(os.Stderr, msgSecretRequired+"\n", "pake-register", "--password")
+			hkxExit(1)
+		}
+		*pwF = promptSecret("pake-register", "password", true)
 	}
 	if *pwF == "" {
 		fmt.Fprintln(os.Stderr, "pake-register: --password must not be empty")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	kv, kn := oprfWire("pake-register", *keyF, lblOprfPriv, "OPRF PRIVATE KEY", 1)
 	oprfKey := kv[0]
@@ -6372,7 +6423,7 @@ func cmdPakeRegister(args []string) {
 	yDer, e3 := DerIntEnc(yBuf)
 	if e1 != nil || e2 != nil || e3 != nil {
 		fmt.Fprintln(os.Stderr, "pake-register: DER encode error")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	seq, err := DerSeqEnc(saltDer, bDer, yDer)
 	if err != nil { die("pake-register", err) }
@@ -6382,7 +6433,7 @@ func cmdPakeRegister(args []string) {
 }
 
 func cmdPakeDemo(args []string) {
-	fs   := flag.NewFlagSet("pake-demo", flag.ExitOnError)
+	fs   := flag.NewFlagSet("pake-demo", flag.ContinueOnError)
 	keyF := fs.String("key",      "", "OPRF PRIVATE KEY PEM (server key)")
 	pwF  := fs.String("password", "demo-password", "Password")
 	pwFileF := fs.String("password-file", "", "Read the password from FILE (- = stdin), off the command line (TODO #396)")
@@ -6391,12 +6442,12 @@ func cmdPakeDemo(args []string) {
 	checkKeyLabels("pake-demo", fs) // TODO #366
 	if *keyF == "" {
 		fmt.Fprintln(os.Stderr, "pake-demo: --key required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	// TODO #376: omitted, the demo uses "demo-password"; given, it must be one.
 	if *pwF == "" {
 		fmt.Fprintln(os.Stderr, "pake-demo: --password must not be empty")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	kv, kn := oprfWire("pake-demo", *keyF, lblOprfPriv, "OPRF PRIVATE KEY", 1)
 	oprfKey := kv[0]
@@ -6411,14 +6462,14 @@ func cmdPakeDemo(args []string) {
 		fmt.Printf("- aPAKE login succeeded; session key: %x\n", sk)
 	} else {
 		fmt.Fprintln(os.Stderr, "+ aPAKE login failed!")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	skBad, _ := HpakeLoginDemo(rec, []byte("wrong-password"), oprfKey, kn)
 	if skBad == nil {
 		fmt.Println("- aPAKE correctly rejects wrong password")
 	} else {
 		fmt.Println("+ aPAKE accepted wrong password! (security failure)")
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -6434,7 +6485,7 @@ var errWeakV2Key = errors.New(
 
 func die(prefix string, err error) {
 	fmt.Fprintln(os.Stderr, prefix+":", err)
-	os.Exit(1)
+	hkxExit(1)
 }
 
 // cliMinVerifyRounds is the verifier's round-count floor (TODO #364).  The
@@ -6453,7 +6504,7 @@ func requireRounds(rounds, floor int, what, cmd string) {
 	fmt.Fprintf(os.Stderr, "%s: %s declares %d rounds, below the --min-rounds floor of %d "+
 		"(%d = 128-bit Fiat-Shamir soundness); pass --min-rounds %d to accept it anyway\n",
 		cmd, what, rounds, floor, cliMinVerifyRounds, rounds)
-	os.Exit(1)
+	hkxExit(1)
 }
 
 // digestValue validates --digest's value set in one place (TODO #269).
@@ -6482,7 +6533,7 @@ func digestValue(cmd string, digest *string) {
 	}
 	if *digest != "" && *digest != "hfscx-256" {
 		fmt.Fprintf(os.Stderr, "%s: unsupported --digest %q (choices: none, hfscx-256)\n", cmd, *digest)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -6491,7 +6542,9 @@ func digestValue(cmd string, digest *string) {
 // carry.  Only the notes are hand-written, so the list cannot drift from
 // dispatch again (TODO #339).
 func usage(w io.Writer) {
-	fmt.Fprint(w, "Usage: herradura_cli_go <command> [options]\n\n")
+	fmt.Fprint(w, "Usage: herradura_cli_go <command> [options]\n")
+	fmt.Fprint(w, "       herradura_cli_go shell   (or no arguments, on a terminal: the\n"+
+		"                                 interactive shell, TODO #469)\n\n")
 	fmt.Fprint(w, helpSynopsis)
 	fmt.Fprint(w, `
 Notes:
@@ -8251,7 +8304,7 @@ func checkKeyLabels(cmd string, fs *flag.FlagSet) {
 				q := strings.TrimSpace(p)
 				fmt.Fprintf(os.Stderr, "%s: %s is a passphrase-encrypted private key; decrypt it "+
 					"first with `pkey --decrypt --passphrase ... --in %s --out plain.pem`\n", where, q, q)
-				os.Exit(1)
+				hkxExit(1)
 			}
 			if label == "" ||
 				!(strings.HasSuffix(label, "PRIVATE KEY") || strings.HasSuffix(label, "PUBLIC KEY")) {
@@ -8270,7 +8323,7 @@ func checkKeyLabels(cmd string, fs *flag.FlagSet) {
 				}
 				fmt.Fprintf(os.Stderr, "%s: wrong key type: %s holds '%s'; accepted: %s\n",
 					where, r.flag, label, r.tags)
-				os.Exit(1)
+				hkxExit(1)
 			}
 		}
 	}
@@ -8323,6 +8376,7 @@ required):
                        --pubout --text
   rand                 --bytes --hex --out --personalization --reseed --seed
                        --state
+  shell                (no flags)
   sign                 --algo --digest --in --key --out --ring --rounds
                        --algo: hpks hpks-nl hpks-stern rnl-sigma nl-zkboo
                                nl-zkbpp hpks-xmss hpks-wots hpks-ring
@@ -8348,11 +8402,11 @@ func loadHpksPrivForThreshold(path string) (*big.Int, *big.Int, int) {
 	label, ints, err := readPEMInts(path)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "threshold: cannot read key %s: %v\n", path, err)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if label != lblHpksPriv && label != lblHpksNLPriv {
 		fmt.Fprintf(os.Stderr, "threshold: expected hpks or hpks-nl key, got %q\n", label)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	n    := gfWidth(wireInt(ints[2], "n", "threshold"), "threshold")
 	// TODO #388: HPKS-T (MuSig2 coefficients, aggregation, verify) is defined at
@@ -8360,7 +8414,7 @@ func loadHpksPrivForThreshold(path string) (*big.Int, *big.Int, int) {
 	// that threshold-aggregate cannot read (same message as C and Python).
 	if n != 256 {
 		fmt.Fprintf(os.Stderr, "threshold: the key is %d-bit; threshold signing runs at 256 bits only\n", n)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	priv := new(big.Int).SetBytes(fitBytes(ints[0], n/8, "private key", "threshold"))
 	pub  := new(big.Int).SetBytes(fitBytes(ints[1], n/8, "public key", "threshold"))
@@ -8481,7 +8535,7 @@ func multiValueFlags(args []string, cmd, plural, singular string) []string {
 	for i, a := range args {
 		if (a == plural || a == singular) && (i+1 == len(args) || strings.HasPrefix(args[i+1], "--")) {
 			fmt.Fprintf(os.Stderr, "%s: %s needs a value\n", cmd, a)
-			os.Exit(2)
+			hkxExit(2)
 		}
 	}
 	p := stringFlags(args, plural)
@@ -8489,7 +8543,7 @@ func multiValueFlags(args []string, cmd, plural, singular string) []string {
 	if len(p) > 0 && len(sg) > 0 {
 		fmt.Fprintf(os.Stderr, "%s: use %s or %s, not both (they name the same list, "+
 			"and mixing them leaves its order undefined)\n", cmd, plural, singular)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if len(p) > 0 {
 		return p
@@ -8498,7 +8552,7 @@ func multiValueFlags(args []string, cmd, plural, singular string) []string {
 }
 
 func cmdThresholdCommit(args []string) {
-	fs      := flag.NewFlagSet("threshold-commit", flag.ExitOnError)
+	fs      := flag.NewFlagSet("threshold-commit", flag.ContinueOnError)
 	key     := fs.String("key", "", "hpks or hpks-nl private key PEM")
 	commitOut := fs.String("commit-out", "", "Output commitment PEM")
 	nonceOut  := fs.String("nonce-out",  "", "Output nonce PEM")
@@ -8506,7 +8560,7 @@ func cmdThresholdCommit(args []string) {
 	checkKeyLabels("threshold-commit", fs) // TODO #366
 	if *key == "" || *commitOut == "" || *nonceOut == "" {
 		fmt.Fprintln(os.Stderr, "threshold-commit: --key, --commit-out, --nonce-out required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	_, pub, n := loadHpksPrivForThreshold(*key)
 	// TODO #466: two nonces per signer (MuSig2), drawn k_j1 then k_j2
@@ -8546,7 +8600,7 @@ func hpkstLoadCommits(cmd string, paths []string, n int) (R1s, R2s, pubs []*big.
 		if cerr != nil { die(cmd, cerr) }
 		if label != lblHpkstCommit || len(ints) < 3 {
 			fmt.Fprintf(os.Stderr, "%s: invalid commitment PEM: %s\n", cmd, cp)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		if len(ints) > 3 {   // TODO #371: a commitment at another width was read at ours
 			bounded(wireInt(ints[3], "commitment n", cmd), n, n, "commitment n", cmd)
@@ -8576,7 +8630,7 @@ func hpkstSessionNonce(R1s, R2s []*big.Int, cAgg *big.Int, msg *BitArray, n int)
 func cmdThresholdAggregate(args []string) {
 	commitPaths := multiValueFlags(args, "threshold-aggregate", "--commits", "--commit")
 
-	fs     := flag.NewFlagSet("threshold-aggregate", flag.ExitOnError)
+	fs     := flag.NewFlagSet("threshold-aggregate", flag.ContinueOnError)
 	in     := fs.String("in", "-", "Message input file")
 	out    := fs.String("out", "-", "Output aggregate PEM")
 	digest := fs.String("digest", "", "Pre-hash: hfscx-256 (default) or none (pad/truncate to 32 bytes)")
@@ -8584,7 +8638,7 @@ func cmdThresholdAggregate(args []string) {
 	digestValue("threshold-aggregate", digest)
 	if len(commitPaths) == 0 {
 		fmt.Fprintln(os.Stderr, "threshold-aggregate: --commits (or --commit) is required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	n     := 256
@@ -8644,18 +8698,18 @@ func hpkstNonceRead(path string) (string, [][]byte, error) {
 	if path == "" || path == "-" {
 		fmt.Fprintln(os.Stderr, "threshold-respond: --nonce must be a regular file (it is "+
 			"consumed when used); it cannot be stdin, a pipe or a device")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	b, why := openReadRegular(path, 1<<20)
 	if why != "" {
 		fmt.Fprintf(os.Stderr, "threshold-respond: nonce file %s is %s\n", path, why)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if string(b) == hpkstNonceConsumed {
 		fmt.Fprintf(os.Stderr, "threshold-respond: nonce file %s was already consumed by "+
 			"threshold-respond; run threshold-commit again (two responses under one nonce "+
 			"reveal the private key)\n", path)
-		os.Exit(1)
+		hkxExit(1)
 	}
 	return parsePEMInts(path, b)
 }
@@ -8667,7 +8721,7 @@ func hpkstNonceBurn(path string) {
 	if err := writeOutFile(path, []byte(hpkstNonceConsumed), true); err != nil {
 		fmt.Fprintf(os.Stderr, "threshold-respond: cannot consume nonce file %s; no partial "+
 			"signature written\n", path)
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
@@ -8675,7 +8729,7 @@ func cmdThresholdRespond(args []string) {
 	commitPaths := multiValueFlags(args, "threshold-respond", "--commits", "--commit")
 	rest        := filterMultiFlags(args, "--commits", "--commit")
 
-	fs        := flag.NewFlagSet("threshold-respond", flag.ExitOnError)
+	fs        := flag.NewFlagSet("threshold-respond", flag.ContinueOnError)
 	key       := fs.String("key", "", "hpks or hpks-nl private key PEM")
 	aggregate := fs.String("aggregate", "", "Aggregate PEM from coordinator")
 	nonce     := fs.String("nonce", "", "Nonce PEM from threshold-commit; consumed when used (TODO #461)")
@@ -8687,15 +8741,15 @@ func cmdThresholdRespond(args []string) {
 	digestValue("threshold-respond", digest)
 	if *key == "" || *aggregate == "" || *nonce == "" {
 		fmt.Fprintln(os.Stderr, "threshold-respond: --key, --aggregate, --nonce required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if *in == "" {
 		fmt.Fprintln(os.Stderr, "threshold-respond: --in required (the message being signed; TODO #462)")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if len(commitPaths) == 0 {
 		fmt.Fprintln(os.Stderr, "threshold-respond: --commits (or --commit) is required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	priv, ourPub, n := loadHpksPrivForThreshold(*key)
@@ -8705,7 +8759,7 @@ func cmdThresholdRespond(args []string) {
 	if err != nil { die("threshold-respond", err) }
 	if aggLabel != lblHpkstAggregate || len(aggInts) < 3 {
 		fmt.Fprintln(os.Stderr, "threshold-respond: invalid aggregate PEM")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	Ragg := new(big.Int).SetBytes(aggInts[0])
 	Cagg := new(big.Int).SetBytes(aggInts[1])
@@ -8716,7 +8770,7 @@ func cmdThresholdRespond(args []string) {
 	if err != nil { die("threshold-respond", err) }
 	if nonceLabel != lblHpkstNonce || len(nonceInts) < 2 {
 		fmt.Fprintln(os.Stderr, "threshold-respond: invalid nonce PEM")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	kj1 := new(big.Int).SetBytes(nonceInts[0])
 	kj2 := new(big.Int).SetBytes(nonceInts[1])
@@ -8732,7 +8786,7 @@ func cmdThresholdRespond(args []string) {
 	}
 	if ourIdx < 0 {
 		fmt.Fprintln(os.Stderr, "threshold-respond: our public key not found in commits")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	mu := coeffs[ourIdx]
 
@@ -8743,7 +8797,7 @@ func cmdThresholdRespond(args []string) {
 	// message), e = H(R, msg) for --in.  Before #462 the coordinator's e was
 	// signed as given, so a co-signer could not tell which message, R or group
 	// it authorised.
-	refuse := func(msg string) { fmt.Fprintln(os.Stderr, "threshold-respond: "+msg); os.Exit(1) }
+	refuse := func(msg string) { fmt.Fprintln(os.Stderr, "threshold-respond: "+msg); hkxExit(1) }
 	if CaggCalc.Cmp(Cagg) != 0 {
 		refuse("the aggregate's C_agg is not the key the --commits members aggregate to")
 	}
@@ -8786,24 +8840,24 @@ func cmdThresholdCombine(args []string) {
 	partialPaths := multiValueFlags(args, "threshold-combine", "--partials", "--partial")
 	rest         := filterMultiFlags(args, "--partials", "--partial")
 
-	fs        := flag.NewFlagSet("threshold-combine", flag.ExitOnError)
+	fs        := flag.NewFlagSet("threshold-combine", flag.ContinueOnError)
 	aggregate := fs.String("aggregate", "", "Aggregate PEM")
 	out       := fs.String("out", "-", "Output HPKST SIGNATURE PEM")
 	parseArgs(fs, rest)
 	if *aggregate == "" {
 		fmt.Fprintln(os.Stderr, "threshold-combine: --aggregate required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	if len(partialPaths) == 0 {
 		fmt.Fprintln(os.Stderr, "threshold-combine: --partials (or --partial) is required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	aggLabel, aggInts, err := readPEMInts(*aggregate)
 	if err != nil { die("threshold-combine", err) }
 	if aggLabel != lblHpkstAggregate || len(aggInts) < 2 {
 		fmt.Fprintln(os.Stderr, "threshold-combine: invalid aggregate PEM")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	R    := new(big.Int).SetBytes(aggInts[0])
 	Cagg := new(big.Int).SetBytes(aggInts[1])
@@ -8816,7 +8870,7 @@ func cmdThresholdCombine(args []string) {
 		if perr != nil { die("threshold-combine", perr) }
 		if label != lblHpkstPartial || len(ints) < 1 {
 			fmt.Fprintf(os.Stderr, "threshold-combine: invalid partial PEM: %s\n", pp)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		sj := new(big.Int).SetBytes(ints[0])
 		sAcc.Add(sAcc, sj)
@@ -8829,7 +8883,7 @@ func cmdThresholdCombine(args []string) {
 }
 
 func cmdThresholdVerify(args []string) {
-	fs     := flag.NewFlagSet("threshold-verify", flag.ExitOnError)
+	fs     := flag.NewFlagSet("threshold-verify", flag.ContinueOnError)
 	in     := fs.String("in", "-", "Message input file")
 	sig    := fs.String("sig", "", "HPKST SIGNATURE PEM file")
 	digest := fs.String("digest", "", "Pre-hash: hfscx-256 (default) or none (pad/truncate to 32 bytes)")
@@ -8838,7 +8892,7 @@ func cmdThresholdVerify(args []string) {
 	digestValue("threshold-verify", digest)
 	if *sig == "" {
 		fmt.Fprintln(os.Stderr, "threshold-verify: --sig required")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	inBytes, err := readFile(*in)
@@ -8849,7 +8903,7 @@ func cmdThresholdVerify(args []string) {
 	if err != nil { die("threshold-verify", err) }
 	if sigLabel != lblHpkstSig || len(sigInts) < 3 {
 		fmt.Fprintln(os.Stderr, "threshold-verify: invalid HPKST SIGNATURE PEM")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	Cagg := new(big.Int).SetBytes(sigInts[0])
 	R    := new(big.Int).SetBytes(sigInts[1])
@@ -8863,7 +8917,7 @@ func cmdThresholdVerify(args []string) {
 	// exactly the aggregate those keys give.
 	if *pubkey == "" {
 		fmt.Fprintln(os.Stderr, "verify: hpks-t needs --pubkey: the signing group's public keys, comma-separated")
-		os.Exit(1)
+		hkxExit(1)
 	}
 	var members []*big.Int
 	for _, p := range strings.Split(*pubkey, ",") {
@@ -8874,7 +8928,7 @@ func cmdThresholdVerify(args []string) {
 		}
 		if lbl != lblHpksPub && lbl != lblHpksNLPub {
 			fmt.Fprintf(os.Stderr, "verify --algo hpks-t: wrong key type: --pubkey holds '%s'; accepted: hpks, hpks-nl\n", lbl)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		if len(ints) < 2 {
 			die("verify", errors.New("malformed public key"))
@@ -8882,7 +8936,7 @@ func cmdThresholdVerify(args []string) {
 		nj := gfWidth(bytesToInt(ints[len(ints)-1]), "verify")
 		if nj != n {
 			fmt.Fprintf(os.Stderr, "verify: hpks-t public keys are %d-bit; %s is %d-bit\n", n, p, nj)
-			os.Exit(1)
+			hkxExit(1)
 		}
 		pk := new(big.Int).SetBytes(ints[0])
 		if !GfPubIsValid(NewBitArray(n, pk)) {
@@ -8893,30 +8947,51 @@ func cmdThresholdVerify(args []string) {
 	if expect, _ := HpkstAggregatePublickeys(members); expect.Cmp(Cagg) != 0 {
 		fmt.Fprintln(os.Stderr, "verify: the signature's aggregate key is not the one --pubkey gives")
 		fmt.Println("Verification FAILED")
-		os.Exit(1)
+		hkxExit(1)
 	}
 
 	msg := msgPad(inBytes, n/8)
 	if HpkstVerify(Cagg, R, s, msg) {
 		fmt.Println("Signature OK")
-		os.Exit(0)
+		hkxExit(0)
 	} else {
 		fmt.Println("Verification FAILED")
-		os.Exit(1)
+		hkxExit(1)
 	}
 }
 
 func main() {
+	// TODO #469: a bare call starts the shell only when stdin AND stdout are
+	// terminals; otherwise it prints the usage on stderr and exits 2, as the
+	// Python and C CLIs do (it exited 1 before v24.1.0).  `-i` /
+	// `--interactive` alone asks for the shell.
 	if len(os.Args) < 2 {
+		if isTerminal(os.Stdin) && isTerminal(os.Stdout) {
+			os.Exit(shellRun())
+		}
 		usage(os.Stderr)
-		os.Exit(1)
+		os.Exit(2)
 	}
-	if os.Args[1] == "--help" || os.Args[1] == "-h" {
+	if len(os.Args) == 2 && (os.Args[1] == "-i" || os.Args[1] == "--interactive") {
+		os.Exit(shellRun())
+	}
+	os.Exit(runCLI(os.Args[1:]))
+}
+
+// runCLI is one CLI invocation on args (without the program name), returning
+// its exit status: the one-shot path, and what each shell action runs in this
+// process (TODO #471).  An exit inside goes through hkxExit.
+func runCLI(args []string) int {
+	if len(args) == 0 {
+		usage(os.Stderr)
+		return 2
+	}
+	if args[0] == "--help" || args[0] == "-h" {
 		usage(os.Stdout)
-		os.Exit(0)
+		return 0
 	}
-	cmd  := os.Args[1]
-	rest := os.Args[2:]
+	cmd  := args[0]
+	rest := args[1:]
 	switch cmd {
 	case "genpkey":
 		cmdGenpkey(rest)
@@ -8957,11 +9032,11 @@ func main() {
 	case "threshold-commit":
 		cmdThresholdCommit(rest)
 	case "threshold-aggregate":
-		cmdThresholdAggregate(os.Args[2:])
+		cmdThresholdAggregate(rest)
 	case "threshold-respond":
-		cmdThresholdRespond(os.Args[2:])
+		cmdThresholdRespond(rest)
 	case "threshold-combine":
-		cmdThresholdCombine(os.Args[2:])
+		cmdThresholdCombine(rest)
 	case "threshold-verify":
 		cmdThresholdVerify(rest)
 	case "cred-issue":
@@ -8970,9 +9045,12 @@ func main() {
 		cmdCredProve(rest)
 	case "cred-verify":
 		cmdCredVerify(rest)
+	case "shell":
+		cmdShell(rest)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", cmd)
 		usage(os.Stderr)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
