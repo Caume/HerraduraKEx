@@ -1,4 +1,4 @@
-# Herradura Cryptographic Suite (v24.1.1)
+# Herradura Cryptographic Suite (v25.0.0)
 
 [![CI](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml/badge.svg)](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml)
 
@@ -101,12 +101,12 @@ Implementations are provided in C, Go, Python, ARM Thumb-2 assembly, NASM i386 a
 
 # FFI Bindings (C-backed, opt-in)
 
-`bindings/ffi/` provides a `ctypes`-based Python wrapper and a `cgo`-based Go wrapper around `herradura.h`'s classical v1.4.0 quartet (HKEX-GF, HSKE, HPKS, HPKE), for performance-sensitive callers who want C's speed without hand-porting. The native Python and Go suites are untouched and remain the pedagogical reference implementations; the bindings are opt-in and packaged separately (`herradura_ffi.py` is independent of `HerraduraCli/primitives.py`; the Go package lives at `bindings/ffi/go`, separate from the root `herradura` package).
+`bindings/ffi/` provides a `ctypes`-based Python wrapper and a `cgo`-based Go wrapper around `herradura.h`'s classical v1.4.0 quartet (HKEX-GF, HSKE, HPKS, HPKE), for performance-sensitive callers who want C's speed without hand-porting. The native Python and Go suites are untouched and remain the pedagogical reference implementations; the bindings are opt-in and packaged separately (`herradura_ffi.py` is independent of `src/python/primitives.py`; the Go package lives at `bindings/ffi/go`, separate from the `herradura` package in `src/go/herradura`).
 
 Build the shared library once, then use either wrapper:
 
 ```bash
-bash bindings/ffi/build.sh          # builds bindings/ffi/libherradura_ffi.so
+bash bindings/ffi/build.sh          # builds bin/libherradura_ffi.so
 
 python3 bindings/ffi/python/test_ffi_correctness.py   # FFI vs. native Python, byte-for-byte
 cd bindings/ffi/go && CGO_ENABLED=1 go test ./...      # FFI vs. native Go, byte-for-byte
@@ -131,12 +131,12 @@ The gap narrows for Go because native Go is already compiled; the FFI number the
 
 Building by hand needs a gcc, a Go toolchain, an ARM Thumb-2 cross-compiler, a
 NASM/i386-capable linker, and qemu — a real barrier for a first look. The included
-`Dockerfile` installs exactly what `build_c.sh`/`build_go.sh`/`build_arm.sh`/
-`build_asm_i386.sh`'s own header comments document, builds **five of the suite's seven
+`Dockerfile` installs exactly what `scripts/build_c.sh`/`scripts/build_go.sh`/`scripts/build_arm.sh`/
+`scripts/build_asm_i386.sh`'s own header comments document, builds **five of the suite's seven
 language targets** (C, Go, Python, ARM Thumb-2, NASM i386) and runs their test suites plus
 one CLI integration test as a smoke test. Two targets are excluded on purpose: **Arduino**
 needs a physical or simulated board target, and **Java** is omitted because the image
-installs no JDK — `bindings/java` is a complete port with its own required CI job, so run it
+installs no JDK — `src/java` is a complete port with its own required CI job, so run it
 locally rather than from this image. Both exclusions are checked by
 `tools/check_docker_mirror.py`:
 
@@ -146,7 +146,7 @@ docker run --rm -it herradurakex
 ```
 
 No local cross-toolchain installation required; everything happens inside the container. See
-`docker-entrypoint.sh` for exactly what runs. A full run takes roughly **75–90 minutes on an
+`scripts/docker-entrypoint.sh` for exactly what runs. A full run takes roughly **75–90 minutes on an
 ARM SBC** and rather less on a modern x86_64 host; `HERRADURA_SMOKE_ROUNDS` and
 `HERRADURA_SMOKE_TIME` trade coverage for time without changing the defaults.
 
@@ -154,43 +154,44 @@ ARM SBC** and rather less on a modern x86_64 host; `HERRADURA_SMOKE_ROUNDS` and
 
 ```bash
 # Full cryptographic suite (all protocols: classical, NL/PQC, Stern-F code-based)
-gcc -O2 -o "Herradura cryptographic suite_c" "Herradura cryptographic suite.c"
-./"Herradura cryptographic suite_c"
+./scripts/build_c.sh          # all four C targets into bin/; or by hand:
+mkdir -p bin && gcc -O2 -o bin/herradura_suite_c src/c/herradura_suite.c
+./bin/herradura_suite_c
 
-# Security & performance tests (in CryptosuiteTests/)
-gcc -O2 -o CryptosuiteTests/Herradura_tests_c CryptosuiteTests/Herradura_tests.c
-./CryptosuiteTests/Herradura_tests_c
+# Security & performance tests (in tests/suite/)
+gcc -O2 -o bin/herradura_tests_c tests/suite/herradura_tests.c
+./bin/herradura_tests_c
 ```
 
 ## Go
 
 ```bash
 # Full cryptographic suite
-go run "Herradura cryptographic suite.go"
+cd src/go && go run herradura_suite.go      # src/go is the herradurakex module
 
-# Security & performance tests (in CryptosuiteTests/)
-cd CryptosuiteTests && go run Herradura_tests.go
+# Security & performance tests (in tests/suite/)
+cd tests/suite && go run herradura_tests.go
 ```
 
 ## Python
 
 ```bash
 # Full cryptographic suite
-python3 "Herradura cryptographic suite.py"
+python3 src/python/herradura_suite.py
 
-# Security & performance tests (in CryptosuiteTests/)
-python3 CryptosuiteTests/Herradura_tests.py
+# Security & performance tests (in tests/suite/)
+python3 tests/suite/herradura_tests.py
 
 # The CLI's interactive shell: guided prompts, completion, session defaults
-python3 HerraduraCli/herradura.py      # or ./HerraduraCli/herradura_cli(_go),
-                                       # or java -cp bindings/java herradurakex.HerraduraCli
+bin/herradura_py          # the same shell from bin/herradura_c, bin/herradura_go
+                          # or bin/herradura_java (each CLI: herradura_<lang>)
 ```
 
 ### Package managers
 
 The `herradurakex` package (`pyproject.toml`, TODO #191) wraps the suite and
-`HerraduraCli` for distribution without duplicating either — it loads the
-same source files via `herradurakex/_vendor/` (symlinks into the checkout,
+the Python CLI for distribution without duplicating either — it loads the
+same source files via `src/python/herradurakex/_vendor/` (symlinks into the checkout,
 bundled as package data in the wheel/sdist), so `pip install herradurakex`
 runs byte-identical code to a source checkout:
 
@@ -200,51 +201,52 @@ python3 -c "import herradurakex as h; print(h.KEYBITS)"
 herradurakex genpkey --algo hkex-gf --out alice.pem   # console script
 ```
 
-The Go module (`module herradurakex`, root `go.mod`) resolves via `go get`
+The Go module (`module herradurakex`, `src/go/go.mod`) resolves via `go get`
 from any commit on `master`, but has no versioned releases yet — `go get`
 without a tag pulls the latest commit as a pseudo-version. To cut a real
 release: tag the commit (`git tag -s v2.1.3 -m "v2.1.3"`, GPG-signed;
 `git push origin v2.1.3`), then `go get herradurakex@v2.1.3` resolves it
-via the Go module proxy. The `HerraduraCli` and `herradura` (FFI) Go
-modules can be tagged independently with their own `vX.Y.Z` prefix per
-Go's multi-module-repo convention (e.g. `HerraduraCli/vX.Y.Z`) once they
-have external consumers.
+via the Go module proxy.  Because the module sits in `src/go/`, a tag for it
+takes that directory as its prefix (`src/go/vX.Y.Z`), per Go's
+multi-module-repo convention; the FFI module (`bindings/ffi/go`) can be tagged
+the same way once it has external consumers.  The Go CLI is the package
+`herradurakex/cli` inside the module, no longer a module of its own (TODO #472).
 
 ## Assembly
 
 ```bash
 # ARM Linux (32-bit Thumb) — one demo program per algorithm + the tests
-./build_arm.sh
-./run_arm.sh suite                          # every demo in demos/arm/, under qemu-arm
-qemu-arm -L /usr/arm-linux-gnueabi demos/arm/hpks_arm    # one demo
-./run_arm.sh tests
+./scripts/build_arm.sh
+./scripts/run_arm.sh suite                          # every demo in src/arm/, under qemu-arm
+qemu-arm -L /usr/arm-linux-gnueabi bin/demos/hpks_arm   # one demo
+./scripts/run_arm.sh tests
 
 # NASM i386 (pure Linux syscalls, no libc) — the same demos + the tests
 # Requires: nasm, x86_64-linux-gnu-ld (or ld with elf_i386 support), qemu-i386
-./build_asm_i386.sh
-./run_asm_i386.sh suite
-qemu-i386 demos/i386/hpks_i386
-./run_asm_i386.sh tests
+./scripts/build_asm_i386.sh
+./scripts/run_asm_i386.sh suite
+qemu-i386 bin/demos/hpks_i386
+./scripts/run_asm_i386.sh tests
 # On a native x86/x86_64 Linux host the binaries run directly without qemu-i386
 ```
 
-`demos/README.md` lists the twenty programs and what each one shows.
+`src/README.md` lists the twenty programs and what each one shows.
 
 ## Arduino
 
-Each demo is a sketch of its own, `demos/arduino/<name>/<name>.ino`, over the
-`Herradura32` library in `demos/arduino/libraries/Herradura32`.  To use the Arduino
+Each demo is a sketch of its own, `src/arduino/<name>/<name>.ino`, over the
+`Herradura32` library in `src/arduino/libraries/Herradura32`.  To use the Arduino
 IDE, copy that library into your sketchbook's `libraries/` folder, open a sketch and
 upload it to an Arduino Mega 2560, with the serial monitor at 9600 baud.  Without a
 board:
 
 ```bash
-./build_arduino.sh            # every demo + the tests, for the ATmega2560
-./run_arduino.sh suite        # every demo, under simavr
-./run_arduino.sh tests
+./scripts/build_arduino.sh            # every demo + the tests, for the ATmega2560
+./scripts/run_arduino.sh suite        # every demo, under simavr
+./scripts/run_arduino.sh tests
 
 # The Arduino IDE path, without the IDE (needs arduino-cli and the arduino:avr core):
-arduino-cli compile --fqbn arduino:avr:mega --libraries demos/arduino/libraries demos/arduino/hske
+arduino-cli compile --fqbn arduino:avr:mega --libraries src/arduino/libraries src/arduino/hske
 bash tools/check_arduino_cli.sh   # every demo sketch, as above
 ```
 
@@ -252,7 +254,7 @@ bash tools/check_arduino_cli.sh   # every demo sketch, as above
 
 # Performance (v20.0.3, Orange Pi 5 — RK3588, Cortex-A76 @ 2.4 GHz)
 
-Benchmarks from `CryptosuiteTests/Herradura_tests.{c,go,py}` with `-r 20 -t 1.5` (gcc 15.2
+Benchmarks from `tests/suite/herradura_tests.{c,go,py}` with `-r 20 -t 1.5` (gcc 15.2
 `-O2`, Go 1.26, Python 3.14), single-threaded.  Columns are operand bit-widths; for HKEX-RNL
 they are the ring degree $n$ of the harness's **retired** test rings (the deployed ring is
 $n = 1024$, below), and for HPKS-Stern-F the code length $N = n$ at 8 Fiat-Shamir rounds (the
@@ -334,17 +336,27 @@ ZKP-RNL sign+verify 0.59 ops/sec; ZKP-NL prove+verify ($n = 32$) 0.04 ops/sec.
 # Repository Structure
 
 ```
-Herradura cryptographic suite.{c,go,py,s,asm,ino}  — protocol suite (all six language targets)
-herradura.h                                         — header-only C library (Protocol Layer wrappers)
-CryptosuiteTests/
-  Herradura_tests.{c,go,py,s,asm,ino}              — security tests & benchmarks
-  go.mod
-HerraduraCli/                                       — Python CLI (genpkey/pkey/kex/enc/dec/sign/verify)
-                                                      and its interactive shell (herradura_shell.py;
-                                                      the C CLI's is herradura_shell.h, the
-                                                      Go CLI's herradura_shell.go, Java's
-                                                      bindings/java/herradurakex/Shell.java; all
-                                                      read one generated table, TODO #471)
+src/                                                — every language target, one directory each (TODO #472)
+  c/        herradura.h (header-only library), herradura_suite.c, herradura_cli.c
+            (the C CLI, built as bin/herradura_c), the codec and the shell headers
+  go/       go.mod (module herradurakex), herradura/ (the package), herradura_suite.go,
+            cli/ (the Go CLI, built as bin/herradura_go)
+  python/   herradura_suite.py, herradura_cli.py (the Python CLI; bin/herradura_py runs
+            it), codec.py, primitives.py, herradura_shell.py, herradurakex/ (pip package)
+  java/     herradurakex/ (the port and its CLI, HerraduraCli; bin/herradura_java runs it)
+  arm/ i386/ arduino/   the 32-bit targets: a shared core and one demo per algorithm
+                                                      (src/README.md lists them)
+                                                      Each CLI's interactive shell reads one generated
+                                                      table (herradura_shell.{h,go,py}, Shell.java;
+                                                      TODO #471)
+tests/
+  suite/    herradura_tests.{c,go,py,s,asm,ino} — security tests and benchmarks
+  cli/      CLI integration and cross-language interop scripts
+  fuzz/     the fuzzers (scripts in tests/fuzz/run_fuzz.sh)
+  kat/      the KAT consumers (verify_kat_*, verify_bitarray_*)
+scripts/                                            — build_*.sh and run_*.sh, docker-entrypoint.sh
+bin/                                                — every build output (gitignored), plus two
+                                                      tracked launchers: herradura_py, herradura_java
 Mcp/                                                 — MCP server exposing the CLI as agent-callable
                                                       tools (stdlib-only, no external dependency);
                                                       see Mcp/README.md for the trust model

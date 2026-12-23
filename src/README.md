@@ -1,4 +1,13 @@
-# 32-bit demos: one program per algorithm
+# src/: one directory per language target
+
+TODO #472 put every target's sources under one directory each: `c/`, `go/`,
+`python/`, `java/`, `arm/`, `i386/` and `arduino/`.  Their tests are in
+`tests/`, their build and run scripts in `scripts/`, and every build output in
+`bin/`, named `<component>_<lang>` (`bin/herradura_c`, `bin/herradura_tests_go`,
+`bin/demos/hpks_arm` ...).  `tools/check_layout.py` holds the rule.  The rest of
+this page is about the three 32-bit targets.
+
+## 32-bit demos: one program per algorithm
 
 The ARM Thumb-2, NASM i386 and Arduino targets each run every protocol at
 KEYBITS = 32, one small program per algorithm (TODO #425).  None is
@@ -17,18 +26,18 @@ it from a fixed value.  **DEMO ONLY**: 32-bit parameters have no security.  The
 
 | layout | shared code | one program |
 |---|---|---|
-| `arm/` | `core.s`, included by each program (`.include "core.s"`) | `<name>.s` → `<name>_arm` |
-| `i386/` | `core.asm`, included by each program (`%include "core.asm"`) | `<name>.asm` → `<name>_i386` |
-| `arduino/` | the `Herradura32` library, `libraries/Herradura32/src/Herradura32.h` | `<name>/<name>.ino` → `<name>/<name>_avr.elf` |
+| `arm/` | `core.s`, included by each program (`.include "core.s"`) | `<name>.s` → `bin/demos/<name>_arm` |
+| `i386/` | `core.asm`, included by each program (`%include "core.asm"`) | `<name>.asm` → `bin/demos/<name>_i386` |
+| `arduino/` | the `Herradura32` library, `libraries/Herradura32/src/Herradura32.h` | `<name>/<name>.ino` → `bin/demos/<name>_avr.elf` |
 
 The core is included rather than linked, so no routine is copied and none needs
 an exported symbol.  Each program is a few calls into it.
 
 ```bash
-./build_arm.sh      && ./run_arm.sh suite          # every ARM demo, under qemu-arm
-./build_asm_i386.sh && ./run_asm_i386.sh suite     # every i386 demo, under qemu-i386
-./build_arduino.sh  && ./run_arduino.sh suite      # every Arduino demo, under simavr
-./run_arm.sh suite hpks hske                       # named demos only (all three runners)
+./scripts/build_arm.sh      && ./scripts/run_arm.sh suite          # every ARM demo, under qemu-arm
+./scripts/build_asm_i386.sh && ./scripts/run_asm_i386.sh suite     # every i386 demo, under qemu-i386
+./scripts/build_arduino.sh  && ./scripts/run_arduino.sh suite      # every Arduino demo, under simavr
+./scripts/run_arm.sh suite hpks hske                       # named demos only (all three runners)
 ```
 
 A run fails when any demo exits non-zero, reports `[FAIL]`, or never prints the
@@ -58,6 +67,6 @@ sketchbook's `libraries/` folder and open any `arduino/<name>/<name>.ino`.
 | `accumulator` | Accumulator | Merkle root and a membership proof |
 | `oprf` | OPRF | blind, evaluate, unblind equals the direct PRF |
 
-The test harnesses are `CryptosuiteTests/Herradura_tests.{s,asm,ino}`
+The test harnesses are `tests/suite/herradura_tests.{s,asm,ino}`
 (`[1]`–`[18]`), single programs on purpose.  Numbered-test parity depends on
 them.

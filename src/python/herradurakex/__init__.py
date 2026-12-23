@@ -1,19 +1,19 @@
-# herradurakex/__init__.py — PyPI packaging wrapper (TODO #191)
+# src/python/herradurakex/__init__.py — PyPI packaging wrapper (TODO #191)
 #
 # This package does not re-implement the suite: it loads the canonical
-# ``Herradura cryptographic suite.py`` (repo root) and re-exports its public
+# ``src/python/herradura_suite.py`` (repo root) and re-exports its public
 # names, so `pip install herradurakex` gets the exact same behavior as
-# running from a source checkout. The files under herradurakex/_vendor/ are
+# running from a source checkout. The files under src/python/herradurakex/_vendor/ are
 # symlinks to the real sources (kept in sync automatically, single source of
 # truth) and are bundled as package data for distribution — see
 # pyproject.toml's [tool.setuptools.package-data].
 import importlib.util
 import os
 
-__version__ = "24.1.1"   # held to pyproject.toml by spec/check_docs_consistency.py A3
+__version__ = "25.0.0"   # held to pyproject.toml by spec/check_docs_consistency.py A3
 
 _VENDOR_DIR = os.path.join(os.path.dirname(__file__), '_vendor')
-_SUITE_PATH = os.path.join(_VENDOR_DIR, 'Herradura cryptographic suite.py')
+_SUITE_PATH = os.path.join(_VENDOR_DIR, 'herradura_suite.py')
 
 
 def _load_suite():
@@ -29,5 +29,5 @@ suite = _load_suite()
 # BitArray, fscx_revolve, hkex_*, hske_*, hpks_*, hpke_*, gf_mul, gf_pow,
 # KEYBITS, GF_POLY, GF_GEN, ORD, and the NL/PQC/Stern/XMSS/HCRED extensions.
 # `suite` above remains available for the full surface, including the
-# underscore-prefixed internals used by HerraduraCli/primitives.py.
+# underscore-prefixed internals used by src/python/primitives.py.
 globals().update({k: v for k, v in vars(suite).items() if not k.startswith('_')})

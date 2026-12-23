@@ -3,7 +3,7 @@
 Moved from the root CLAUDE.md (loads when working under SecurityProofsCode/).
 
 The shipped primitives and CLIs have **none**, in any language, and that is a property
-worth preserving — `./build_c.sh`, `./build_go.sh` and every `HerraduraCli/` entry point
+worth preserving — `./scripts/build_c.sh`, `./scripts/build_go.sh` and every CLI entry point
 run against a bare toolchain.  Four optional packages exist, all analysis- or
 tooling-only, plus one source checkout (BIKE's reference decoder, last row).  Most
 consumers degrade to a printed NOTE rather than failing; `z3-solver`, `highspy` and the

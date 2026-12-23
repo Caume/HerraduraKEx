@@ -2,6 +2,69 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.0.0] - 2026-12-23
+
+### Changed — TODO #472: one naming scheme and one directory layout for every language target (BREAKING)
+
+The tree had grown one language at a time.  The suites were `Herradura cryptographic
+suite.{c,go,py}`, with spaces every Python consumer had to work around; the CLIs were
+`HerraduraCli/herradura.py`, `herradura_cli` (C), `herradura_cli_go` and
+`herradurakex.HerraduraCli`, so only Go's said its language; build outputs landed next
+to their sources and `.gitignore` listed them one by one; eleven scripts sat loose in
+the root.  Now, by language first:
+
+- **`src/<lang>/`** holds each target's suite, CLI and library: `src/c/` (with
+  `herradura.h`), `src/go/` (the `herradurakex` module: `herradura/`, the suite, and the
+  CLI as the package `cli/`), `src/python/` (with the pip package), `src/java/`,
+  `src/arm/`, `src/i386/` and `src/arduino/`.
+- **`tests/`** holds the harnesses (`tests/suite/herradura_tests.*`), the CLI scripts
+  (`tests/cli/`), the fuzzers (`tests/fuzz/`) and the KAT consumers (`tests/kat/`);
+  **`scripts/`** the build and run scripts.  `KAT/`, `spec/`, `SecurityProofsCode/`,
+  `benchmarks/`, `docs/`, `Mcp/` and `bindings/ffi/` stay where they were.
+- **`bin/`** receives every build output and nothing else, named `<component>_<lang>`:
+  `herradura_c`, `herradura_go`, `herradura_suite_c`, `herradura_tests_arm`,
+  `demos/hpks_i386`, `java/` (the class files, which used to sit beside the sources),
+  `libherradura_ffi.so`.  `.gitignore` is one rule, `/bin/*`.  Two tracked launchers,
+  `bin/herradura_py` (runs `src/python/herradura_cli.py` in place) and
+  `bin/herradura_java` (rebuilds the classes when a source is newer), make all four CLIs
+  `bin/herradura_<lang>`.
+- **The programs name themselves that way.**  The C, Go and Java `--help` headers are one
+  form, `Usage: herradura_<lang> <command> [options]` (they were `Herradura Cryptographic
+  Suite CLI`, `Usage: herradura_cli_go` and `usage: herradurakex`); Python's prog is
+  `herradura_py`; each shell's `↳` echo starts with its CLI's name.
+
+A clean break, by decision: the old paths stop working in this release, with no shim.
+MIGRATING.md section 68 maps every old path to its new one.  No wire format, PEM file,
+KAT byte, flag or test number changes.  The moves are their own commit with no content
+change, so `git log --follow` and blame carry across.
+
+### Tests and checks
+
+- **`tools/check_layout.py`** (new, in `tools/check_fast.sh` and `native-python-cli`):
+  no tracked path with a space; the root holds only the listed directories and project
+  files; `src/` holds the seven language directories, each only its language's files;
+  every entry point (each suite, CLI and harness, the two launchers) exists under its one
+  name; `bin/` tracks only the launchers; and every `-o`/`-d` output of the eight build
+  scripts resolves under `bin/`, through the scripts' variables and a function's
+  parameters at its call sites.  Seven controls must fire first: a path with a space, a
+  retired top-level directory, a `.py` under `src/c/`, a missing CLI source, a third
+  file under `bin/`, a CLI output pointed back into `src/`, and the same through a
+  function parameter.
+- **`--after-build`** adds the run-time half: after a job builds, no untracked file may
+  exist outside `bin/`, with a control that drops one into `src/c/`.  CI runs it after
+  the builds in native-c, native-go, native-java, arm-i386, arduino and sanitizers.
+- **Go.**  The CLI joins the `herradurakex` module as `src/go/cli`, so `scripts/build_go.sh`
+  builds the package and the `//go:build` tags pick the terminal files (a file list
+  used to).  Every Go program outside the module (`tests/suite`, `tests/kat`,
+  `tests/fuzz`, `docs/examples/go`, `benchmarks`, `bindings/ffi/go`) has a `go.mod` whose
+  `replace` points at `src/go`.
+- **Python.**  The pip package's `_vendor/` is flat (links to `src/python/*.py`), so
+  `tools/check_python_package.py` follows it; `tools/test_python_package.sh` builds and
+  installs the wheel from the new tree (9/9).
+- Verified on this host: the C, Go, Java and FFI builds; `tools/poison_build.sh` (12 of
+  12 translation units); `tests/cli/test_shell.sh` for all four CLIs (54/0 each,
+  transcripts identical); the CLI scripts named in the PR; `tools/check_fast.sh`.
+
 ## [24.1.1] - 2026-12-23
 
 ### Fixed — TODO #473: the pip-installed CLI crashed on a secret prompt and on `shell`
