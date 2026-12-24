@@ -121,7 +121,7 @@ def load(fx):
     label, der = pem_unwrap(open(os.path.join(F, fx)).read())
     return label, der_parse_seq(der)
 import json, re
-ROWS = json.load(open(os.path.join(sys.argv[1], '..', 'spec', 'herradura-protocol-spec.json')))['pem_der_field_caps']
+ROWS = json.load(open(os.path.join(sys.argv[1], '..', '..', 'spec', 'herradura-protocol-spec.json')))['pem_der_field_caps']
 def widths(label, f):
     """TODO #373: each field's fixed width from pem_der_field_caps (None for a
     minimal field), so a crafted value is encoded the way its writer encodes

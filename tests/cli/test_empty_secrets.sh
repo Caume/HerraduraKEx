@@ -90,7 +90,7 @@ done
 if python3 - "$ROOT/src/python" "$TMP/env_c.pem" "pw c" "$TMP/legacy.pem" <<'EOF'
 import sys, importlib.util
 sys.path.insert(0, sys.argv[1])
-spec = importlib.util.spec_from_file_location("hcli", sys.argv[1] + "/herradura.py")
+spec = importlib.util.spec_from_file_location("hcli", sys.argv[1] + "/herradura_cli.py")
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 plain = m._decrypt_pem(open(sys.argv[2]).read(), sys.argv[3])
 open(sys.argv[4], "w").write(m._encrypt_pem(plain, "", 1000))
