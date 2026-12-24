@@ -256,7 +256,7 @@ accepting any legitimate uniformly random blinding.  The check is implemented in
 all four CLIs reject on failure with an explicit error.
 
 TODO #261 (v5.8.7) corrected two things about that sentence.  Python's copy used to
-live in the **CLI** (`HerraduraCli/herradura.py`), not the suite, so it was the one
+live in the **CLI** (`src/python/herradura_cli.py`), not the suite, so it was the one
 language where a caller using the suite directly could not reach the guard and where
 the two thresholds existed in two places; it now lives in the suite and the CLI
 imports it.  And the check was **untested in all four languages** — the numbered

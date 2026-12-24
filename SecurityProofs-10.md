@@ -1576,9 +1576,9 @@ Running the ARM suite showed `- ZKP-RNL verify FAILED`, and the unmodified build
 
 Under `.syntax unified` a plain `sub` assembles to `sub.w`, which sets no flags, as the disassembly confirms. So the `addmi` read stale flags, and each reduction was left unnormalised. Inside the NTT those values fed the next products, and the product c·s came out wrong: c has four entries of ±1 and s is small, so c·s should be small, yet the dumped coefficients were spread across [0, 2q). Every z = y + c·s then broke the bound |z| ≤ 4092. HKEX-RNL's demo and test did not notice: both parties run the same multiply, and they still agree.
 
-The fix is `subs` at all twelve sites, six in the suite and six in the test harness. `build_arm.sh` now refuses a flagless arithmetic instruction directly before an `it` unless the line is marked `FLAGS-OK`. Run on the unmodified source, the check fires. ZKP-RNL now verifies on ARM.
+The fix is `subs` at all twelve sites, six in the suite and six in the test harness. `scripts/build_arm.sh` now refuses a flagless arithmetic instruction directly before an `it` unless the line is marked `FLAGS-OK`. Run on the unmodified source, the check fires. ZKP-RNL now verifies on ARM.
 
-That the failure went unseen for so long is a second defect, and it is filed as TODO #350. TODO #234's `[FAIL]` gate covers the 32-bit test harnesses only. The suite demos print `- … FAILED` with no marker, and CI runs only the harnesses (`run_arm.sh tests`). No demo failure on these targets can fail a build.
+That the failure went unseen for so long is a second defect, and it is filed as TODO #350. TODO #234's `[FAIL]` gate covers the 32-bit test harnesses only. The suite demos print `- … FAILED` with no marker, and CI runs only the harnesses (`scripts/run_arm.sh tests`). No demo failure on these targets can fail a build.
 
 **Not done:** gating the suite demos (TODO #350). The Arduino suite's `hfscx_32` change compiles but has not been executed. Under simavr the suite demo never gets past HKEX-RNL, in this build or in the unmodified one, and its test harness has no `hfscx_32`.
 
@@ -2001,7 +2001,7 @@ The check costs 2–3 µs in C, Go and Java and about 4 µs in Python. That is u
 | the v2 duplex | **not screened, by decision** (TODO #359, v14.0.2). Its tweak, HFSCX-256 of the key and nonce, is used as B without the check. Encrypt draws the nonce, so a search is open only to a chosen-nonce decrypt querier, and it is blind: about 2^121 queries per short-arc tweak (2^96 per tweak below the cut), worthwhile only under §11.81.2's 14-bit break-even. Rehashing would change the wire format of a do-not-deploy row, so the gap is recorded in SECURITY.md instead |
 | HSKE-NL-A3, `twk --v3` | no check, by design: v3 has no weak class (§11.34, TODO #255) |
 
-**Tests.** C/Go/Python [45] and Java [7] refuse constructed keys at arc 64, at arc 1 (B = 1 and B = 2^95) and at δ = 0. They accept a constructed key at arc 65 and a random key, with those accept-controls checked first. The 32-bit [18] does the same at n = 32: arc 9 is accepted, while arc 8 and B = 1 are refused. `CliTest/test_sym_width.sh` refuses 0xff…fe in all four CLIs and accepts an ordinary hex key first.
+**Tests.** C/Go/Python [45] and Java [7] refuse constructed keys at arc 64, at arc 1 (B = 1 and B = 2^95) and at δ = 0. They accept a constructed key at arc 65 and a random key, with those accept-controls checked first. The 32-bit [18] does the same at n = 32: arc 9 is accepted, while arc 8 and B = 1 are refused. `tests/cli/test_sym_width.sh` refuses 0xff…fe in all four CLIs and accepts an ordinary hex key first.
 
 **Unchanged:** every rating; every pinned KAT and PEM artifact (none has a short-arc key); the long-arc failures (§11.81.1), which no cheap test sees.
 

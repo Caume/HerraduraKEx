@@ -2,7 +2,7 @@ package herraduraffi
 
 // Cross-checks the cgo FFI binding against the native Go suite (package
 // herradura) for the classical v1.4.0 quartet, replicating the exact
-// composition used in "Herradura cryptographic suite.go" main().
+// composition used in "src/go/herradura_suite.go" main().
 
 import (
 	"bytes"

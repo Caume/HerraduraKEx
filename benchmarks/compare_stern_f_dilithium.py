@@ -3,7 +3,7 @@ signature) against liboqs's ML-DSA-65 (FIPS 204; formerly "Dilithium3" prior
 to standardization — this script tries both names, preferring the current
 one), on the same hardware.
 
-Drives the C CLI (HerraduraCli/herradura_cli, build with build_c.sh) for
+Drives the C CLI (bin/herradura_c, build with scripts/build_c.sh) for
 HPKS-Stern-F rather than the FFI shim, since bindings/ffi/ intentionally
 scopes out the Stern-F protocols (TODO #137).
 
@@ -15,7 +15,7 @@ end-to-end (TODO #186) against a from-source build of upstream liboqs
 of 2026-08-12) — see docs/BENCHMARKS.md for the recorded numbers.
 
 Run:
-    ./build_c.sh                                   # once
+    ./scripts/build_c.sh                                   # once
     python3 benchmarks/compare_stern_f_dilithium.py
 """
 
@@ -29,13 +29,13 @@ import tempfile
 import time
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CLI = os.path.join(_ROOT, "HerraduraCli", "herradura_cli")
+CLI = os.path.join(_ROOT, "bin", "herradura_c")
 N = 30  # Stern-F sign/verify are much slower than the classical quartet
 
 
 def bench_hpks_stern_f(tmp):
     if not os.path.exists(CLI):
-        print(f"error: {CLI} not built — run ./build_c.sh first", file=sys.stderr)
+        print(f"error: {CLI} not built — run ./scripts/build_c.sh first", file=sys.stderr)
         sys.exit(1)
 
     priv = os.path.join(tmp, "hs.pem")

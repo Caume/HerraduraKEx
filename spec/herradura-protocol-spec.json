@@ -2,10 +2,10 @@
   "suite": "HerraduraKEx",
   "spec_version": "1.0.0",
   "generated_from": [
-    "HerraduraCli/herradura.py (_PRIV_ALGOS dict, argparse choices=)",
-    "HerraduraCli/herradura_codec.h (PEM_* constants)",
+    "src/python/herradura_cli.py (_PRIV_ALGOS dict, argparse choices=)",
+    "src/c/herradura_codec.h (PEM_* constants)",
     "herradura.h (protocol parameter #define constants)",
-    "herradura/herradura.go (Stern-F parameter const block)",
+    "src/go/herradura/herradura.go (Stern-F parameter const block)",
     "each CLI's own argument parser (per-subcommand --flag matrix, TODO #267)"
   ],
   "protocols": [
@@ -48,9 +48,9 @@
         "quantum_resistant": "conjectured",
         "notes": "The arbitrary-length CONTEXT tweak, reached as `twk --context STR` rather than an --algo tag; it was its own `fpe` subcommand until TODO #443 (v22.0.0) renamed it and left `fpe` refused by name in all four CLIs. The construction and its tag (0x20) did not change, so `twk --context` reproduces and decrypts every ciphertext `fpe` wrote. BROKEN AS NAMED is what the old name claimed: this is not format-preserving encryption in the SP 800-38G (FF1/FF3-1) sense. It has no radix, no length and no domain -- it maps exactly 32 bytes to 32 bytes (any other length is refused since v16.0.0, TODO #377) and returns raw binary, so a 16-digit card number comes back as 32 bytes of binary; that is why the rename was the fix rather than a radix. It is NOT the same function as the (sector, bidx) tweak at any context length: TODO #242 (v4.0.0) separated them with tag 0x20 against twk's 0x21 and length-encoded the key/tweak boundary, so `twk --sector/--bidx --decrypt` does not undo `twk --context --encrypt` -- which is why the two tweak forms are refused together on one command line. (Before v4.0.0 both derived their subkey as the unseparated HFSCX-256(key || tweak) and a 12-byte context DID collide; that is history, not behaviour.) As a construction it is HSKE-NL-A2's nl_fscx_revolve_v2. Do not use where the output format must survive. v4.0.0 also rejection-samples the derived subkey away from the degenerate affine class, and runs it at R_VALUE=192 rather than I_VALUE=64. Implementing a real FF1/FF3-1 domain is still open and belongs under its own name (TODO #443 option 3). Wire-format breaking in v4.0.0 -- every earlier fpe ciphertext is undecryptable, silently, since the output is an unauthenticated permutation; see MIGRATING.md section 8. The v22.0.0 rename breaks no ciphertext: only the command name.",
         "source": [
-          "Herradura cryptographic suite.py fpe_encrypt/fpe_decrypt",
+          "src/python/herradura_suite.py fpe_encrypt/fpe_decrypt",
           "herradura.h fpe_encrypt",
-          "herradura/herradura.go FpeEncrypt",
+          "src/go/herradura/herradura.go FpeEncrypt",
           "SecurityProofsCode/rand_fpe_twk_analysis.py",
           "SECURITY.md",
           "SecurityProofs-7.md 11.24"
@@ -131,7 +131,7 @@
         "quantum_resistant": "conjectured",
         "notes": "Fast-key-erasure deterministic bit generator over HFSCX-256 and NL-FSCX v1 (TODO #96), reached through the `rand` subcommand rather than an --algo tag. NOT an SP 800-90A DRBG and does not claim to be: no health tests, no prediction-resistance request path, no entropy-source assessment, and no reseed counter beyond the output-block bound -- absent by design, not broken. DRBG_MAX_BLOCKS = 2^20 is derived rather than arbitrary: it holds the state-walk collision probability at 2^-179.8 against a 2^-128 requirement (nl_fscx_v1_ratchet_collision.py section 5). Effective state entropy is ~2^218.8 rather than 2^256, because the non-bijective walk's image contracts. Sound as a deterministic expander for seed material that is already full-entropy, under the block bound; not a drop-in RNG. Backtracking resistance is best-effort in Python (immutable ints cannot be erased); the C port erases. Classified in TODO #241.",
         "source": [
-          "Herradura cryptographic suite.py drbg_seed/generate/reseed",
+          "src/python/herradura_suite.py drbg_seed/generate/reseed",
           "SecurityProofsCode/nl_fscx_v1_ratchet_collision.py",
           "SecurityProofsCode/rand_fpe_twk_analysis.py",
           "SECURITY.md",
@@ -407,9 +407,9 @@
         "notes": "Saber-style LWR KEM on HKEX-RNL's ring (TODO #455, v22.1.0): n=1024, q=65537, CBD(1) secrets, b and u rounded to p=1024, v to T=8, one message bit per coefficient for 256 bits. FO transform with implicit rejection: (Kbar, r) = G(m, H(pk)), s' expanded from r, decapsulation re-encrypts and returns KDF(z, H(ct)) on any mismatch, never an error. G, H, KDF and the expander are HFSCX-256-DS under tags 0x16-0x19 (TODO #450's rule). Decryption failure is bounded below 2^-307 per ciphertext by Chernoff over the exact rounding-error laws (an upper bound), and Core-SVP is ~241 classical / ~219 quantum bits (SecurityProofs-10.md 11.99, gated by rnl_kem_lwr.py). The private key is the 64-byte seed pair (d, z); the public key (1312 B) is re-derived from d. RESEARCH, not production: the construction and its four ports are new, the hardness figure comes from the same unreviewed in-repo estimator as hkex-rnl, and the FO proof models HFSCX-256 as a random oracle. It must NOT be paired with hkex-rnl as a hybrid: both halves would rest on the same ring at the same q (11.99.5). Promotion is a separate decision.",
         "source": [
           "herradura.h rnl_kem_*",
-          "herradura/herradura.go RnlKem*",
-          "bindings/java/herradurakex/RnlKem.java",
-          "CliTest/test_rnl_kem.sh",
+          "src/go/herradura/herradura.go RnlKem*",
+          "src/java/herradurakex/RnlKem.java",
+          "tests/cli/test_rnl_kem.sh",
           "SecurityProofsCode/rnl_kem_lwr.py",
           "SecurityProofs-10.md 11.99",
           "SPEC.md 9.5"
@@ -475,11 +475,11 @@
       "security": {
         "status": "demo-only",
         "quantum_resistant": "conjectured",
-        "notes": "Niederreiter/QC-MDPC KEM with a real Black-Gray-Flip (BGF) syndrome decoder (qcmdpc_keygen/encap/decap_bgf) -- unlike hpke-stern, decap does not need the plaintext error vector. BIKE-128 parameters (r=12323, d=71, t=134), adopted verbatim in TODO #276 together with BIKE's decoder -- its syndrome-adaptive threshold rule (a FUNCTION of the syndrome weight, not a constant in d) and NbIter=5. These replaced the toy set r=523, d=15, t=18 that shipped through v6.7.3, whose measured DFR was 0.264% per encapsulation (2^-8.6, n=120000, TODO #218) against the 2^-128 IND-CCA2 needs, and whose underlying QC syndrome-decoding instance was worth about 2^21 classical operations (TODO #276: Dumer with the quasi-cyclic speedups, calibrated against BIKE's three published levels; SecurityProofs-5.md 11.8.9) -- the binding constraint, and below even the Stern-F signature at a quarter the length, because ISD tracks the relative distance t/N. Reclassified demo-only in TODO #218, which listed four blockers; TODO #235 closed the two that were missing constructions rather than parameter choices, and TODO #276 closed the parameter one. Keygen screens weak keys (distance-spectrum multiplicity capped at QCMDPC_MAX_MULT=6 at these parameters -- a retry-budget choice stated in advance rather than the measured cliff the old bound of 5 was, though TODO #285 has since measured the cliff too and puts it at multiplicity 31-32, leaving the bound conservative by about 5x: what is unmeasurable at these parameters is a DFR DIFFERENCE among ORDINARY keys, and a weak key fails near 100% of the time). Since TODO #447 (v21.0.0) it uses BIKE's Fujisaki-Okamoto transform with implicit rejection: the sender draws m, derives e = H(m), and sends (c0, c1) = (e0 + e1*h_pub, m XOR L(e)) with K = K(m, c0, c1); decapsulation accepts only if the decoder succeeds AND H(m') = e', and otherwise returns K(z, c0, c1) instead of reporting a failure, so the GJS reaction attack has no oracle. H, L and K are HFSCX-256-DS under tags 0x13, 0x14 and 0x15 (TODO #450, SecurityProofs-5.md 11.8.12). Before #447 the sender chose e and only wt(e)=t was checked, so a sender could pick an error that fails to decode for every key (TODO #445). STILL DEMO-ONLY, and the reason has changed rather than gone: the DFR at these parameters is not measurable here -- that is precisely what the change bought -- so 2^-128 is INHERITED from BIKE's published analysis of BIKE's decoder, and this is a reimplementation of that decoder whose equivalence is checked by testing rather than proven, over a suite-specific FSCX-based PRF rather than BIKE's. Promotion is a separate decision from the parameter change and is not made here. CliTest scripts that decapsulate still source CliTest/lib_dfr.sh (TODO #221); at these parameters its retries are expected never to fire, which is the desired end state rather than evidence the policy is unneeded. Two consequences for callers: a decoding failure is silent (it surfaces as a shared secret the peer disagrees with, never an error), and the ciphertext and session key changed at TODO #447 -- the ciphertext gained the 32-byte c1 and the key is HFSCX-256-DS(0x15, m || c0 || c1) -- so pre-v21 builds do not interoperate; see MIGRATING.md. An imported private key is still unscreened.",
+        "notes": "Niederreiter/QC-MDPC KEM with a real Black-Gray-Flip (BGF) syndrome decoder (qcmdpc_keygen/encap/decap_bgf) -- unlike hpke-stern, decap does not need the plaintext error vector. BIKE-128 parameters (r=12323, d=71, t=134), adopted verbatim in TODO #276 together with BIKE's decoder -- its syndrome-adaptive threshold rule (a FUNCTION of the syndrome weight, not a constant in d) and NbIter=5. These replaced the toy set r=523, d=15, t=18 that shipped through v6.7.3, whose measured DFR was 0.264% per encapsulation (2^-8.6, n=120000, TODO #218) against the 2^-128 IND-CCA2 needs, and whose underlying QC syndrome-decoding instance was worth about 2^21 classical operations (TODO #276: Dumer with the quasi-cyclic speedups, calibrated against BIKE's three published levels; SecurityProofs-5.md 11.8.9) -- the binding constraint, and below even the Stern-F signature at a quarter the length, because ISD tracks the relative distance t/N. Reclassified demo-only in TODO #218, which listed four blockers; TODO #235 closed the two that were missing constructions rather than parameter choices, and TODO #276 closed the parameter one. Keygen screens weak keys (distance-spectrum multiplicity capped at QCMDPC_MAX_MULT=6 at these parameters -- a retry-budget choice stated in advance rather than the measured cliff the old bound of 5 was, though TODO #285 has since measured the cliff too and puts it at multiplicity 31-32, leaving the bound conservative by about 5x: what is unmeasurable at these parameters is a DFR DIFFERENCE among ORDINARY keys, and a weak key fails near 100% of the time). Since TODO #447 (v21.0.0) it uses BIKE's Fujisaki-Okamoto transform with implicit rejection: the sender draws m, derives e = H(m), and sends (c0, c1) = (e0 + e1*h_pub, m XOR L(e)) with K = K(m, c0, c1); decapsulation accepts only if the decoder succeeds AND H(m') = e', and otherwise returns K(z, c0, c1) instead of reporting a failure, so the GJS reaction attack has no oracle. H, L and K are HFSCX-256-DS under tags 0x13, 0x14 and 0x15 (TODO #450, SecurityProofs-5.md 11.8.12). Before #447 the sender chose e and only wt(e)=t was checked, so a sender could pick an error that fails to decode for every key (TODO #445). STILL DEMO-ONLY, and the reason has changed rather than gone: the DFR at these parameters is not measurable here -- that is precisely what the change bought -- so 2^-128 is INHERITED from BIKE's published analysis of BIKE's decoder, and this is a reimplementation of that decoder whose equivalence is checked by testing rather than proven, over a suite-specific FSCX-based PRF rather than BIKE's. Promotion is a separate decision from the parameter change and is not made here. tests/cli scripts that decapsulate still source tests/cli/lib_dfr.sh (TODO #221); at these parameters its retries are expected never to fire, which is the desired end state rather than evidence the policy is unneeded. Two consequences for callers: a decoding failure is silent (it surfaces as a shared secret the peer disagrees with, never an error), and the ciphertext and session key changed at TODO #447 -- the ciphertext gained the 32-byte c1 and the key is HFSCX-256-DS(0x15, m || c0 || c1) -- so pre-v21 builds do not interoperate; see MIGRATING.md. An imported private key is still unscreened.",
         "source": [
           "herradura.h QCMDPC_* / qcmdpc_decap_bgf",
-          "herradura/herradura.go QcMdpcDecapBgf",
-          "CliTest/test_stern_kem.sh",
+          "src/go/herradura/herradura.go QcMdpcDecapBgf",
+          "tests/cli/test_stern_kem.sh",
           "SecurityProofsCode/qcmdpc_bgf_failure_rate.py",
           "SecurityProofsCode/qcmdpc_dfr_weak_keys.py",
           "SecurityProofs-5.md 11.8.7"
@@ -583,7 +583,7 @@
         "source": [
           "SPEC.md section 11.2",
           "TODO_DONE.md #415",
-          "CliTest/test_ring.sh"
+          "tests/cli/test_ring.sh"
         ]
       }
     },
@@ -617,7 +617,7 @@
         "notes": "Fiat-Shamir signature from the Stern identification protocol (syndrome decoding). Shipped SDF_ROUNDS=32 is a demo parameter; herradura.h emits a #pragma message warning at compile time when SDF_ROUNDS < SDF_PRODUCTION_ROUNDS. The round count is a per-signature wire field (item[1] of the DER SEQUENCE), not a compile-time constant: all four CLIs accept `sign --rounds` and any reader accepts any count in [1, SDF_MAX_ROUNDS] regardless of its own SDF_ROUNDS, which is only the signing default (TODO #236). Before that the C reader rejected any count != SDF_ROUNDS, so two C builds were mutually unreadable and cross-language HCRED interop ran only at 32 rounds. Round count and instance hardness are independent axes -- 219 rounds over the deployed N=256 is still ~24-38 bits and still demo-only.  The 128-bit instance is the long form, N=2304 (genpkey --level 128, TODO #382; SPEC.md 11.1): 256-bit commitments, ~2^133 classical by depth-3 BJMM (TODO #429).",
         "source": [
           "herradura.h:1383-1392",
-          "herradura/herradura.go:1108-1110",
+          "src/go/herradura/herradura.go:1108-1110",
           "TODO.md #236"
         ]
       }
@@ -716,11 +716,11 @@
       "security": {
         "status": "production",
         "quantum_resistant": "conjectured",
-        "notes": "RESTORED by TODO #347 (v10.0.0): NL-FSCX v1's modes now run 3n/4 = 192 rounds, where every differential characteristic costs >= 384 bits in the trail-weight model (3x the 128-bit collision bar) and every linear trail >= 191; the model is not exact for v1 and the hull is not measured (SecurityProofsCode/v1_mode_rounds.py, SecurityProofs-10.md 11.72). Earlier: demoted with hfscx-256 and hpks-wots by TODO #346 (v9.5.67); see hfscx-256. Stateful hash-based signature (XMSS over the WOTS chains of hpks-wots), with the next-unused leaf index kept in a <keyfile>.idx sidecar. Security rests on HFSCX-256's collision resistance and on that state being preserved: reusing a leaf index breaks the one-time property of the WOTS key at that leaf, so a restored-from-backup key must not be signed with again. Reclassified in TODO #238: this row said `pedagogical` because it was a Python-only prototype, which stopped being true at TODO #201/#208 -- all four implementations (C, Go, Python, Java) ship it and interoperate, proven per-release by CliTest/test_cross_lang_matrix.sh. Nothing checked the claim, which is what this item was filed about.",
+        "notes": "RESTORED by TODO #347 (v10.0.0): NL-FSCX v1's modes now run 3n/4 = 192 rounds, where every differential characteristic costs >= 384 bits in the trail-weight model (3x the 128-bit collision bar) and every linear trail >= 191; the model is not exact for v1 and the hull is not measured (SecurityProofsCode/v1_mode_rounds.py, SecurityProofs-10.md 11.72). Earlier: demoted with hfscx-256 and hpks-wots by TODO #346 (v9.5.67); see hfscx-256. Stateful hash-based signature (XMSS over the WOTS chains of hpks-wots), with the next-unused leaf index kept in a <keyfile>.idx sidecar. Security rests on HFSCX-256's collision resistance and on that state being preserved: reusing a leaf index breaks the one-time property of the WOTS key at that leaf, so a restored-from-backup key must not be signed with again. Reclassified in TODO #238: this row said `pedagogical` because it was a Python-only prototype, which stopped being true at TODO #201/#208 -- all four implementations (C, Go, Python, Java) ship it and interoperate, proven per-release by tests/cli/test_cross_lang_matrix.sh. Nothing checked the claim, which is what this item was filed about.",
         "source": [
           "TODO_DONE.md #208",
           "TODO_DONE.md #201",
-          "CliTest/test_cross_lang_matrix.sh",
+          "tests/cli/test_cross_lang_matrix.sh",
           "TODO_DONE.md #346"
         ]
       }
@@ -1139,9 +1139,9 @@
         "quantum_resistant": "conjectured",
         "notes": "Per-(sector, block-index) tweaked 256-bit permutation, reached through the `twk` subcommand rather than an --algo tag; per-tweak determinism is the expected XTS-style property. Since TODO #443 (v22.0.0) the same subcommand also carries the arbitrary-length context tweak as `twk --context STR` (the former `fpe`, filed as the `fpe` row): a SEPARATE construction under tag 0x20, refused on the same command line as --sector/--bidx. Domain-separated from it with tag 0x21, length-encoded key||tweak, nl_fscx_revolve_v2 at R_VALUE=192 (TODO #242). In the random-oracle model twk is an STPRP exactly if nl_fscx_revolve_v2 is an SPRP under a uniform key, so it moves with hske-nla2: promoted from demo-only by TODO #345 (v9.5.66) under the same CONJECTURE (TODO #345): the key-averaged per-round trail cost of NL-FSCX v2 at n = 256 stays at or above 1.71 differential and 0.865 linear (the share-held bars, about 60% of its value at n = 23). It is not a bound; see hske-nla2. Its subkey is a hash output, so key recovery is confined to one block and the affine class is unreachable. Prefer twk-v3 when security is critical. Wire-format breaking in v4.0.0; see MIGRATING.md section 8.",
         "source": [
-          "Herradura cryptographic suite.py twk_encrypt/twk_decrypt",
+          "src/python/herradura_suite.py twk_encrypt/twk_decrypt",
           "herradura.h twk_encrypt",
-          "herradura/herradura.go TwkEncrypt",
+          "src/go/herradura/herradura.go TwkEncrypt",
           "SecurityProofsCode/rand_fpe_twk_analysis.py",
           "SecurityProofsCode/twk_stprp_review.py",
           "SecurityProofsCode/v2_v3_rating_review.py",

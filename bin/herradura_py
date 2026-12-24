@@ -1,0 +1,11 @@
+#!/bin/sh
+# bin/herradura_py — the Python CLI, run in place from src/python/ (TODO #472).
+# The source is never copied, so this always runs what the checkout holds.  It
+# resolves its own path first, so a symlink to it (e.g. from ~/bin) works too.
+self=$0
+while [ -h "$self" ]; do
+    link=$(ls -ld "$self" | sed 's/.* -> //')
+    case $link in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
+done
+root=$(cd "$(dirname "$self")/.." && pwd)
+exec python3 "$root/src/python/herradura_cli.py" "$@"

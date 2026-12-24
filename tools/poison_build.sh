@@ -30,7 +30,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 POISON="-ftrivial-auto-var-init=pattern"
 CC="${CC:-gcc}"
-CFLAGS="-O2 -I. $POISON"
+CFLAGS="-O2 -Isrc/c $POISON"   # src/c: herradura.h, for tools/check_ba_width_guard.c (TODO #472)
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -66,9 +66,9 @@ for tu in "${TUS[@]}"; do
     # doubling this step.
     stdin=/dev/null; want=""
     case "$tu" in
-      CryptosuiteTests/*)                   args=(-r 2 -t 0.05) ;;
+      tests/suite/*)                   args=(-r 2 -t 0.05) ;;
       SecurityProofsCode/dudect_timing_audit.c) args=(10) ;;
-      HerraduraCli/herradura_cli.c)         args=(--help) ;;
+      src/c/herradura_cli.c)         args=(--help) ;;
       SecurityProofsCode/qcmdpc_bike_differential.c)
         # Reads its instances from stdin (TODO #449), so a bare run exits 2.  Give
         # it one real decode with a known answer: c0 = e0, e1 = 0 needs no ring
@@ -118,7 +118,7 @@ for tu in "${TUS[@]}"; do
             fail=1; continue
         fi
         built=$((built+1))
-        cp "$so" bindings/ffi/libherradura_ffi.so
+        mkdir -p bin && cp "$so" bin/libherradura_ffi.so   # where herradura_ffi.py loads it (TODO #472)
         if timeout 600 python3 bindings/ffi/python/test_ffi_correctness.py \
              >"$TMP/run.log" 2>&1; then
             note "$tu" "ok (built + driven by test_ffi_correctness.py)"

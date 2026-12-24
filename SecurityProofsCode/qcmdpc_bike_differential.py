@@ -162,7 +162,7 @@ MUTANTS = {
 
 
 def _load_suite():
-    path = os.path.join(ROOT, 'Herradura cryptographic suite.py')
+    path = os.path.join(ROOT, 'src/python/herradura_suite.py')
     spec = importlib.util.spec_from_file_location('herradura_suite', path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -216,7 +216,7 @@ def build_ship(work, r, mutant=None):
     for a negative control one MUTANTS line."""
     d = os.path.join(work, 'ship%d_%s' % (r, mutant or 'shipped'))
     os.makedirs(d)
-    text = open(os.path.join(ROOT, 'herradura.h')).read()
+    text = open(os.path.join(ROOT, 'src', 'c', 'herradura.h')).read()
     edits = [(SHIP_R_LINE, '#define QCMDPC_R       %d' % r)]
     if mutant:
         edits.append(MUTANTS[mutant])

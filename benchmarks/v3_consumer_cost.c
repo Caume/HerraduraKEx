@@ -54,7 +54,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "../herradura.h"
+#include "../src/c/herradura.h"
 
 static double now_s(void)
 {

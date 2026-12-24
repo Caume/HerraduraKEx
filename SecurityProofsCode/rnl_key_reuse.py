@@ -110,11 +110,11 @@ def _load(name, path):
 
 
 def _load_suite():
-    return _load('herradura_suite', os.path.join(_ROOT, 'Herradura cryptographic suite.py'))
+    return _load('herradura_suite', os.path.join(_ROOT, 'src/python/herradura_suite.py'))
 
 
 def _load_cli():
-    return _load('herradura_cli_py', os.path.join(_ROOT, 'HerraduraCli', 'herradura.py'))
+    return _load('herradura_cli_py', os.path.join(_ROOT, 'src', 'python', 'herradura_cli.py'))
 
 
 # ── the attacker's two pieces: a crafted C_A, and the hint -> s table ───────
@@ -307,14 +307,14 @@ def control(S, n, seed):
 # ── §7 the shipped CLI wire ────────────────────────────────────────────────
 def _cli_candidates():
     c = []
-    for rel, argv in (('HerraduraCli/herradura_cli', None),
-                      ('HerraduraCli/herradura_cli_go', None)):
+    for rel, argv in (('bin/herradura_c', None),
+                      ('bin/herradura_go', None)):
         path = os.path.join(_ROOT, rel)
         if os.path.exists(path):
             c.append((os.path.basename(rel), [path]))
-    py = os.path.join(_ROOT, 'HerraduraCli', 'herradura.py')
+    py = os.path.join(_ROOT, 'src', 'python', 'herradura_cli.py')
     if os.path.exists(py):
-        c.append(('herradura.py', [sys.executable, py]))
+        c.append(('herradura_cli.py', [sys.executable, py]))
     return c
 
 
@@ -327,7 +327,7 @@ def section7(S, n, seed, tmpdir):
     Python CLIs.  TODO #456 removed the responder's `--our`: its private key is
     sampled per handshake, so the stored key the attack needed does not exist.
     What is left to check is that the removal holds, which is the same contract
-    CliTest/test_rnl_responder_ephemeral.sh and rnl_uniform_differential.py's
+    tests/cli/test_rnl_responder_ephemeral.sh and rnl_uniform_differential.py's
     section 7 assert, from the side of the script that found the problem:
 
       (a) accept-control FIRST -- the responder step still completes with NO

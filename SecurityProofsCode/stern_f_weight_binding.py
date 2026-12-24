@@ -49,7 +49,7 @@ _ROOT = os.path.dirname(_HERE)
 
 
 def _load_suite():
-    path = os.path.join(_ROOT, "Herradura cryptographic suite.py")
+    path = os.path.join(_ROOT, "src/python/herradura_suite.py")
     spec = importlib.util.spec_from_file_location("hsuite", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

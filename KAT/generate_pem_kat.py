@@ -70,7 +70,7 @@ protocol, and only a vector found it.
 kem_reject_ct.pem is the half that earns the set.  Since TODO #235 a decoding
 failure is SILENT: the FO transform returns HFSCX-256-DS(0x11, z || C), `dec`
 exits 0 and writes a full-width output, and a wrong K is indistinguishable from
-a right one.  CliTest/test_stern_kem.sh checks that the CLIs agree with EACH
+a right one.  tests/cli/test_stern_kem.sh checks that the CLIs agree with EACH
 OTHER on that key, which catches a divergence but not a DRIFT -- all four moving
 together is invisible to it by construction.  message_kem_reject.bin pins it to
 a FIXED VALUE instead.  The ciphertext is a well-formed encapsulation to a
@@ -116,7 +116,7 @@ width and produces a different ciphertext.
 Its first run found a second defect the CLI tests were blind to (TODO #228): below
 n=256 the four CLIs disagreed about how wide an HKEX-RNL session key even is.  That
 is settled — it is 256 bits at every ring dimension, the contributory KDF's output
-width — and both ring sizes below are now asserted by `CliTest/test_kat_pem.sh`.
+width — and both ring sizes below are now asserted by `tests/cli/test_kat_pem.sh`.
 
 Usage:
     python3 KAT/generate_pem_kat.py            # (re)write KAT/pem/
@@ -129,13 +129,13 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
 _PEM_DIR = os.path.join(_HERE, "pem")
-_CLI_DIR = os.path.join(_ROOT, "HerraduraCli")
+_CLI_DIR = os.path.join(_ROOT, "src/python")
 
 sys.path.insert(0, _CLI_DIR)
 _cwd = os.getcwd()
 os.chdir(_CLI_DIR)          # primitives.py resolves the suite relative to itself
 try:
-    import herradura as cli
+    import herradura_cli as cli
 finally:
     os.chdir(_cwd)
 

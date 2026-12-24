@@ -167,7 +167,7 @@ bits of entropy (and the demonstration widths far less security, see the
 Private key: DER `SEQUENCE { INTEGER a, INTEGER n_bits }`, PEM-wrapped
 under the private-key label above. Public key: DER `SEQUENCE { INTEGER
 C, INTEGER n_bits }`, PEM-wrapped under the public-key label. See
-`HerraduraCli/herradura_codec.h` for the exact DER INTEGER/SEQUENCE
+`src/c/herradura_codec.h` for the exact DER INTEGER/SEQUENCE
 subset (0x02/0x30 tags, long-form length 0x81–0x84) — the encoding rules
 themselves are shared verbatim across all four classical-quartet
 protocols and are summarized in §10.
@@ -429,7 +429,7 @@ are elements of `Z_q[x]/(x^n + 1)`.
    *not* share one base polynomial; correctness instead relies on the
    reconciliation step (§9.1 step 5) tolerating the resulting small
    rounding-noise mismatch. Implementers MUST reproduce `_rnl_m_poly(n)`
-   exactly (`HerraduraCli/primitives.py`) bit-for-bit, since any
+   exactly (`src/python/primitives.py`) bit-for-bit, since any
    deviation desynchronizes both parties' rounding.
 2. **Key generation** (each party independently): sample private
    polynomial `s ← CBD(b)`; compute `C = round_p(m_blind · s mod q)`
@@ -633,9 +633,9 @@ q (SecurityProofs-10.md §11.99.5).
 All four classical-quartet protocols (§4, §5 lacks a standalone key
 format since HSKE consumes a raw symmetric key, §6, §7) and their -NL
 variants (§9.3, §9.4, which reuse §4's key format) share one PEM/DER
-convention, implemented identically in `HerraduraCli/herradura_codec.h`
-(C), `HerraduraCli/codec.py` (Python), `herradura/codec.go` (Go), and
-`bindings/java/herradurakex.Codec` (Java):
+convention, implemented identically in `src/c/herradura_codec.h`
+(C), `src/python/codec.py` (Python), `src/go/herradura/codec.go` (Go), and
+`src/java/herradurakex.Codec` (Java):
 
 - **DER subset:** `INTEGER` (tag `0x02`) and `SEQUENCE` (tag `0x30`)
   only, with short-form length encoding for lengths `< 128` and
@@ -650,7 +650,7 @@ convention, implemented identically in `HerraduraCli/herradura_codec.h`
   `spec/herradura-protocol-spec.json`'s `pem_labels` field per protocol.
 - **Private-key encryption:** `genpkey --passphrase` wraps the DER
   payload in a PBKDF2-HFSCX256-derived-key encryption layer before PEM
-  armor (see `_encrypt_pem`/`_decrypt_pem` in `HerraduraCli/herradura.py`
+  armor (see `_encrypt_pem`/`_decrypt_pem` in `src/python/herradura_cli.py`
   for the exact format — out of scope for this document's protocol-level
   focus, since it is a key-storage convention rather than part of any of
   the four protocols themselves).
@@ -659,7 +659,7 @@ A conformance suite implementing this section can cross-check
 byte-for-byte compatibility against `KAT/classical_quartet.json`
 (fixed test vectors covering HKEX-GF/HSKE/HPKS/HPKE at `n = 256`,
 NIST-CAVP-`.rsp`-style) and against any of the four PEM-producing CLIs
-directly (`CliTest/test_c_interop.sh`, `test_go_interop.sh` exercise
+directly (`tests/cli/test_c_interop.sh`, `test_go_interop.sh` exercise
 exactly this).
 
 ### 10.1 Reading a PEM file (TODO #398, #400)
@@ -721,13 +721,13 @@ Only then is the DER parsed, under each label's own rules.  The quoted
 texts are the reasons, identical in all four CLIs; each CLI may put its own
 prefix before one (the C CLI, and `pkey --decrypt` in every CLI, print
 `cannot parse PEM from: PATH: ` and then the reason).  The conformance cases
-are `CliTest/test_malformed_pem_matrix.sh`: the accepted layouts (CRLF, CR
+are `tests/cli/test_malformed_pem_matrix.sh`: the accepted layouts (CRLF, CR
 only, spaces and tabs inside and after body lines, 64-character and
 single-line bodies, a blank line,
 whitespace around the block, no final line ending, blanks after the BEGIN
 line) each decode to the same bytes, and every refusal above is checked by
 its text in all four CLIs, with the 79/80-character label boundary.
-`CliTest/test_pem_reader_diff.sh` adds volume: 60,000 generated inputs, each
+`tests/cli/test_pem_reader_diff.sh` adds volume: 60,000 generated inputs, each
 read by all four readers in process, which must give identical results.
 
 ### 10.2 Reading the DER SEQUENCE (TODO #405)
@@ -766,7 +766,7 @@ the texts §10's generated tables give: the item count
 and value (TODO #372, #373).  A file breaking several rules is refused for
 the first in this order, and the order and texts are the same in all four
 CLIs, `pkey --decrypt`'s envelope included.  The conformance test is
-`CliTest/test_der_reader_diff.sh`: 60,000 generated inputs read by all four
+`tests/cli/test_der_reader_diff.sh`: 60,000 generated inputs read by all four
 parsers in process, which must give identical results, refusal texts
 included, and each refusal above checked by its text through the four real
 CLIs.
@@ -802,7 +802,7 @@ refuses, each with one text, the same in all four CLIs:
 `verify` compares a ZKP-NL proof's `n` with the public key's before reading
 the rest: `verify: proof n mismatch with pubkey n (P vs K)`.  An HCRED
 verifier fails a round whose aux block the challenge does not open, as it
-fails one that lacks a needed block.  `CliTest/test_raw_body_diff.sh` sends
+fails one that lacks a needed block.  `tests/cli/test_raw_body_diff.sh` sends
 seeded mutations of each artifact through the four real CLIs and fails on
 any crash or any case they answer differently, and checks every refusal
 above by its text.  No encoding rule reaches a ZKBoo view's gate-byte bits

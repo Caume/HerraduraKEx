@@ -432,7 +432,7 @@ def _header_qcmdpc():
     running.  Read rather than trusted; still no import from the suite.
     """
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                        "herradura.h")
+                        "src", "c", "herradura.h")
     try:
         with open(path, encoding="utf-8") as fh:
             src = fh.read()

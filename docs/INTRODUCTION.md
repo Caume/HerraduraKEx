@@ -448,7 +448,7 @@ SP1 §1.3.2 has the proof; SPEC.md §5.2 the format.
 
 Parts 3 and 4 introduced key exchange and encryption separately.  Here they're chained
 into one real run, at the 32-bit demo size, with every value computed by the actual
-suite code (`Herradura cryptographic suite.py`, GF(2^32), `g = 3`) — you can reproduce
+suite code (`src/python/herradura_suite.py`, GF(2^32), `g = 3`) — you can reproduce
 this by running the same calls yourself.
 
 ```

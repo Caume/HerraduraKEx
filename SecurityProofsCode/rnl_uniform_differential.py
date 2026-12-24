@@ -105,7 +105,7 @@ def _load(name, path):
 
 def _load_suite():
     return _load('herradura_suite',
-                 os.path.join(_ROOT, 'Herradura cryptographic suite.py'))
+                 os.path.join(_ROOT, 'src/python/herradura_suite.py'))
 
 
 # ── the queries ────────────────────────────────────────────────────────────
@@ -173,19 +173,19 @@ def octant_chisq(S, C):
 # ── §7 the shipped CLI wire ────────────────────────────────────────────────
 def _load_cli():
     return _load('herradura_cli_py',
-                 os.path.join(_ROOT, 'HerraduraCli', 'herradura.py'))
+                 os.path.join(_ROOT, 'src', 'python', 'herradura_cli.py'))
 
 
 def _cli_candidates():
     import sys as _s
     c = []
-    for rel in ('HerraduraCli/herradura_cli', 'HerraduraCli/herradura_cli_go'):
+    for rel in ('bin/herradura_c', 'bin/herradura_go'):
         path = os.path.join(_ROOT, rel)
         if os.path.exists(path):
             c.append((os.path.basename(rel), [path]))
-    py = os.path.join(_ROOT, 'HerraduraCli', 'herradura.py')
+    py = os.path.join(_ROOT, 'src', 'python', 'herradura_cli.py')
     if os.path.exists(py):
-        c.append(('herradura.py', [_s.executable, py]))
+        c.append(('herradura_cli.py', [_s.executable, py]))
     return c
 
 
@@ -197,7 +197,7 @@ def section7(S, seed, tmpdir, bits=256):
     exits non-zero and names TODO #456), then freshness on the wire (two
     responses to the SAME public key differ, so s_B is sampled per handshake).
     Without the accept-control, a CLI that refused every responder call would
-    pass the refusal check.  CliTest/test_rnl_responder_ephemeral.sh asserts the
+    pass the refusal check.  tests/cli/test_rnl_responder_ephemeral.sh asserts the
     same contract; this keeps the finding and its remediation in one place.
     """
     import subprocess

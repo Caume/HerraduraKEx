@@ -108,7 +108,7 @@ def _load(path, name):
     return mod
 
 
-H = _load(os.path.join(ROOT, "Herradura cryptographic suite.py"), "_suite")
+H = _load(os.path.join(ROOT, "src/python/herradura_suite.py"), "_suite")
 S23 = _load(os.path.join(HERE, "v2_series_n23.py"), "v2_series_n23")
 LW = _load(os.path.join(HERE, "nl_fscx_v3_linear_width.py"), "nl_fscx_v3_linear_width")
 TS, KS = S23.TS, S23.KS

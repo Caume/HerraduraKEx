@@ -32,7 +32,7 @@ from collections import Counter
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
 _SPEC = importlib.util.spec_from_file_location(
-    '_hkex_suite', os.path.join(_ROOT, 'Herradura cryptographic suite.py'))
+    '_hkex_suite', os.path.join(_ROOT, 'src/python/herradura_suite.py'))
 _SUITE = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_SUITE)
 
@@ -48,7 +48,7 @@ SEP2 = "─" * 70
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Ring-arithmetic primitives (copied verbatim from Herradura cryptographic suite.py)
+# Ring-arithmetic primitives (copied verbatim from src/python/herradura_suite.py)
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _ntt_inplace(a, q, invert):

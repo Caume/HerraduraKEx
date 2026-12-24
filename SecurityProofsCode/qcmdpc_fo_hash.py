@@ -92,7 +92,7 @@ def check(cond, what):
 
 def _load_suite():
     spec = importlib.util.spec_from_file_location(
-        'herradura_suite', os.path.join(ROOT, 'Herradura cryptographic suite.py'))
+        'herradura_suite', os.path.join(ROOT, 'src/python/herradura_suite.py'))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -230,15 +230,15 @@ def section_1(S):
 # ═══════════════════════════════════════════════════════════════════════════
 # §2 — the tag census
 # ═══════════════════════════════════════════════════════════════════════════
-CENSUS_FILES = (["herradura.h", "herradura/herradura.go",
-                 "Herradura cryptographic suite.py", "Herradura cryptographic suite.c",
-                 "Herradura cryptographic suite.go",
-                 "HerraduraCli/herradura_cli.c", "HerraduraCli/herradura_cli.go",
-                 "HerraduraCli/herradura.py", "HerraduraCli/primitives.py",
-                 "CryptosuiteTests/Herradura_tests.py", "CryptosuiteTests/Herradura_tests.c",
-                 "CryptosuiteTests/Herradura_tests.go"] +
+CENSUS_FILES = (["src/c/herradura.h", "src/go/herradura/herradura.go",
+                 "src/python/herradura_suite.py", "src/c/herradura_suite.c",
+                 "src/go/herradura_suite.go",
+                 "src/c/herradura_cli.c", "src/go/cli/herradura_cli.go",
+                 "src/python/herradura_cli.py", "src/python/primitives.py",
+                 "tests/suite/herradura_tests.py", "tests/suite/herradura_tests.c",
+                 "tests/suite/herradura_tests.go"] +
                 sorted(os.path.relpath(p, ROOT) for p in
-                       glob.glob(os.path.join(ROOT, "bindings/java/herradurakex/*.java"))))
+                       glob.glob(os.path.join(ROOT, "src/java/herradurakex/*.java"))))
 
 CALL_RE = re.compile(r"\b(?:_?hfscx_256_ds|Hfscx256DS|Hfscx256\.hashDs|hashDs)\(\s*([^,()]+?)\s*,")
 CONST_RES = [
@@ -331,7 +331,7 @@ def section_2():
           "no site outside HPKE-RNL-KEM uses 0x16-0x19 (TODO #455) (%s)"
           % (rkem_violations(uses) or "none"))
     t3 = dict(texts)
-    t3["herradura.h"] = texts["herradura.h"] + "\n#define FOO_DS 0x17\n"
+    t3["src/c/herradura.h"] = texts["src/c/herradura.h"] + "\n#define FOO_DS 0x17\n"
     check(bool(rkem_violations(census(t3)[0])),
           "CONTROL fires: a stray #define FOO_DS 0x17 in a copy of herradura.h is caught")
 
@@ -341,7 +341,7 @@ def section_2():
                           ("a stray #define FOO_DS 0x13 constant",
                            "\n#define FOO_DS 0x13\n")):
         t2 = dict(texts)
-        t2["herradura.h"] = texts["herradura.h"] + inject
+        t2["src/c/herradura.h"] = texts["src/c/herradura.h"] + inject
         u2, _ = census(t2)
         check(bool(fo_violations(u2)), "CONTROL fires: %s in a copy of herradura.h is caught"
               % label)

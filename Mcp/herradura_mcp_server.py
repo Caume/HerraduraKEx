@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Herradura MCP server (TODO #134) -- exposes the suite's Python CLI
-(HerraduraCli/herradura.py) as MCP tools over stdio, so an agent can drive
+(src/python/herradura_cli.py) as MCP tools over stdio, so an agent can drive
 genpkey/pkey/kex/enc/dec/sign/verify/dgst without shelling out itself.
 
 No external dependencies (no `mcp` SDK, no pip package) -- consistent with
@@ -36,7 +36,7 @@ ping) -- not the full spec (no resources, prompts, sampling, roots).
      stays a choice.
   4. This server performs no network I/O and does not "phone home". Every
      tool call is exactly one local subprocess invocation of
-     HerraduraCli/herradura.py, already shipped and tested in this repo --
+     src/python/herradura_cli.py, already shipped and tested in this repo --
      no new cryptographic code lives here.
   5. This server adds no sandboxing beyond what the OS/agent harness already
      provides. Run it with the same file-system permissions you'd trust the
@@ -56,7 +56,7 @@ import sys
 import os
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HERRADURA_PY = os.path.join(REPO, "HerraduraCli", "herradura.py")
+HERRADURA_PY = os.path.join(REPO, "src", "python", "herradura_cli.py")
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "herradura-mcp"
 SERVER_VERSION = "1.0.0"
@@ -70,7 +70,7 @@ def log(msg):
 # ── CLI invocation ──────────────────────────────────────────────────────────
 
 def run_cli(args):
-    """Run `python3 HerraduraCli/herradura.py <args>`, return
+    """Run `python3 src/python/herradura_cli.py <args>`, return
     (ok: bool, stdout: str, stderr: str, returncode: int)."""
     cmd = [sys.executable, HERRADURA_PY] + args
     try:

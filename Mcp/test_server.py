@@ -90,7 +90,7 @@ def _private_scalar_hex(priv_pem):
     whether the server can reach this output is exactly what is being tested.
     """
     cli = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                       "HerraduraCli", "herradura.py")
+                       "src", "python", "herradura_cli.py")
     try:
         out = subprocess.run([sys.executable, cli, "pkey", "--in", priv_pem,
                               "--text", "--out", "-"],
@@ -415,7 +415,7 @@ def main():
         via_server = subprocess.run([sys.executable, "-c", probe, SERVER],
                                     input="SWALLOWED\n", capture_output=True, text=True,
                                     timeout=60).stdout.strip()
-        cli = os.path.join(REPO, "HerraduraCli", "herradura.py")
+        cli = os.path.join(REPO, "src", "python", "herradura_cli.py")
         empty = os.path.join(tmp, "empty.bin")
         swallowed = os.path.join(tmp, "swallowed.bin")
         open(empty, "wb").close()

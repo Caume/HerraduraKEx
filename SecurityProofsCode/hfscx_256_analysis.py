@@ -29,7 +29,7 @@ from collections import Counter
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
 _SPEC = importlib.util.spec_from_file_location(
-    's', os.path.join(_ROOT, 'Herradura cryptographic suite.py'))
+    's', os.path.join(_ROOT, 'src/python/herradura_suite.py'))
 _SUITE = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_SUITE)
 hfscx_256          = _SUITE.hfscx_256

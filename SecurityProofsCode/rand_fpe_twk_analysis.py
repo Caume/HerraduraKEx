@@ -41,7 +41,7 @@ SEP = "=" * 74
 SEP2 = "-" * 74
 
 _SUITE_PATH = os.path.join(os.path.dirname(__file__), '..',
-                           'Herradura cryptographic suite.py')
+                           'src/python/herradura_suite.py')
 
 
 def _load_suite():
@@ -140,7 +140,7 @@ for twk.  The check below is now a REGRESSION test -- the two must differ.""")
   property of the construction rather than a bug in one port.
 
   The machinery to prevent it was already in the suite and simply unused:
-  `hfscx_256_ds` (TODO #93) and `hmac_hfscx_256`.  CliTest/test_fpe_twk.sh now
+  `hfscx_256_ds` (TODO #93) and `hmac_hfscx_256`.  tests/cli/test_fpe_twk.sh now
   holds the CLI-level regression across all three implementations.""")
     return same, back == P.uint
 

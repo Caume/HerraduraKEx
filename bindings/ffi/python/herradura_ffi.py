@@ -2,7 +2,7 @@
 
 Opt-in fast path for performance-sensitive users: calls into the C
 implementation instead of the pure-Python suite. Packaged separately from
-HerraduraCli/primitives.py, which stays on the pedagogical native Python
+src/python/primitives.py, which stays on the pedagogical native Python
 suite. Build the shared library first:
 
     bash bindings/ffi/build.sh
@@ -28,7 +28,7 @@ _KeyBuf = ctypes.c_uint8 * KEYBYTES
 def _default_lib_path():
     here = os.path.dirname(os.path.abspath(__file__))
     name = "libherradura_ffi.dylib" if platform.system() == "Darwin" else "libherradura_ffi.so"
-    return os.path.join(here, "..", name)
+    return os.path.join(here, "..", "..", "..", "bin", name)   # bindings/ffi/build.sh writes it there (TODO #472)
 
 
 class HerraduraFFIError(RuntimeError):

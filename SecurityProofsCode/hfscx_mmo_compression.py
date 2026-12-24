@@ -113,14 +113,14 @@ def _fn_body(text, head):
 
 
 def _src(rel):
-    """A file's text.  A 32-bit target (demos/arm, demos/i386, demos/arduino) is
+    """A file's text.  A 32-bit target (src/arm, src/i386, src/arduino) is
     read as its shared core followed by every one-algorithm program, in name
     order: TODO #425 split each single-file suite that way, and the sites a
     check counts sit in both halves."""
     path = os.path.join(ROOT, rel)
     if os.path.isdir(path):
-        core = {"demos/arm": "core.s", "demos/i386": "core.asm",
-                "demos/arduino": "libraries/Herradura32/src/Herradura32.h"}[rel]
+        core = {"src/arm": "core.s", "src/i386": "core.asm",
+                "src/arduino": "libraries/Herradura32/src/Herradura32.h"}[rel]
         progs = sorted(glob.glob(os.path.join(path, "*.s" if rel.endswith("arm") else "*.asm"))
                        if not rel.endswith("arduino") else glob.glob(os.path.join(path, "*", "*.ino")))
         files = [os.path.join(path, core)] + [p for p in progs if not p.endswith(core)]
@@ -129,7 +129,7 @@ def _src(rel):
         return fh.read()
 
 
-H = _load("_suite", "Herradura cryptographic suite.py")
+H = _load("_suite", "src/python/herradura_suite.py")
 BA, rv1 = H.BitArray, H.nl_fscx_revolve_v1
 IV = int.from_bytes(H._HFSCX256_IV_BYTES, "big")
 
@@ -259,7 +259,7 @@ def section_3():
            if H.hfscx_256(b + w.to_bytes(32, "big")) == H.hfscx_256(w.to_bytes(32, "big") + b)
            or H.hfscx_256(b + w.to_bytes(32, "big")) == H.hfscx_256(b)]
     check(not bad, "no W block commutes with a random block or erases itself (%s)" % bad)
-    hdr = _src("herradura.h")
+    hdr = _src("src/c/herradura.h")
     # TODO #369: the compression runs on four uint64 words in _hfscx256_compress
     # (a = m is v1's A, sb / s its B, s = a ^ m the feed-forward), not through
     # nl_fscx_revolve_v1_ba; the KATs hold it bit-exact to the BitArray form.
@@ -273,12 +273,12 @@ def section_3():
           "herradura.h's hfscx_256 passes the block as A and the state as B, and feeds "
           "the block forward")
     ok32 = []
-    for f in ("demos/arduino",):
+    for f in ("src/arduino",):
         s = _src(f)
         ok32.append("nl_fscx_revolve_v1(x, 0xA3C5E7B9UL, V1_MODE_STEPS) ^ x" in s and
                     "nl_fscx_revolve_v1(0xA3C5E799UL, s, V1_MODE_STEPS) ^ 0xA3C5E799UL" in s)
-    for f in ("demos/arm", "CryptosuiteTests/Herradura_tests.s",
-              "demos/i386", "CryptosuiteTests/Herradura_tests.asm"):
+    for f in ("src/arm", "tests/suite/herradura_tests.s",
+              "src/i386", "tests/suite/herradura_tests.asm"):
         s = _src(f)
         ok32.append("(MMO, v11.0.0, TODO #351)" in s and "(DM block" not in s)
     check(all(ok32), "HFSCX-32 is MMO in the five 32-bit files (%d of 5)" % sum(ok32))
@@ -356,7 +356,7 @@ def section_5():
 # ═══════════════════════════════════════════════════════════════════════════
 def section_6():
     rule("§6  The other v1 sites at >= n/2 rounds")
-    hdr = _src("herradura.h")
+    hdr = _src("src/c/herradura.h")
     code = _blank_comments(hdr)
     calls = re.findall(r"nl_fscx_revolve_v1_ba\(([^;]*?),\s*V1_MODE_STEPS\)", code)
     sites = sorted(c.split(",")[-1].strip() for c in calls)

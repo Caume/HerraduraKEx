@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # tools/check_arduino_cli.sh — TODO #427 item 2: the Arduino IDE path.
 #
-# build_arduino.sh compiles the demos with raw avr-g++ and -I flags, which is not
+# scripts/build_arduino.sh compiles the demos with raw avr-g++ and -I flags, which is not
 # how a user builds them.  The Arduino IDE (and arduino-cli) finds the shared
-# code as a LIBRARY: demos/arduino/libraries/Herradura32, with its
+# code as a LIBRARY: src/arduino/libraries/Herradura32, with its
 # library.properties and src/Herradura32.h.  This compiles every sketch
-# demos/arduino/<name>/<name>.ino the way the IDE would, for the Mega 2560:
+# src/arduino/<name>/<name>.ino the way the IDE would, for the Mega 2560:
 #
-#   arduino-cli compile --fqbn arduino:avr:mega --libraries demos/arduino/libraries
+#   arduino-cli compile --fqbn arduino:avr:mega --libraries src/arduino/libraries
 #
 # and fails on any sketch that does not build.
 #
@@ -22,7 +22,7 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 FQBN="${FQBN:-arduino:avr:mega}"
-LIBS="demos/arduino/libraries"
+LIBS="src/arduino/libraries"
 if ! command -v arduino-cli >/dev/null 2>&1; then
     echo "check_arduino_cli: arduino-cli not found; nothing checked" >&2; exit 2
 fi
@@ -33,19 +33,19 @@ fi
 
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 sketches=()
-for d in demos/arduino/*/; do
+for d in src/arduino/*/; do
     n=$(basename "$d")
     [ "$n" = libraries ] && continue
     [ -f "$d$n.ino" ] && sketches+=("$n")
 done
 if [ ${#sketches[@]} -eq 0 ]; then
-    echo "check_arduino_cli: no sketches under demos/arduino" >&2; exit 1
+    echo "check_arduino_cli: no sketches under src/arduino" >&2; exit 1
 fi
 
 PASS=0; FAIL=0
 for n in "${sketches[@]}"; do
     if arduino-cli compile --fqbn "$FQBN" --libraries "$LIBS" --build-path "$TMP/$n" \
-            "demos/arduino/$n" >"$TMP/$n.log" 2>&1; then
+            "src/arduino/$n" >"$TMP/$n.log" 2>&1; then
         echo "  [PASS] $n compiles for $FQBN"; PASS=$((PASS + 1))
     else
         echo "  [FAIL] $n does not compile for $FQBN:"; tail -15 "$TMP/$n.log" | sed 's/^/      /'
@@ -54,7 +54,7 @@ for n in "${sketches[@]}"; do
 done
 
 c="${sketches[0]}"
-if arduino-cli compile --fqbn "$FQBN" --build-path "$TMP/ctl" "demos/arduino/$c" \
+if arduino-cli compile --fqbn "$FQBN" --build-path "$TMP/ctl" "src/arduino/$c" \
         >"$TMP/ctl.log" 2>&1; then
     echo "  [FAIL] CONTROL: $c compiled WITHOUT --libraries, so the check does not" \
          "show that the library resolves Herradura32.h"; FAIL=$((FAIL + 1))

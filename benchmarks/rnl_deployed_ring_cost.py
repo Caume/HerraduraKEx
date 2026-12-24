@@ -76,7 +76,7 @@ import sys
 import time
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_SUITE = os.path.join(_HERE, "..", "Herradura cryptographic suite.py")
+_SUITE = os.path.join(_HERE, "..", "src/python/herradura_suite.py")
 
 BENCH_SECS = 2.0
 CONTROL_ITERS = 5
@@ -157,7 +157,7 @@ def main():
 
     _bench("full two-party handshake", handshake, k)
 
-    print("\n  CryptosuiteTests/Herradura_tests.py's RNL_SIZES stops at 256, the "
+    print("\n  tests/suite/herradura_tests.py's RNL_SIZES stops at 256, the "
           "RETIRED\n  ring; it cannot follow the suite to 1024 for TODO #225's "
           "reason (one\n  variable serves as both ring dimension and key width).")
     return 0

@@ -1,6 +1,6 @@
 {
   "$schema": "HerraduraKEx NL-FSCX v3 KAT vectors (TODO #255)",
-  "suite_reference": "Herradura cryptographic suite.py",
+  "suite_reference": "src/python/herradura_suite.py",
   "note": "R3_VALUE = 5n/8 = 160 is DERIVED, not inherited from v2's 3n/4, and I3_VALUE = 5n/16 = 80 is the duplex sponge count, likewise derived (SecurityProofs-8.md 11.34.8).  The chi row partition is 47 fives then 3 sevens: every row odd and >= 5, which is a hard constraint and not a preference -- a 3-bit row is a complete break at any round count (11.34.2).",
   "nl_fscx_v3": {
     "description": "NL-FSCX v3 primitive: chi layer, one round, and the R3_VALUE-round revolve with its inverse",

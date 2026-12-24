@@ -60,7 +60,7 @@ import random
 import sys
 
 _SUITE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..',
-                           'Herradura cryptographic suite.py')
+                           'src/python/herradura_suite.py')
 
 
 def _load_suite():

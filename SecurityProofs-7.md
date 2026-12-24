@@ -75,7 +75,7 @@ The argument is therefore restated in the standard *relaxed* form [Lyubashevsky 
 | Challenge-difference invertibility in $\mathcal{R}_q$ (§2.6) | 2 000 pairs | 3 nonzero non-invertible differences — strict special soundness fails; relaxed form required |
 
 The wrong-key, tampered- $w$, perturbed- $z$, and grinding cheats are also exercised in the
-language test suites (`CryptosuiteTests/Herradura_tests.py` test [21]) against the deployed
+language test suites (`tests/suite/herradura_tests.py` test [21]) against the deployed
 `_rnl_sigma_sign` / `_rnl_sigma_verify` implementation at both $n = 32$ and $n = 256$.
 
 **Proof sizes:**
@@ -168,7 +168,7 @@ A ZKP-RNL proof as the CLIs write it (n = 1024, 32-bit coefficients) is 12,292 B
 
 ZKP-NL at n=256 and R=219 yields 920 KB, which exceeds practical limits for most use cases.  The CLI defaults to n=8 (40,085 B as written) for this reason, and accepts at most n = 64.  The ZKB++ encoding (`zkp_nl_prove_pp`, implemented v1.9.81 — §11.10.6 direction 3) reduces the n=256 revolve proof to 464 KB ($1.98\times$, gate-broadcast-dominated — see §11.10.4 size breakdown), not the generic $5\times$/180 KB; the implemented single-step circuit drops to 31 KB ($5.5\times$, overhead-dominated).  The Ligero-lite IOP prototype (v1.9.87 — §11.10.6 direction 3) further reduces the revolve statement to 219 KB unpruned / 163 KB pruned at $\lambda = 128$ with no parallel repetition, reaching the Picnic-range target.
 
-CLI integration is documented in `docs/TUTORIAL.md §ZKP Protocols`.  Cross-language interop is verified by `CliTest/test_zkp_interop.sh` (14-way test: 6 signing directions per protocol, plus 2 tamper-rejection checks).
+CLI integration is documented in `docs/TUTORIAL.md §ZKP Protocols`.  Cross-language interop is verified by `tests/cli/test_zkp_interop.sh` (14-way test: 6 signing directions per protocol, plus 2 tamper-rejection checks).
 
 ### 11.10.5 Comparison and Recommendations
 
@@ -189,7 +189,7 @@ For anonymous credential applications on HKEX-RNL keys, the Ring-LWR $\Sigma$-pr
 
 2. **NTT-accelerated $\Sigma$-protocol.** *(Resolved v1.9.64.)*  The prover and verifier polynomial products in the reference suite (`rnl_poly_mul` / `_rnl_poly_mul` / `RnlPolyMul`) use the negacyclic NTT over $Z_q[x]/(x^n+1)$ (the same path as HKEX-RNL, §11.4.2) at the production degree $n=256$, giving $O(n \log n)$ prover and verifier; the $O(n^2)$ schoolbook multiply is retained only for the $n=32$ didactic demo, where NTT twiddles are not precomputed and the cost is negligible.  `SecurityProofsCode/zkp_pqc_exploration.py` §2.7 cross-checks the NTT result against schoolbook and measures the speedup ($\approx 6.8\times$ at $n=256$, $\approx 12.7\times$ at $n=512$ in pure Python).
 
-3. **ZKB++ on NL-FSCX.** *(Encoding implemented v1.9.81 Python suite + v1.9.82 C/Go ports and CLI — `zkp_nl_prove_pp` / `zkp_nl_verify_pp` (Python), `zkp_nl_pp_prove` / `zkp_nl_pp_verify` (C), `ZkpNlProvepp` / `ZkpNlVerifypp` (Go); `sign/verify --algo nl-zkbpp` in all three CLIs; 10-way interop verified (`CliTest/test_zkbpp.sh`); sparse circuit redesign remains open.)*  Chase et al. 2017's optimised MPC-in-the-head decomposition is implemented with all four transcript optimisations: PRG-derived input shares for parties 0/1 (16-byte seeds), explicit offset share for party 2, single-online-party AND-gate broadcast (bit-packed), and hidden-commitment-only transmission with a Picnic-style challenge recomputation.  Empirical validation (§3.8) confirms the §3.7 first-principles accounting: the $n=256$, $r=64$ revolve circuit drops from 920 KB to **464 KB ($1.98\times$)** — the AND-gate broadcast dominates, so only the $2\times{\to}1\times$ online-party term helps.  For the implemented single-step circuit (255 AND gates), where fixed overhead dominates, the measured reduction is larger: 170.9 KB → 31.0 KB ($5.5\times$) at $n=256$, $R=219$ against the byte-packed basic-ZKBoo transcript.  Reaching ~180 KB for the revolve circuit additionally required a different proof system: the sparse-circuit analysis (v1.9.83, `nl_fscx_sparse_circuit.py`, SecurityProofs-4.md §11.8.2) showed that cutting AND gates saves only ~15% of ZKB++ bytes because the 32-byte per-party share dominates.  The **Ligero-lite IOP prototype** (v1.9.87, `SecurityProofsCode/nl_fscx_ligero.py`) closes the direction: over $\text{GF}(2^{16})$ the NL-FSCX circuit arithmetizes with XOR/rotation as *linear* maps (only the carry-chain AND gates and input booleanity are quadratic), and a single Reed-Solomon-encoded, Merkle-committed witness matrix replaces all parallel repetitions — soundness comes from $t$ column queries (conservative $e < d/3$ regime of Ligero Thm 4.2) plus $\sigma = \lceil \lambda/16 \rceil$ field-sized algebraic-combo repetitions.  Measured results: byte-exact size-model validation at two scales including a real $\lambda = 128$ proof at $n=64$, $r=8$ (102 KB, prove 2.1 s, verify 7.0 s pure Python); at $n=256$, $r=64$, $\lambda = 128$ the modeled proof is **219 KB unpruned / 163 KB with Merkle path pruning** — below the 180 KB Picnic-range target and a further $2.1{-}2.8\times$ under ZKB++'s 464 KB; the single-step statement drops to 96 KB (39 KB pruned).  Remaining production gaps: zero-knowledge randomizer rows (a few KB), a hardened soundness analysis, and constant-time implementation (TODO #122 closed; production hardening would be a new item).
+3. **ZKB++ on NL-FSCX.** *(Encoding implemented v1.9.81 Python suite + v1.9.82 C/Go ports and CLI — `zkp_nl_prove_pp` / `zkp_nl_verify_pp` (Python), `zkp_nl_pp_prove` / `zkp_nl_pp_verify` (C), `ZkpNlProvepp` / `ZkpNlVerifypp` (Go); `sign/verify --algo nl-zkbpp` in all three CLIs; 10-way interop verified (`tests/cli/test_zkbpp.sh`); sparse circuit redesign remains open.)*  Chase et al. 2017's optimised MPC-in-the-head decomposition is implemented with all four transcript optimisations: PRG-derived input shares for parties 0/1 (16-byte seeds), explicit offset share for party 2, single-online-party AND-gate broadcast (bit-packed), and hidden-commitment-only transmission with a Picnic-style challenge recomputation.  Empirical validation (§3.8) confirms the §3.7 first-principles accounting: the $n=256$, $r=64$ revolve circuit drops from 920 KB to **464 KB ($1.98\times$)** — the AND-gate broadcast dominates, so only the $2\times{\to}1\times$ online-party term helps.  For the implemented single-step circuit (255 AND gates), where fixed overhead dominates, the measured reduction is larger: 170.9 KB → 31.0 KB ($5.5\times$) at $n=256$, $R=219$ against the byte-packed basic-ZKBoo transcript.  Reaching ~180 KB for the revolve circuit additionally required a different proof system: the sparse-circuit analysis (v1.9.83, `nl_fscx_sparse_circuit.py`, SecurityProofs-4.md §11.8.2) showed that cutting AND gates saves only ~15% of ZKB++ bytes because the 32-byte per-party share dominates.  The **Ligero-lite IOP prototype** (v1.9.87, `SecurityProofsCode/nl_fscx_ligero.py`) closes the direction: over $\text{GF}(2^{16})$ the NL-FSCX circuit arithmetizes with XOR/rotation as *linear* maps (only the carry-chain AND gates and input booleanity are quadratic), and a single Reed-Solomon-encoded, Merkle-committed witness matrix replaces all parallel repetitions — soundness comes from $t$ column queries (conservative $e < d/3$ regime of Ligero Thm 4.2) plus $\sigma = \lceil \lambda/16 \rceil$ field-sized algebraic-combo repetitions.  Measured results: byte-exact size-model validation at two scales including a real $\lambda = 128$ proof at $n=64$, $r=8$ (102 KB, prove 2.1 s, verify 7.0 s pure Python); at $n=256$, $r=64$, $\lambda = 128$ the modeled proof is **219 KB unpruned / 163 KB with Merkle path pruning** — below the 180 KB Picnic-range target and a further $2.1{-}2.8\times$ under ZKB++'s 464 KB; the single-step statement drops to 96 KB (39 KB pruned).  Remaining production gaps: zero-knowledge randomizer rows (a few KB), a hardened soundness analysis, and constant-time implementation (TODO #122 closed; production hardening would be a new item).
 
 4. **Hybrid credential scheme.** *(Scoped v1.9.67 — design sketch in §11.10.8; binding map resolved v1.9.73 — §11.10.9.)*  Combine the Ring-LWR $\Sigma$-protocol with HPKS-Stern-F to prove "I hold a Ring-LWR private key $s$ matching public key $C$ AND a code-based credential bound to $s$" — an AND-composition glued by a binding commitment to $s$, single Fiat-Shamir challenge, estimated proof size $\approx 80$ KB (Stern-F-dominated).  The formerly unresolved crux — the binding map $\phi$ relating the ternary ring secret to the low-weight binary Stern witness with a cheap gadget — is resolved in §11.10.9: the positive-support bitmap makes the binding relation algebraic of degree 3 over $\mathbb{Z}_q$ (512 multiplication gates at $n=256$, no bit decomposition).  Implementation promotion is tracked as TODO #128.
 
@@ -430,13 +430,13 @@ becomes a fixed function of `N` only, at the cost of a relative modulo bias
 `stern_gen_perm` (or its Go/Python equivalents) must stay bit-for-bit identical between
 signer and verifier, and between all three CLI language implementations, for a signature to
 verify at all — changing the sampling algorithm in `herradura.h` alone would silently break
-cross-language interop (`CliTest/test_c_interop.sh`, `test_go_interop.sh`) until the same
+cross-language interop (`tests/cli/test_c_interop.sh`, `test_go_interop.sh`) until the same
 change lands in the Go and Python suites simultaneously and the 9-way interop tests are
 re-run. Tracked as follow-up scope for TODO #129 Batch 3, alongside the `stern_apply_perm`
 memory-access-pattern question.
 
 **Batch 3 — CT-01 fix applied across C/Go/Python (v1.9.96).** `stern_gen_perm` (`herradura.h`,
-`herradura/herradura.go`, `Herradura cryptographic suite.py`) is changed identically in all
+`src/go/herradura/herradura.go`, `src/python/herradura_suite.py`) is changed identically in all
 three implementations: the rejection-sampling `do { } while` is replaced with a single
 32-bit draw per swap mapped to `[0, range)` via Lemire's multiply-shift,
 `j = (v * range) >> 32`. This makes the loop count and PRNG-state-advance count a fixed
@@ -447,9 +447,9 @@ it now inherits whatever timing profile `stern_gen_perm` has.
 
 Because `stern_gen_perm`'s output must be bit-identical between signer and verifier and
 across all three language CLIs for a Stern-F signature to verify at all, the three
-implementations were changed together and re-validated against `CliTest/test_stern_interop.sh`
-(9/9 pass across all C/Go/Python signer↔verifier pairs), `CliTest/test_stern_kem.sh` (9/9),
-and `CliTest/test_ring.sh` (21/21, OR-composed Stern ring signatures) — all still pass, so
+implementations were changed together and re-validated against `tests/cli/test_stern_interop.sh`
+(9/9 pass across all C/Go/Python signer↔verifier pairs), `tests/cli/test_stern_kem.sh` (9/9),
+and `tests/cli/test_ring.sh` (21/21, OR-composed Stern ring signatures) — all still pass, so
 the change is behavior-preserving at the protocol level even though it changes which
 concrete permutation a given `pi_seed` produces.
 
@@ -551,7 +551,7 @@ code, so the clamped bits are never used. `d = ms[i] - lift_c[i]`'s sign-reducti
 (`if (d > hq) d -= q;`) is unchanged — it is a fixed-cost per-iteration select, not an
 early-loop-exit, so it doesn't change the *iteration count*, only which of two O(1) paths one
 iteration takes; left as a possible future micro-hardening item rather than folded into this
-fix. Re-verified with `CliTest/test_cred.sh` (5/5) and the suite's `[44]`/`[45]` HCRED and
+fix. Re-verified with `tests/cli/test_cred.sh` (5/5) and the suite's `[44]`/`[45]` HCRED and
 weak-key rejection tests (both `[PASS]`, including the `synd_reject`/`key_reject` paths that
 exercise this exact function's error returns) — behavior is unchanged for all inputs, only
 the timing profile of the rejection path changes.
@@ -579,7 +579,7 @@ signer/verifier pairs and `test_ring.sh` 21/21 OR-composed rounds with no observ
 in the demo-parameter benchmarks). This is a pure implementation change: the byte-level
 `out` value for any given `(perm, v)` is identical to before, so — unlike the `stern_gen_perm`
 fix in Batch 3 — this did **not** need synchronized Go/Python changes for interop; verified
-directly with `CliTest/test_stern_interop.sh` (9/9), `test_stern_kem.sh` (9/9), and
+directly with `tests/cli/test_stern_interop.sh` (9/9), `test_stern_kem.sh` (9/9), and
 `test_ring.sh` (21/21), all unchanged.
 
 **Re-measurement.** At 4000 rounds, `stern_apply_perm`'s own `|t|` (which calls
@@ -858,7 +858,7 @@ suite's `hpks_stern_ring_sign` now reject the single out-of-range byte value (25
 instead of reducing every byte mod 3 — the retained 255 values split exactly 85/85/85
 across the three residues, eliminating the skew. Go and the Arduino ring-signature code
 needed no change (already draw a wide 32-bit value, bias $\approx 2^{-32}$).
-`CliTest/test_ring.sh` (21/21) and `CliTest/test_stern_interop.sh` (9/9) both re-verified
+`tests/cli/test_ring.sh` (21/21) and `tests/cli/test_stern_interop.sh` (9/9) both re-verified
 passing after the fix.
 
 **Corrected and superseded (TODO #297, #299).** The sentence above about Go and Arduino
@@ -975,7 +975,7 @@ audit's checklist item on input validation folds into rather than duplicates.
 | 2 | Input checking on KeyGen/Encaps/Decaps; reject invalid/degenerate keys | §3.2 | **Covered by TODO #131/#141/#144** (degenerate/identity public-key rejection in `herradura.h`, the C CLI, and the Go/Python suite libraries). No new gap found beyond what those items already close. |
 | 3 | Destroy intermediate values (seeds, private randomness) as soon as unneeded | §3.2 | **Partial, language-dependent.** C explicitly reads directly from `/dev/urandom` per-use with no long-lived buffers to zero. Python and Go rely on garbage collection for `int`/big-number secrets — neither language offers a real zeroization guarantee (a known, generic limitation of managed-runtime crypto code, not specific to this suite). Not filing a new TODO: no practical fix exists in pure Python/Go without a C extension, and this matches the honest, already-documented tradeoff of implementing crypto in managed languages. |
 | 4 | Data at rest: private keys stored securely against leakage/modification | §3.2 | **Gap found and closed (opt-in).** Exported private-key PEM files were always written in cleartext with no passphrase-based encryption option. Filed and resolved as **TODO #166** (§11.18): a new opt-in `genpkey --passphrase`/`pkey --decrypt` pair, without changing the existing default cleartext behavior. |
-| 5 | Failures/aborts must not leak information about the cause outside the module | §3.3 | **Verified sound.** Checked the CLI's decrypt/AEAD-tag-mismatch paths (`HerraduraCli/herradura.py` `dec`/`decfile`): both use a single uniform `"authentication tag mismatch — file corrupt or wrong key"` message regardless of which specific check failed, rather than distinguishing sub-causes — the correct behavior per this requirement. HPKE-Stern-F has no adversarial-ciphertext decapsulation-failure path to audit yet, since its decoder is demo-only (known-`e'`, no real QC-MDPC decoder) — this is already tracked under TODO #91/#126, not a new finding. |
+| 5 | Failures/aborts must not leak information about the cause outside the module | §3.3 | **Verified sound.** Checked the CLI's decrypt/AEAD-tag-mismatch paths (`src/python/herradura_cli.py` `dec`/`decfile`): both use a single uniform `"authentication tag mismatch — file corrupt or wrong key"` message regardless of which specific check failed, rather than distinguishing sub-causes — the correct behavior per this requirement. HPKE-Stern-F has no adversarial-ciphertext decapsulation-failure path to audit yet, since its decoder is demo-only (known-`e'`, no real QC-MDPC decoder) — this is already tracked under TODO #91/#126, not a new finding. |
 | 6 | Side-channel protection (timing, memory leakage) | §3.3 | **Already tracked**: TODO #129 (timing, `dudect`) and TODO #160 (power/EM risk register). No new finding here. |
 | 7 | Key derivation via an approved KDM (SP 800-56C one-step/two-step); `OtherInput`/`FixedInfo` should include a domain separator, and combiners should bind ciphertexts/encapsulation keys/party identities | §4.5–§4.6 | **Gap found and closed (opt-in).** HKEX-RNL's default contributory KDF binds per-session nonces but not the public transcript. Filed and resolved as **TODO #165**: a new opt-in `--kdf sp800227` mode (§11.17) binds the full transcript ($C_A$, $m_A$, $C_B$, hint) per SP 800-227's example combiner shape, without changing the existing default's wire format. |
 | 8 | Composite/hybrid KEM key combiners should generically preserve IND-CCA if at least one component is IND-CCA (naive `KDF(K1,K2)` does **not** suffice per Giacon et al., cited in §4.6.3) | §4.6.2–§4.6.3 | **Directly relevant to TODO #162** (the hybrid HKEX+Stern-F combiner item next in the backlog) rather than this suite's current single-KEM constructions — cross-referenced there so #162's design work starts from SP 800-227's own recommended combiner shape (`H(K1, K2, c1, c2, ek1, ek2, domain_sep)`) instead of the naive concatenation form the standard explicitly warns against. |
@@ -1049,7 +1049,7 @@ A KEM decapsulation failure (corrupt ciphertext or, in principle, a genuine QC-M
 decoding-failure-rate event, §11.8.4) used to be rejected with a clean, distinct error.
 As of TODO #235 it is deliberately *not*: that error was the GJS reaction oracle
 (§11.8.7), so decapsulation now applies implicit rejection and silently produces a
-divergent key instead. `CliTest/test_hybrid_kex.sh` verifies the inverted property — a
+divergent key instead. `tests/cli/test_hybrid_kex.sh` verifies the inverted property — a
 wrong KEM private key completes without complaint and yields a session key that does not
 agree — alongside the missing-flag misuse cases, whose clean rejection is unaffected.
 
@@ -1064,10 +1064,10 @@ versa. HPKE-Stern-KEM's own concrete security still tracks TODO #126's QC-MDPC p
 adds diversity of assumption, not additional margin on either individual component.
 
 **Implementation status.** Implemented in all three CLI targets: Python
-(`HerraduraCli/herradura.py`, TODO #162) and, per TODO #167, Go (`herradura_cli.go`) and
+(`src/python/herradura_cli.py`, TODO #162) and, per TODO #167, Go (`herradura_cli.go`) and
 C (`herradura_cli.c`/`herradura_codec.h`), with bit-for-bit identical serialization
-across all three. Verified with `CliTest/test_hybrid_kex.sh` (Python-only combiner
-behavior, 6/6 passing) and `CliTest/test_hybrid_kex_interop.sh` (full 3x3 cross-language
+across all three. Verified with `tests/cli/test_hybrid_kex.sh` (Python-only combiner
+behavior, 6/6 passing) and `tests/cli/test_hybrid_kex_interop.sh` (full 3x3 cross-language
 matrix — every Bob/Alice language pairing derives a byte-identical session key), with no
 regressions in `test_vectors.sh`/`test_keygen.sh`/`test_stern_kem.sh`.
 
@@ -1103,7 +1103,7 @@ choice both parties must agree to use — matching the CLI's existing pattern fo
 post-processing (`--kdf hfscx-256` already existed as an opt-in plain re-hash). `--kdf
 sp800227` is rejected cleanly on `--algo hkex-gf`, where it isn't defined.
 
-**Verification.** `CliTest/test_rnl_sp800227_kdf.sh` (4/4 pass): Alice and Bob derive
+**Verification.** `tests/cli/test_rnl_sp800227_kdf.sh` (4/4 pass): Alice and Bob derive
 the same session key when both opt into `--kdf sp800227` (verified via cross-party
 encrypt/decrypt round-trips in both directions); mismatched `--kdf` flags between the
 two parties produce genuinely different keys rather than silently agreeing (confirming
@@ -1115,12 +1115,12 @@ precedent (TODO #25). `herradura.h`'s `ba_rnl_kdf_seed`/`_RNL_KDF_DC` (used by H
 AEAD and HPAKE, not plain HKEX-RNL's own session-key derivation) is a separate, lower-level
 helper and was not in scope for this item — the actual target was `_rnl_contributory_kdf`
 (C's copy lives in `herradura.h`; Python's and Go's live in their own CLI files,
-`HerraduraCli/herradura.py` and `HerraduraCli/herradura_cli.go`, not the shared suite
+`src/python/herradura_cli.py` and `src/go/cli/herradura_cli.go`, not the shared suite
 files — the plain-`kex` CLI path, not a suite-internal primitive), all of which still use
 the unmodified (nonce-only) contributory KDF as their default; `--kdf sp800227` exists in
 Python only, tracked as a Go/C follow-up if this construction is adopted more broadly.
 *Superseded: TODO #442 (v20.1.0) ported `--kdf sp800227` to the C, Go and Java CLIs,
-byte-identical with Python; `CliTest/test_rnl_sp800227_kdf.sh` is now a four-CLI matrix.*
+byte-identical with Python; `tests/cli/test_rnl_sp800227_kdf.sh` is now a four-CLI matrix.*
 
 **TODO #263 (v5.8.4): the same nonce-binding construction, missing from aPAKE in three
 of four languages.** `hpake_login_demo`'s (and its Go/Java equivalents') inline ephemeral
@@ -1187,7 +1187,7 @@ exact original cleartext PEM regardless of which algorithm it holds; the result 
 piped into any other existing subcommand (`kex`, `sign`, `enc`/`dec`, `pkey --pubout`,
 etc.) completely unmodified — no other command needed passphrase-awareness wired in.
 
-**Verification.** `CliTest/test_encrypted_pem.sh` (7/7 pass): distinct PEM label,
+**Verification.** `tests/cli/test_encrypted_pem.sh` (7/7 pass): distinct PEM label,
 clean rejection of direct (non-decrypted) use with an actionable error message,
 correct-passphrase round-trip recovering the exact original label/content, the
 recovered key working normally with `pkey --pubout`, wrong-passphrase rejection, a
@@ -1322,9 +1322,9 @@ preimage as a class on which the construction's entire claimed non-linearity van
 `qemu-arm`) was confirmed present on the development host, unblocking the port left open
 above.  A `nl_v2_key_is_valid` predicate matching `herradura.h`'s semantics exactly
 (returns invalid iff $\delta(K) \in \lbrace 0, 2^{31} \rbrace$ at $n = 32$) is now defined
-in the 32-bit suites (since TODO #425 their cores, `demos/arm/core.s`,
-`demos/i386/core.asm` and the Arduino `Herradura32` library), and duplicated in the
-corresponding `CryptosuiteTests/Herradura_tests.{s,asm,ino}` files, which have no shared
+in the 32-bit suites (since TODO #425 their cores, `src/arm/core.s`,
+`src/i386/core.asm` and the Arduino `Herradura32` library), and duplicated in the
+corresponding `tests/suite/herradura_tests.{s,asm,ino}` files, which have no shared
 header to import it from. Since these targets have no CLI — the enforcement boundary used
 by Python/C/Go — the predicate is a plain return-code function, uncalled from the
 `nl_fscx_v2`/`nl_fscx_revolve_v2` hot path, consistent with the reference suites (which
@@ -1919,7 +1919,7 @@ $CLI twk --sector 3472611983179986487 --bidx 943274555 --decrypt --in a  # recov
 
 All three agreed byte-for-byte on the colliding value, which made this a property of the construction rather than a bug in one port.  Two separately-advertised primitives, reachable under one key, were therefore not independent: either subcommand decrypted the other's output.  A caller who believes they are using distinct primitives for distinct purposes — the only reason to ship both — did not get that.  The suite already had the machinery to prevent it: `hfscx_256_ds` (TODO #93) and `hmac_hfscx_256` both exist, and neither was used here.
 
-**Fixed in v4.0.0 (TODO #242).**  Each primitive now derives its subkey as `HFSCX-256-DS(tag, len(key)_be8 ‖ key ‖ tweak)`, with tag `0x20` for `fpe` and `0x21` for `twk`.  `CliTest/test_fpe_twk.sh` holds the CLI-level regression across all three implementations — including that `twk --decrypt` no longer undoes `fpe --encrypt` on exactly the input above — and test `[46]` in the C, Go and Python harnesses holds the library-level one.  Wire-format breaking; see `MIGRATING.md` §8.
+**Fixed in v4.0.0 (TODO #242).**  Each primitive now derives its subkey as `HFSCX-256-DS(tag, len(key)_be8 ‖ key ‖ tweak)`, with tag `0x20` for `fpe` and `0x21` for `twk`.  `tests/cli/test_fpe_twk.sh` holds the CLI-level regression across all three implementations — including that `twk --decrypt` no longer undoes `fpe --encrypt` on exactly the input above — and test `[46]` in the C, Go and Python harnesses holds the library-level one.  Wire-format breaking; see `MIGRATING.md` §8.
 
 **§11.24.2 `fpe` is not format-preserving encryption.**  As the term is used in SP 800-38G (FF1, FF3-1), FPE is a cipher on an arbitrary domain: given a radix and a length it maps a radix-`radix` string of length `n` to another of the same radix and length, so that a 16-digit card number encrypts to a 16-digit card number and ciphertext survives format validation.
 
@@ -1960,13 +1960,13 @@ As originally filed: `fpe` **broken as named** — not format-preserving in the 
 
 None of the three is removed — #241 puts that out of scope and they are shipped surface.  The domain-separation collision is a live defect rather than merely an unanalysed one, and fixing it changes what both subcommands produce, breaking the CLI surface 2.0.0 froze; that is TODO #242 rather than a silent edit inside an analysis item.
 
-**§11.24.7 A coverage gap found while checking the above.**  `rand` has `CliTest/test_rand.sh` (20 assertions, including a `HERRADURA HDRBG STATE` PEM round-trip).  `fpe` and `twk` had no `CliTest` script at all — no CLI-level test, and no cross-language interop test, in a repository whose CI otherwise runs a four-language compatibility matrix over every other protocol family.  That the C, Go and Python CLIs agree byte-for-byte on both subcommands, including on the colliding value of §11.24.1, was established by hand for this analysis and was guarded by nothing.  That gap is why the §11.24.1 defect survived as long as it did.
+**§11.24.7 A coverage gap found while checking the above.**  `rand` has `tests/cli/test_rand.sh` (20 assertions, including a `HERRADURA HDRBG STATE` PEM round-trip).  `fpe` and `twk` had no `tests/cli` script at all — no CLI-level test, and no cross-language interop test, in a repository whose CI otherwise runs a four-language compatibility matrix over every other protocol family.  That the C, Go and Python CLIs agree byte-for-byte on both subcommands, including on the colliding value of §11.24.1, was established by hand for this analysis and was guarded by nothing.  That gap is why the §11.24.1 defect survived as long as it did.
 
 The suite-level tests are a more mixed picture, and an earlier draft of this section overstated it.  `test_fpe_correctness` and `test_twk_correctness` exist in the C, Go, Python and Arduino harnesses.  The C harness calls the shipped `fpe_encrypt` from `herradura.h` and the Go harness calls the shipped `FpeEncrypt` from the `herradura` package, so both do exercise the real code.  The **Python** harness does not: it is standalone by design and re-implements the construction locally, so its copy could drift from the original undetected.  What is true of all of them is that the property they assert — encrypt-then-decrypt round-trip under the same derived subkey — is a tautology for any bijection, so they would have passed unchanged even with the subkey derivation removed entirely.  None of them could have caught §11.24.1.
 
 **Out of scope throughout, and worth naming so it is not mistaken for coverage.**  The Arduino/AVR harness has its own `fpe`/`twk` at 32 bits, deriving the subkey with `nl_fscx_revolve_v1` rather than HFSCX-256 and with a different mixing shape for each.  It is a reduced-width demonstration of the primitives, not a compatible implementation — nothing interoperates with it and no PEM it could read exists — so neither #241's analysis nor #242's fix applies to it, and #242 deliberately left it alone rather than push an HFSCX-256-based derivation onto a target with a known SRAM ceiling (TODO #155).  Its two derivations are not obviously collision-free in the way the 256-bit ones now are; that is a question for whoever next revisits the AVR target, not a live exposure.
 
-**Closed in v4.0.0 (TODO #242).**  `CliTest/test_fpe_twk.sh` covers both subcommands across the C, Go and Python CLIs (38 assertions): round-trips, cross-implementation byte-for-byte agreement, cross-implementation decrypt in both directions on each pair, tweak separation within each primitive, and the §11.24.1 regression itself.  Test `[46]` in the C, Go and Python harnesses asserts the non-collision and the length-encoded boundary at the library level, and the Python one additionally cross-checks its local copy against the shipped suite, so drift is now detected.
+**Closed in v4.0.0 (TODO #242).**  `tests/cli/test_fpe_twk.sh` covers both subcommands across the C, Go and Python CLIs (38 assertions): round-trips, cross-implementation byte-for-byte agreement, cross-implementation decrypt in both directions on each pair, tweak separation within each primitive, and the §11.24.1 regression itself.  Test `[46]` in the C, Go and Python harnesses asserts the non-collision and the length-encoded boundary at the library level, and the Python one additionally cross-checks its local copy against the shipped suite, so drift is now detected.
 
 ### 11.25 Should `twk` move off demo-only? (TODO #243)
 

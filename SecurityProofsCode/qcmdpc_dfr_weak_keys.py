@@ -66,7 +66,7 @@ from collections import Counter
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
 _SPEC = importlib.util.spec_from_file_location(
-    's', os.path.join(_ROOT, 'Herradura cryptographic suite.py'))
+    's', os.path.join(_ROOT, 'src/python/herradura_suite.py'))
 _SUITE = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_SUITE)
 
@@ -1007,7 +1007,7 @@ def section7(dfr_obs, dfr_bound, fit, cliff, oracle_gone=False):
     print( "  is now about PROVENANCE rather than about parameters: what ships is")
     print( "  a reimplementation of BIKE's decoder, drawing from a suite-specific")
     print( "  FSCX-based PRF, whose equivalence to the analysed object rests on")
-    print( "  testing (§1 here, CliTest/test_stern_kem.sh, KAT/pem/ since #284)")
+    print( "  testing (§1 here, tests/cli/test_stern_kem.sh, KAT/pem/ since #284)")
     print( "  rather than on proof.  That is a weaker claim than BIKE makes and a")
     print( "  much stronger one than the toy set supported.")
     print()

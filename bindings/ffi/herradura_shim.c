@@ -15,7 +15,7 @@
 
 #include <stdio.h>
 #include <string.h>
-#include "../../herradura.h"
+#include "../../src/c/herradura.h"
 #include "herradura_shim.h"
 
 #define HFFI_EXPORT __attribute__((visibility("default")))

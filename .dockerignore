@@ -2,16 +2,8 @@
 __pycache__
 *.pyc
 .hypothesis
-bindings/ffi/libherradura_ffi.so
-bindings/ffi/python/__pycache__
-Herradura cryptographic suite_c
-Herradura cryptographic suite_go
-demos/arm/*_arm
-demos/i386/*_i386
-demos/arduino/*/*_avr.elf
-CryptosuiteTests/Herradura_tests_c
-CryptosuiteTests/Herradura_tests_go
-CryptosuiteTests/Herradura_tests_arm
-CryptosuiteTests/Herradura_tests_i386
-HerraduraCli/herradura_cli
-HerraduraCli/herradura_cli_go
+# TODO #472: build outputs live under bin/; the image builds its own.  The two
+# launchers there are source.
+bin/*
+!bin/herradura_py
+!bin/herradura_java

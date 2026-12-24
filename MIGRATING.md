@@ -3116,3 +3116,70 @@ and because a bare call off a terminal now exits 2 in every CLI:
   `CMD --FLAG (again): `.  The Python CLI's `pake-register` asked `Password for 'USER': `
   before v24.1.0; a script driving that prompt through a pty must now wait for
   `pake-register --password: `.
+
+## 68. Every file moves to a by-language layout; the CLIs are `bin/herradura_<lang>` (v25.0.0)
+
+**A MAJOR bump: every documented path changes, with no compatibility shim** (TODO #472,
+a clean break by decision).  No wire format, PEM file, KAT byte, flag or test number
+changes: a key, ciphertext or signature written by v24 reads the same in v25.  What
+changes is where the files are and what the programs are called.
+
+**The CLIs.**  Build first (`./scripts/build_c.sh`, `./scripts/build_go.sh`); the two
+interpreted CLIs need no build and run from their tracked launchers.
+
+| v24.1.1 | v25.0.0 |
+|---|---|
+| `python3 HerraduraCli/herradura.py` | `bin/herradura_py` (or `python3 src/python/herradura_cli.py`) |
+| `HerraduraCli/herradura_cli` (C) | `bin/herradura_c` |
+| `HerraduraCli/herradura_cli_go` | `bin/herradura_go` |
+| `java -cp bindings/java herradurakex.HerraduraCli` | `bin/herradura_java` (or `java -cp bin/java herradurakex.HerraduraCli`) |
+| `HerraduraCli/herradura_cli_asan`, `HerraduraCli/codec_selftest_c`, `…_asan` | `bin/herradura_c_asan`, `bin/codec_selftest_c`, `bin/codec_selftest_c_asan` |
+
+The programs name themselves the same way: the `--help` header is
+`Usage: herradura_<lang> <command> [options]` in C, Go and Java (it was `Herradura
+Cryptographic Suite CLI`, `Usage: herradura_cli_go` and `usage: herradurakex`), Python's
+argparse prog is `herradura_py` (was `herradura`), and the shell's `↳` echo of each
+action's one-shot command starts `herradura_<lang>`.  The shell still accepts a line
+typed with a leading `herradura`.  The pip-installed command is still `herradurakex`.
+
+**Sources** (`git log --follow` traces each across the move):
+
+| v24.1.1 | v25.0.0 |
+|---|---|
+| `Herradura cryptographic suite.c` / `.go` / `.py` | `src/c/herradura_suite.c`, `src/go/herradura_suite.go`, `src/python/herradura_suite.py` |
+| `herradura.h` | `src/c/herradura.h` |
+| `HerraduraCli/*.c`, `*.h` | `src/c/` |
+| `HerraduraCli/*.go` | `src/go/cli/` (the package `herradurakex/cli`; its own `go.mod` is gone) |
+| `HerraduraCli/herradura.py`, `codec.py`, `primitives.py`, `herradura_shell.py` | `src/python/herradura_cli.py`, `codec.py`, `primitives.py`, `herradura_shell.py` |
+| `go.mod`, `go.sum`, `herradura/` | `src/go/go.mod`, `src/go/go.sum`, `src/go/herradura/` (module path still `herradurakex`) |
+| `herradurakex/` (pip package) | `src/python/herradurakex/` (`_vendor/` now flat: `_vendor/herradura_cli.py`, …) |
+| `bindings/java/herradurakex/` | `src/java/herradurakex/` (classes compile to `bin/java/`) |
+| `bindings/java/build.sh` | `scripts/build_java.sh` |
+| `demos/arm/`, `demos/i386/`, `demos/arduino/` | `src/arm/`, `src/i386/`, `src/arduino/` |
+| `HerraduraCli/CLAUDE.md`, `demos/README.md` | `src/CLAUDE.md`, `src/README.md` |
+
+**Tests, scripts and outputs:**
+
+| v24.1.1 | v25.0.0 |
+|---|---|
+| `CryptosuiteTests/Herradura_tests.{c,go,py,s,asm,ino}` | `tests/suite/herradura_tests.{c,go,py,s,asm,ino}` |
+| `CryptosuiteTests/Herradura_tests_{c,go,arm,i386,avr.elf,asan}` | `bin/herradura_tests_{c,go,arm,i386,avr.elf,c_asan}` |
+| `CliTest/`, `Fuzz/` | `tests/cli/`, `tests/fuzz/` |
+| `KAT/verify_kat.go`, `KAT/verify_kat_c.c`, `KAT/verify_bitarray_*` | `tests/kat/verify_kat_go.go`, `tests/kat/verify_kat_c.c`, `tests/kat/verify_bitarray_*` |
+| `build_*.sh`, `run_*.sh`, `docker-entrypoint.sh` (repo root) | `scripts/build_*.sh`, `scripts/run_*.sh`, `scripts/docker-entrypoint.sh` |
+| `Herradura cryptographic suite_c` / `_go` / `_asan` | `bin/herradura_suite_c`, `bin/herradura_suite_go`, `bin/herradura_suite_c_asan` |
+| `demos/<target>/<name>_arm`, `_i386`, `<name>/<name>_avr.elf` | `bin/demos/<name>_arm`, `_i386`, `_avr.elf` |
+| `bindings/ffi/libherradura_ffi.so` | `bin/libherradura_ffi.so` |
+
+- **Go.**  The module root is `src/go/`: build from there (`cd src/go && go build ./cli`),
+  or use `scripts/build_go.sh`.  Code that imports `herradurakex/herradura` keeps its
+  import path; a `replace herradurakex => <checkout>` must now point at
+  `<checkout>/src/go`.  A Go program outside the module (`tests/kat`, `tests/fuzz`,
+  `docs/examples/go`, `benchmarks`) has a `go.mod` of its own, so `go run` it from its
+  directory.
+- **Python.**  A script that loaded `Herradura cryptographic suite.py` by path loads
+  `src/python/herradura_suite.py`; one that imported the CLI as `import herradura`
+  imports `herradura_cli` with `src/python` on `sys.path`.
+- **Every build output is in `bin/`** and `.gitignore` ignores `bin/*` (except the two
+  launchers), so a stale binary from v24 in an old path is untracked, not ignored: delete
+  it.

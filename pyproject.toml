@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "herradurakex"
-version = "24.1.1"
+version = "25.0.0"
 description = "Herradura Cryptographic Suite — HKEX-GF, HSKE, HPKS, HPKE and PQC extensions built on the FSCX primitive"
 readme = "README.md"
 license = "GPL-3.0-or-later OR MIT"
@@ -38,8 +38,8 @@ Changelog = "https://github.com/Caume/HerraduraKEx/blob/master/CHANGELOG.md"
 herradurakex = "herradurakex.cli:main"
 
 [tool.setuptools.packages.find]
-where = ["."]
+where = ["src/python"]
 include = ["herradurakex*"]
 
 [tool.setuptools.package-data]
-herradurakex = ["_vendor/*.py", "_vendor/HerraduraCli/*.py"]
+herradurakex = ["_vendor/*.py"]

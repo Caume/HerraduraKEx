@@ -31,7 +31,7 @@ a CBD(η=1) secret is ~50% dense at every width — but "deployed" was wrong in 
 unsafe direction, which is the TODO #286 class.  The ring degree is now consulted
 rather than asserted; everything else here remains self-contained, and the sampler in
 §1 is still copied verbatim from `_rnl_cbd_poly` in
-`Herradura cryptographic suite.py`.
+`src/python/herradura_suite.py`.
 
 Exits non-zero if a finding stops reproducing (TODO #291).
 """
@@ -47,7 +47,7 @@ from math import comb, log2
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
 _SPEC = importlib.util.spec_from_file_location(
-    '_hkex_suite', os.path.join(_ROOT, 'Herradura cryptographic suite.py'))
+    '_hkex_suite', os.path.join(_ROOT, 'src/python/herradura_suite.py'))
 _SUITE = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_SUITE)
 

@@ -54,7 +54,7 @@ _ROOT = os.path.dirname(_HERE)
 
 def load_suite():
     """Import the deployed suite so parameters cannot drift from this script."""
-    path = os.path.join(_ROOT, 'Herradura cryptographic suite.py')
+    path = os.path.join(_ROOT, 'src/python/herradura_suite.py')
     spec = importlib.util.spec_from_file_location('herradura_suite', path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

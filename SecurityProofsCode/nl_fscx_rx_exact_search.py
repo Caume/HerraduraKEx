@@ -57,7 +57,7 @@ SEP2 = "-" * 74
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Primitives (mirroring `Herradura cryptographic suite.py`)
+# Primitives (mirroring `src/python/herradura_suite.py`)
 # ─────────────────────────────────────────────────────────────────────────────
 
 def rotl(x, r, n):

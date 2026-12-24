@@ -12,7 +12,7 @@ package herraduraffi
 
 /*
 #cgo CFLAGS: -I${SRCDIR}/..
-#cgo LDFLAGS: -L${SRCDIR}/.. -lherradura_ffi -Wl,-rpath,${SRCDIR}/..
+#cgo LDFLAGS: -L${SRCDIR}/../../../bin -lherradura_ffi -Wl,-rpath,${SRCDIR}/../../../bin
 #include "herradura_shim.h"
 */
 import "C"

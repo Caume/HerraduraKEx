@@ -130,7 +130,7 @@ def popc(x):
 
 
 # ── suite + sibling scripts ────────────────────────────────────────────────
-SUITE = load("herradura_suite", os.path.join(_ROOT, "Herradura cryptographic suite.py"))
+SUITE = load("herradura_suite", os.path.join(_ROOT, "src/python/herradura_suite.py"))
 DW = load("qcmdpc_dfr_weak_keys", os.path.join(_HERE, "qcmdpc_dfr_weak_keys.py"))
 
 keygen = DW.keygen                  # instance generation is shared, deliberately:

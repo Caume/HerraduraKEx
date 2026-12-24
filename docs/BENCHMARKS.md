@@ -1,6 +1,6 @@
 # Benchmark Comparison Against Established Libraries
 
-`Herradura_tests.*` tests [30]-[41] measure this suite's own protocols in isolation. This
+`tests/suite/herradura_tests.*` tests [30]-[41] measure this suite's own protocols in isolation. This
 page adds a reference point against familiar, established libraries, so a reader can judge
 whether the FSCX-based approach is competitive, and where — if anywhere — it actually has an
 edge (multi-language parity, simplicity, PQC option breadth) relative to something they
@@ -18,7 +18,7 @@ Reproducible comparison scripts live in `benchmarks/`:
 
 ```bash
 bash bindings/ffi/build.sh                          # once, for the three libsodium scripts
-./build_c.sh                                        # once, for the two liboqs scripts
+./scripts/build_c.sh                                        # once, for the two liboqs scripts
 python3 benchmarks/compare_hpks_ed25519.py          # HPKS vs. libsodium Ed25519
 python3 benchmarks/compare_stern_f_dilithium.py     # HPKS-Stern-F vs. liboqs Dilithium3
 python3 benchmarks/compare_hkex_x25519.py           # HKEX-GF vs. libsodium X25519
@@ -29,7 +29,7 @@ python3 benchmarks/compare_hkex_rnl_kyber.py        # HKEX-RNL vs. liboqs ML-KEM
 `compare_hpks_ed25519.py`, `compare_hkex_x25519.py`, and `compare_hske_aead.py` use the FFI
 bindings (`bindings/ffi/`, TODO #137) for the HerraduraKEx side and libsodium via `ctypes` (no
 `libsodium-dev` headers needed — only the runtime `.so`). `compare_stern_f_dilithium.py`
-drives `HerraduraCli/herradura_cli` (`build_c.sh`) for HPKS-Stern-F, since the FFI bindings
+drives `bin/herradura_c` (`scripts/build_c.sh`) for HPKS-Stern-F, since the FFI bindings
 intentionally scope out the Stern-F protocols, and loads liboqs via `ctypes` if present.
 `compare_hkex_rnl_kyber.py` compiles `benchmarks/rnl_deployed_ring_cost.c` for HKEX-RNL,
 reads its wire sizes from files the C CLI writes, and loads liboqs the same way.

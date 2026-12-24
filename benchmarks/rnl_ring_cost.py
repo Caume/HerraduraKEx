@@ -8,7 +8,7 @@ gets slower, it performs fewer iterations in the same two seconds.
 
 Measured, that concern does not apply, for a reason the item did not anticipate:
 
-  * `CryptosuiteTests/Herradura_tests.py` is self-contained — it transcribes the
+  * `tests/suite/herradura_tests.py` is self-contained — it transcribes the
     primitives rather than importing the suite — and its `RNL_SIZES` is still
     `[32, 64, 128, 256]`.  The ring move happened in the suite's `RNLN`; the
     harness never followed.  The same is true of the C harness
@@ -21,7 +21,7 @@ Measured, that concern does not apply, for a reason the item did not anticipate:
     the distinction TODO #223 introduced and the harness predates.
   * So no RNL call site is truncated by the cap.  Every one completes its full
     requested iteration count.  Coverage of the *deployed* ring comes from
-    `KAT/hkex_rnl.json` (which does pin n=1024) and from the CliTest scripts that
+    `KAT/hkex_rnl.json` (which does pin n=1024) and from the tests/cli scripts that
     drive the CLI at its default ring, not from the capped suite.
 
 What the census in §3 found is that `-t` capped much less than it appeared to.
@@ -45,7 +45,7 @@ import time
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
-_TESTS = os.path.join(_ROOT, "CryptosuiteTests", "Herradura_tests.py")
+_TESTS = os.path.join(_ROOT, "tests/suite", "herradura_tests.py")
 
 CAP = 2.0          # the per-test wall-clock cap the CI job passes as -t 2.0
 POLL = 64          # _trange polls at (i & 63) == 63, or every iteration below 64
@@ -200,7 +200,7 @@ def section2(ht, per):
     print("  The harness uses one variable for both the ring dimension and the key")
     print("  width.  The suite separates them (ring 1024, KEYBITS 256) — that is what")
     print("  TODO #223 introduced, and the harness predates it.  Coverage of the")
-    print("  deployed ring comes from KAT/hkex_rnl.json and the CliTest scripts.")
+    print("  deployed ring comes from KAT/hkex_rnl.json and the tests/cli scripts.")
     print()
 
 

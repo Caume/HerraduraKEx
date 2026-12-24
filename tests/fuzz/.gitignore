@@ -1,0 +1,3 @@
+# Fuzzer binaries go to bin/fuzz/ (TODO #472); what a run leaves here is its corpus.
+corpus/*/*
+crash-*

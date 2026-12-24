@@ -36,7 +36,7 @@
     },
     "wire_format_labels": {
       "type": "object",
-      "description": "PEM block labels (HerraduraCli/herradura_codec.h PEM_* constants) not already covered as a protocol's private/public key label -- session keys, signatures, ciphertexts, proofs, protocol-specific artifacts.",
+      "description": "PEM block labels (src/c/herradura_codec.h PEM_* constants) not already covered as a protocol's private/public key label -- session keys, signatures, ciphertexts, proofs, protocol-specific artifacts.",
       "additionalProperties": {
         "type": "string"
       }
@@ -96,7 +96,7 @@
     },
     "parameters": {
       "type": "object",
-      "description": "Protocol-family parameter sizes extracted from herradura.h / herradura/herradura.go constants (key bit widths, Stern-F/ZKP-NL/WOTS/HKEX-RNL round and dimension counts).",
+      "description": "Protocol-family parameter sizes extracted from herradura.h / src/go/herradura/herradura.go constants (key bit widths, Stern-F/ZKP-NL/WOTS/HKEX-RNL round and dimension counts).",
       "additionalProperties": true
     },
     "unfiled_cli_surface": {
@@ -376,7 +376,7 @@
     },
     "enc_integrity": {
       "type": "array",
-      "description": "Whether each enc/dec --algo detects a modified ciphertext or a wrong key (TODO #414). integrity: \"tag\" (dec verifies a tag and exits non-zero on a mismatch), \"none\" (no tag: wrong bytes with exit 0), or \"aead-flag\" (none unless --aead). malleability: what a one-bit flip of the ciphertext does to the plaintext, measured by CliTest/test_wrong_secret_matrix.sh -- \"predictable\" (a fixed pattern under every key) or \"diffuse\" (about half the block, undetected); null for a tagged mode. warning: the line every CLI prints to stderr, after '<subcommand>: warning: ', on enc and dec of a mode with no tag. Curated in spec/generate_spec.py and emitted beside the key-label table into all four CLIs.",
+      "description": "Whether each enc/dec --algo detects a modified ciphertext or a wrong key (TODO #414). integrity: \"tag\" (dec verifies a tag and exits non-zero on a mismatch), \"none\" (no tag: wrong bytes with exit 0), or \"aead-flag\" (none unless --aead). malleability: what a one-bit flip of the ciphertext does to the plaintext, measured by tests/cli/test_wrong_secret_matrix.sh -- \"predictable\" (a fixed pattern under every key) or \"diffuse\" (about half the block, undetected); null for a tagged mode. warning: the line every CLI prints to stderr, after '<subcommand>: warning: ', on enc and dec of a mode with no tag. Curated in spec/generate_spec.py and emitted beside the key-label table into all four CLIs.",
       "items": {
         "type": "object",
         "required": ["algo", "integrity", "malleability", "warning"],
@@ -391,7 +391,7 @@
     },
     "key_label_acceptance": {
       "type": "array",
-      "description": "Which key PEM labels each (subcommand, --algo, key flag) accepts (TODO #366). Curated policy in spec/generate_spec.py, emitted into all four CLIs (HerraduraCli/key_label_table.h, bindings/java/herradurakex/KeyLabelTable.java, and generated regions of herradura_cli.go and herradura.py). A key whose label is not listed is refused with 'wrong key type'. Public-key slots accept PUBLIC labels only. `algo` is empty for subcommands without --algo; `pkey` reads any key and has no row.",
+      "description": "Which key PEM labels each (subcommand, --algo, key flag) accepts (TODO #366). Curated policy in spec/generate_spec.py, emitted into all four CLIs (src/c/key_label_table.h, src/java/herradurakex/KeyLabelTable.java, and generated regions of herradura_cli.go and herradura_cli.py). A key whose label is not listed is refused with 'wrong key type'. Public-key slots accept PUBLIC labels only. `algo` is empty for subcommands without --algo; `pkey` reads any key and has no row.",
       "items": {
         "type": "object",
         "required": [

@@ -36,13 +36,13 @@ WHAT THIS SCRIPT CHECKS, all against the SHIPPED suite and CLI:
       three DIFFERENT nonce pairs must never return a_j -- so §1's recovery is
       the reused nonce's doing, not a solver that always "succeeds".
   §3  same-challenge control: two answers to the SAME challenge from one nonce
-      are identical (A = 0, nothing to solve).  This is why the CliTest
+      are identical (A = 0, nothing to solve).  This is why the tests/cli
       byte-identity checks, which give every CLI a copy of one nonce for one
       challenge, reveal nothing.
   §4  the fix (Python CLI): the first `threshold-respond` is accepted
       (accept-control) and leaves the consumed marker; a second, under a
       second challenge, is refused and writes no partial.  The four-CLI matrix
-      is CliTest/test_threshold_nonce_burn.sh; this is the gate's own check
+      is tests/cli/test_threshold_nonce_burn.sh; this is the gate's own check
       that the shipped fix still holds.
 
 Exits non-zero if any section fails.
@@ -75,7 +75,7 @@ def _load(name, path):
     return mod
 
 
-S = _load('herradura_suite', os.path.join(_ROOT, 'Herradura cryptographic suite.py'))
+S = _load('herradura_suite', os.path.join(_ROOT, 'src/python/herradura_suite.py'))
 N, ORD, POLY = S.KEYBITS, S.ORD, S.GF_POLY[S.KEYBITS]
 
 
@@ -191,7 +191,7 @@ def section1_2_3(trials):
 
 
 def section4():
-    cli = [sys.executable, os.path.join(_ROOT, 'HerraduraCli', 'herradura.py')]
+    cli = [sys.executable, os.path.join(_ROOT, 'src', 'python', 'herradura_cli.py')]
     d = tempfile.mkdtemp(prefix='hpkst_nonce_')
     try:
         def run(*a):

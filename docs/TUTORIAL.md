@@ -68,7 +68,7 @@ one-shot vs. session?) before you read the reference below.
 decrypt, using only the classical protocols and the Python CLI:
 
 ```bash
-CLI="python3 HerraduraCli/herradura.py"
+CLI="python3 src/python/herradura_cli.py"
 
 $CLI genpkey --algo hkex-gf --out alice.pem
 $CLI genpkey --algo hkex-gf --out bob.pem
@@ -97,8 +97,8 @@ library APIs. Set these up once, then jump to whichever protocol section you nee
 
 ### CLI
 
-The four CLIs (`herradura.py`, `herradura_cli`, `herradura_cli_go`, and Java's
-`herradurakex.HerraduraCli`) share identical
+The four CLIs (`bin/herradura_py`, `bin/herradura_c`, `bin/herradura_go` and
+`bin/herradura_java`; TODO #472) share identical
 subcommands and PEM wire formats. PEM files produced by one implementation are
 byte-for-byte compatible with all others. The Python CLI requires no build step and
 is the easiest starting point.
@@ -107,13 +107,13 @@ The compiled C and Go CLIs are **not checked into the repository** — build the
 before use (TODO #229):
 
 ```bash
-CLI="python3 HerraduraCli/herradura.py"
+CLI="python3 src/python/herradura_cli.py"
 
-./build_c.sh    # then: ./HerraduraCli/herradura_cli
-./build_go.sh   # then: ./HerraduraCli/herradura_cli_go
+./scripts/build_c.sh    # then: ./bin/herradura_c
+./scripts/build_go.sh   # then: ./bin/herradura_go
 ```
 
-See `CliTest/` for full integration test scripts covering all algorithms and
+See `tests/cli/` for full integration test scripts covering all algorithms and
 cross-language interoperability.
 
 ### C
@@ -184,7 +184,7 @@ Use `importlib` instead:
 ```python
 import importlib.util, pathlib
 
-_path = pathlib.Path("/path/to/HerraduraKEx/Herradura cryptographic suite.py")
+_path = pathlib.Path("/path/to/HerraduraKEx/src/python/herradura_suite.py")
 _spec = importlib.util.spec_from_file_location("herradura", _path)
 h = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(h)
@@ -202,14 +202,14 @@ See [`docs/examples/python/hello_herradura.py`](examples/python/hello_herradura.
 
 ### Interactive shell (all four CLIs)
 
-Run any of the four CLIs with no arguments on a terminal, or as `herradura.py shell`,
-`herradura_cli shell`, `herradura_cli_go shell` or `herradurakex shell`, for an
+Run any of the four CLIs with no arguments on a terminal, or as `herradura_py shell`,
+`herradura_c shell`, `herradura_go shell` or `herradura_java shell`, for an
 interactive shell (TODO #467, #471).  Lines are ordinary subcommands; the shell adds session
 defaults, guided prompts for flags left out, Tab completion, and a spinner for slow
 operations:
 
 ```
-$ python3 HerraduraCli/herradura.py
+$ python3 src/python/herradura_cli.py
 herradura › /algo hpks
 herradura [hpks] › genpkey
   --out — this writes a private key; give a file, or - to print it here
@@ -238,7 +238,7 @@ A line that carries a typed secret is kept out of the history file
 `--passphrase-file -` in its place.  Colours follow the terminal (truecolor, 256 or
 16); `NO_COLOR` turns them off.  The four shells are one design, from one generated
 table, and print the same transcript; only the program name in the `↳` echo
-(`herradura_cli`, `herradura_cli_go`, `herradurakex`) differs.  In the Go, Python and
+(`herradura_py`, `herradura_c`, `herradura_go`, `herradura_java`) differs.  In the Go, Python and
 Java shells a typed secret may stay in memory until the session ends (SECURITY.md).
 
 ---
@@ -944,7 +944,7 @@ $CLI dec --algo hske-nla1 --ad "header-v1" \
 ```
 
 All four CLIs accept the same `--aead` and `--ad` flags. AEAD PEMs are
-cross-language compatible — see `CliTest/test_aead.sh` for a 16-way interop test.
+cross-language compatible — see `tests/cli/test_aead.sh` for a 16-way interop test.
 
 `hske-nla3` takes the same two flags (TODO #430). Its authenticated mode,
 HSKE-NL-A3-AEAD, is encrypt-then-MAC over a counter keystream from the NL-FSCX
@@ -978,7 +978,7 @@ $CLI dec --algo hske-duplex --ad "header-v1" \
 ```
 
 `hske-duplex` requires a 256-bit key and is supported identically by all four
-CLIs — see `CliTest/test_duplex.sh` for the 16-way interop matrix (plus a 16-way
+CLIs — see `tests/cli/test_duplex.sh` for the 16-way interop matrix (plus a 16-way
 empty-plaintext matrix and tamper-rejection cases).
 
 #### C
@@ -1305,7 +1305,7 @@ WOTS leaves.
 > XMSS-F is the multi-signature variant to use over raw WOTS-F (both are demo-only
 > since TODO #346; see SECURITY.md) — it tracks the Merkle tree
 > so each signing call advances the leaf counter automatically. Signatures are
-> byte-for-byte interoperable across the Python, C, and Go CLIs (`CliTest/test_wots.sh`).
+> byte-for-byte interoperable across the Python, C, and Go CLIs (`tests/cli/test_wots.sh`).
 
 ### CLI
 
@@ -1467,8 +1467,8 @@ The proof convinces a verifier that the prover knows `s` satisfying the public
 relations bound to `(C, m, seed_H, y)` *and* the presentation nonce `--msg` — but
 nothing else. A proof generated for one nonce cannot be replayed under a different
 nonce. PEM files are interoperable across all four CLIs at n=256
-(`CliTest/test_cross_lang_matrix.sh`; `CliTest/test_cred_interop.sh` covers C,
-Go and Python, `CliTest/test_java_hcred_interop.sh` Java and Python).
+(`tests/cli/test_cross_lang_matrix.sh`; `tests/cli/test_cred_interop.sh` covers C,
+Go and Python, `tests/cli/test_java_hcred_interop.sh` Java and Python).
 
 > **Rounds and cost.** `cred-issue` and `cred-prove` both default to 219 rounds in
 > every CLI (TODO #364), and `cred-verify` refuses fewer unless given
@@ -1558,7 +1558,7 @@ the `HERRADURA HCRED PROOF` PEM wire format. The CLI subcommands `cred-issue`,
 
 ### Go
 
-> **Note.** The Go CLI (`herradura_cli_go`) has `cred-issue`, `cred-prove` and
+> **Note.** The Go CLI (`herradura_go`) has `cred-issue`, `cred-prove` and
 > `cred-verify` like the other three; the calls below are the `herradura`
 > package functions behind them.
 
@@ -1725,7 +1725,7 @@ $CLI rand --state drbg.pem --reseed more_entropy.bin --bytes 32 --out part3.bin
 ```
 
 `--out` defaults to stdout; `--hex` hex-encodes the output. See
-`CliTest/test_rand.sh` for the cross-language KAT and state-resume matrix.
+`tests/cli/test_rand.sh` for the cross-language KAT and state-resume matrix.
 
 #### C
 
@@ -1948,33 +1948,33 @@ ok = h.zkp_nl_verify(B, y, n, 4, msg, proof)
 
 ```bash
 # ZKP-RNL — key type: hkex-rnl, algo: rnl-sigma
-python3 HerraduraCli/herradura.py genpkey --algo hkex-rnl --out priv.pem
-python3 HerraduraCli/herradura.py pkey    --in priv.pem --pubout --out pub.pem
-python3 HerraduraCli/herradura.py sign    --algo rnl-sigma --key priv.pem \
+python3 src/python/herradura_cli.py genpkey --algo hkex-rnl --out priv.pem
+python3 src/python/herradura_cli.py pkey    --in priv.pem --pubout --out pub.pem
+python3 src/python/herradura_cli.py sign    --algo rnl-sigma --key priv.pem \
         --in msg.bin --out sig.pem
-python3 HerraduraCli/herradura.py verify  --algo rnl-sigma --pubkey pub.pem \
+python3 src/python/herradura_cli.py verify  --algo rnl-sigma --pubkey pub.pem \
         --in msg.bin --sig sig.pem
 
 # C and Go CLIs share identical subcommands
-./HerraduraCli/herradura_cli     sign   --algo rnl-sigma --key priv.pem --in msg.bin --out sig.pem
-./HerraduraCli/herradura_cli_go  sign   --algo rnl-sigma --key priv.pem --in msg.bin --out sig.pem
+./bin/herradura_c     sign   --algo rnl-sigma --key priv.pem --in msg.bin --out sig.pem
+./bin/herradura_go  sign   --algo rnl-sigma --key priv.pem --in msg.bin --out sig.pem
 
 # ZKP-NL — key type: hpks-zkp-nl, algo: nl-zkboo
-python3 HerraduraCli/herradura.py genpkey --algo hpks-zkp-nl --out zkpnl.pem
-python3 HerraduraCli/herradura.py pkey    --in zkpnl.pem --pubout --out zkpnl_pub.pem
+python3 src/python/herradura_cli.py genpkey --algo hpks-zkp-nl --out zkpnl.pem
+python3 src/python/herradura_cli.py pkey    --in zkpnl.pem --pubout --out zkpnl_pub.pem
 # All four CLIs take --rounds and default to 219.  A verifier refuses fewer
 # rounds than 219 unless it passes --min-rounds (TODO #364), so a 4-round demo
 # proof needs --min-rounds 4 on the verify side:
-python3 HerraduraCli/herradura.py sign   --algo nl-zkboo --key zkpnl.pem \
+python3 src/python/herradura_cli.py sign   --algo nl-zkboo --key zkpnl.pem \
         --rounds 4 --in msg.bin --out proof.pem
-python3 HerraduraCli/herradura.py verify --algo nl-zkboo --pubkey zkpnl_pub.pem \
+python3 src/python/herradura_cli.py verify --algo nl-zkboo --pubkey zkpnl_pub.pem \
         --in msg.bin --sig proof.pem --min-rounds 4
-./HerraduraCli/herradura_cli sign    --algo nl-zkboo --key zkpnl.pem --in msg.bin --out proof.pem
-./HerraduraCli/herradura_cli verify  --algo nl-zkboo --pubkey zkpnl_pub.pem --in msg.bin --sig proof.pem
+./bin/herradura_c sign    --algo nl-zkboo --key zkpnl.pem --in msg.bin --out proof.pem
+./bin/herradura_c verify  --algo nl-zkboo --pubkey zkpnl_pub.pem --in msg.bin --sig proof.pem
 ```
 
 Proof PEM files are cross-language compatible: a proof produced by the Python CLI
-verifies under the C and Go CLIs and vice versa. See `CliTest/test_zkp_interop.sh`
+verifies under the C and Go CLIs and vice versa. See `tests/cli/test_zkp_interop.sh`
 for a 14-way cross-language interop test.
 
 ### Proof-size and performance comparison
@@ -2017,16 +2017,16 @@ Keys are standard `hpks` or `hpks-nl` private key PEMs. The workflow is a
 
 ```bash
 # Each signer holds an ordinary hpks (or hpks-nl) key, and all agree on the message
-python3 HerraduraCli/herradura.py genpkey --algo hpks --out alice_hpks.pem
-python3 HerraduraCli/herradura.py genpkey --algo hpks --out bob_hpks.pem
+python3 src/python/herradura_cli.py genpkey --algo hpks --out alice_hpks.pem
+python3 src/python/herradura_cli.py genpkey --algo hpks --out bob_hpks.pem
 echo "the message all signers agree on" > message.bin
 
 # signer Alice
-python3 HerraduraCli/herradura.py threshold-commit \
+python3 src/python/herradura_cli.py threshold-commit \
   --key alice_hpks.pem --commit-out alice_commit.pem --nonce-out alice_nonce.pem
 
 # signer Bob
-python3 HerraduraCli/herradura.py threshold-commit \
+python3 src/python/herradura_cli.py threshold-commit \
   --key bob_hpks.pem --commit-out bob_commit.pem --nonce-out bob_nonce.pem
 ```
 
@@ -2041,7 +2041,7 @@ refuses a nonce it has already consumed (TODO #461).  To sign again, run
 **Phase 2 — Coordinator aggregates commitments and broadcasts challenge:**
 
 ```bash
-python3 HerraduraCli/herradura.py threshold-aggregate \
+python3 src/python/herradura_cli.py threshold-aggregate \
   --commits alice_commit.pem bob_commit.pem \
   --in message.bin \
   --out aggregate.pem
@@ -2053,7 +2053,7 @@ The coordinator broadcasts `aggregate.pem` to all signers.
 
 ```bash
 # Alice
-python3 HerraduraCli/herradura.py threshold-respond \
+python3 src/python/herradura_cli.py threshold-respond \
   --key alice_hpks.pem \
   --commits alice_commit.pem bob_commit.pem \
   --aggregate aggregate.pem \
@@ -2062,7 +2062,7 @@ python3 HerraduraCli/herradura.py threshold-respond \
   --out alice_partial.pem
 
 # Bob
-python3 HerraduraCli/herradura.py threshold-respond \
+python3 src/python/herradura_cli.py threshold-respond \
   --key bob_hpks.pem \
   --commits alice_commit.pem bob_commit.pem \
   --aggregate aggregate.pem \
@@ -2081,7 +2081,7 @@ the signer was not shown.
 **Phase 4 — Coordinator combines partial sigs into the final signature:**
 
 ```bash
-python3 HerraduraCli/herradura.py threshold-combine \
+python3 src/python/herradura_cli.py threshold-combine \
   --aggregate aggregate.pem \
   --partials alice_partial.pem bob_partial.pem \
   --out final_sig.pem
@@ -2090,9 +2090,9 @@ python3 HerraduraCli/herradura.py threshold-combine \
 **Verify:**
 
 ```bash
-python3 HerraduraCli/herradura.py pkey --in alice_hpks.pem --pubout --out alice_pub.pem
-python3 HerraduraCli/herradura.py pkey --in bob_hpks.pem   --pubout --out bob_pub.pem
-python3 HerraduraCli/herradura.py verify --algo hpks-t \
+python3 src/python/herradura_cli.py pkey --in alice_hpks.pem --pubout --out alice_pub.pem
+python3 src/python/herradura_cli.py pkey --in bob_hpks.pem   --pubout --out bob_pub.pem
+python3 src/python/herradura_cli.py verify --algo hpks-t \
   --pubkey alice_pub.pem,bob_pub.pem --in message.bin --sig final_sig.pem
 ```
 
@@ -2108,7 +2108,7 @@ The C CLI uses repeated `--commit` / `--partial` flags instead of `nargs+` (the
 Python CLI accepts that form too, TODO #270):
 
 ```bash
-C=./HerraduraCli/herradura_cli      # or ./HerraduraCli/herradura_cli_go
+C=./bin/herradura_c      # or ./bin/herradura_go
 
 $C threshold-commit --key alice_hpks.pem \
   --commit-out alice_commit.pem --nonce-out alice_nonce.pem
@@ -2134,13 +2134,13 @@ $C threshold-combine \
 $C verify --algo hpks-t --pubkey alice_pub.pem,bob_pub.pem --in message.bin --sig final_sig.pem
 ```
 
-The Go CLI (`herradura_cli_go`) and Java's `herradurakex.HerraduraCli` use the same
+The Go CLI (`herradura_go`) and Java's `herradurakex.HerraduraCli` use the same
 `--commit` / `--partial` repeated-flag convention as the C CLI.
 
 ### Cross-language interoperability
 
 Commitment, aggregate, partial, and signature PEMs produced by any CLI are byte-for-byte
-compatible with all other CLIs. The test `CliTest/test_threshold_interop.sh` verifies
+compatible with all other CLIs. The test `tests/cli/test_threshold_interop.sh` verifies
 9 combinations (3 sign-CLIs × 3 verify-CLIs, plus a mixed-phase scenario).
 
 ### Security notes
@@ -2272,31 +2272,31 @@ echo -n "my-password" > input.bin
 
 # --- Python CLI ---
 # 1. Generate OPRF server key
-python3 HerraduraCli/herradura.py genpkey --algo oprf --out server.pem
+python3 src/python/herradura_cli.py genpkey --algo oprf --out server.pem
 
 # 2. Client blinds its input
-python3 HerraduraCli/herradura.py oprf-blind --in input.bin --out state.pem
+python3 src/python/herradura_cli.py oprf-blind --in input.bin --out state.pem
 
 # 3. Server evaluates (state.pem contains alpha; server.pem contains k)
-python3 HerraduraCli/herradura.py oprf-eval --key server.pem --in state.pem --out eval.pem
+python3 src/python/herradura_cli.py oprf-eval --key server.pem --in state.pem --out eval.pem
 
 # 4. Client unblinds to obtain F(k, x) as 64-char hex
-python3 HerraduraCli/herradura.py oprf-unblind --state state.pem --eval eval.pem
+python3 src/python/herradura_cli.py oprf-unblind --state state.pem --eval eval.pem
 
 # --- C CLI (identical subcommands) ---
-./HerraduraCli/herradura_cli genpkey   --algo oprf --out server.pem
-./HerraduraCli/herradura_cli oprf-blind  --in input.bin --out state.pem
-./HerraduraCli/herradura_cli oprf-eval   --key server.pem --in state.pem --out eval.pem
-./HerraduraCli/herradura_cli oprf-unblind --state state.pem --eval eval.pem
+./bin/herradura_c genpkey   --algo oprf --out server.pem
+./bin/herradura_c oprf-blind  --in input.bin --out state.pem
+./bin/herradura_c oprf-eval   --key server.pem --in state.pem --out eval.pem
+./bin/herradura_c oprf-unblind --state state.pem --eval eval.pem
 
 # --- Go CLI (identical subcommands) ---
-./HerraduraCli/herradura_cli_go genpkey    --algo oprf --out server.pem
-./HerraduraCli/herradura_cli_go oprf-blind  --in input.bin --out state.pem
-./HerraduraCli/herradura_cli_go oprf-eval   --key server.pem --in state.pem --out eval.pem
-./HerraduraCli/herradura_cli_go oprf-unblind --state state.pem --eval eval.pem
+./bin/herradura_go genpkey    --algo oprf --out server.pem
+./bin/herradura_go oprf-blind  --in input.bin --out state.pem
+./bin/herradura_go oprf-eval   --key server.pem --in state.pem --out eval.pem
+./bin/herradura_go oprf-unblind --state state.pem --eval eval.pem
 
-# --- Java CLI (identical subcommands; build with bash bindings/java/build.sh) ---
-J="java -cp bindings/java herradurakex.HerraduraCli"
+# --- Java CLI (identical subcommands; build with bash scripts/build_java.sh) ---
+J="java -cp bin/java herradurakex.HerraduraCli"
 $J genpkey      --algo oprf --out server.pem
 $J oprf-blind   --in input.bin --out state.pem
 $J oprf-eval    --key server.pem --in state.pem --out eval.pem
@@ -2304,14 +2304,14 @@ $J oprf-unblind --state state.pem --eval eval.pem
 ```
 
 PEM files produced by any implementation are byte-for-byte compatible with the
-others. See `CliTest/test_oprf_interop.sh` for a 6-way cross-language
+others. See `tests/cli/test_oprf_interop.sh` for a 6-way cross-language
 interop test (Python/C/Go key × blind × eval × unblind).
 
 The OPRF also runs at the GF family's demo widths, 32, 64 and 128 (TODO #385):
 `genpkey --algo oprf --bits N`, then `oprf-blind --bits N` with the same N.  The
 CLIENT STATE and EVALUATION PEMs carry n, and `oprf-eval` / `oprf-unblind` refuse
 a pair from two widths by name.  Below 256 bits `H(x)` is the high n bits of
-HFSCX-256(x); `F` prints as n/4 hex digits.  `CliTest/test_width_matrix.sh`
+HFSCX-256(x); `F` prints as n/4 hex digits.  `tests/cli/test_width_matrix.sh`
 runs every (blinder, evaluator) pair of the four CLIs at every width.
 
 ### OPRF library API (C)
@@ -2469,20 +2469,20 @@ Demo parameters: `HpakeZkpN = 32`, `HpakeRounds = 16`.
 #### CLI usage
 
 All four CLIs have `pake-register` and `pake-demo`, and a record written by any of
-them decodes in the others (`CliTest/test_cross_lang_matrix.sh`).  `--username`
+them decodes in the others (`tests/cli/test_cross_lang_matrix.sh`).  `--username`
 exists in the Python and Java CLIs only; the username is not stored in the record,
 so C and Go simply omit it (spec `cli_surface_gaps`).
 
 ```bash
 # 1. Generate OPRF server key (one time)
-python3 HerraduraCli/herradura.py genpkey --algo oprf --out server.pem
+python3 src/python/herradura_cli.py genpkey --algo oprf --out server.pem
 
 # 2. Register a user (stores PAKE RECORD PEM — no plaintext password)
-python3 HerraduraCli/herradura.py pake-register \
+python3 src/python/herradura_cli.py pake-register \
     --key server.pem --username alice --password s3cr3t --out record.pem
 
 # 3. Demo login (runs both sides in one command for testing)
-python3 HerraduraCli/herradura.py pake-demo \
+python3 src/python/herradura_cli.py pake-demo \
     --key server.pem --username alice --password s3cr3t
 ```
 
@@ -2490,7 +2490,7 @@ python3 HerraduraCli/herradura.py pake-demo \
 in one process from the OPRF key, prints the session key, and then checks that a
 wrong password is rejected.  There is no two-party login subcommand; the library
 APIs above are the integration point.  See
-`CliTest/test_pake.sh` for the full integration test.
+`tests/cli/test_pake.sh` for the full integration test.
 
 #### Python library API
 
@@ -2511,7 +2511,7 @@ assert wrong_pw is None
 ```
 
 `hpake_register` and `hpake_login_demo` are defined in
-`Herradura cryptographic suite.py`. The Python CLI (`herradura.py`) exposes the
+`src/python/herradura_suite.py`. The Python CLI (`herradura_cli.py`) exposes the
 same flow via `pake-register` and `pake-demo` subcommands (see above).
 
 ---
@@ -2830,10 +2830,10 @@ $CLI pkey --decrypt --in bob_enc.pem --passphrase-file - --out bob.pem < pass.tx
 - A wrong `--passphrase` is rejected cleanly by the AEAD authentication tag — never a
   crash or silently-wrong key.
 - All four CLIs take `genpkey --passphrase` and `pkey --decrypt`, and decrypt each
-  other's files (`CliTest/test_passphrase_envelope.sh`).
+  other's files (`tests/cli/test_passphrase_envelope.sh`).
 - `--passphrase-file` (and `pake-register` / `pake-demo --password-file`) take the
   file's single line, one trailing line ending removed, in all four CLIs (TODO #396,
-  `CliTest/test_secret_files.sh`).
+  `tests/cli/test_secret_files.sh`).
 
 ### Constant-time status
 
@@ -2851,7 +2851,7 @@ the authoritative statement; SecurityProofs-7.md §11.11 is the full audit.
 - **Go** (`herradura/`, Go CLI) — avoids data-dependent branching in critical
   paths and carries the same Stern permutation fix as C, but **not audited**; no
   dudect equivalent exists.
-- **Java** (`bindings/java/`) — **not audited, and not achievable as written**:
+- **Java** (`src/java/`) — **not audited, and not achievable as written**:
   `java.math.BigInteger` gives no constant-time guarantee however the arithmetic
   is expressed.
 - **Python** — a reference implementation and **explicitly not** constant-time.

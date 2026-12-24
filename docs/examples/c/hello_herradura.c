@@ -18,7 +18,7 @@
  */
 
 #include <stdio.h>
-#include "../../../herradura.h"
+#include "../../../src/c/herradura.h"
 
 static int failed = 0;
 

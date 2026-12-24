@@ -810,7 +810,7 @@ print(f"\n{'§10':─<70}")
 print("§10 — RANGE COMPRESSION MECHANISM: STEP-COUNT ANALYSIS  (TODO #42 Step 2)")
 print(SEP2)
 print("""  §9.3 measured the final (r-step) range fraction at n=8/12/16.  Test [20] in
-  CryptosuiteTests/Herradura_tests.c measured the same at n=32 via HyperLogLog
+  tests/suite/herradura_tests.c measured the same at n=32 via HyperLogLog
   (result: 20.9%/21.7%/28.3% for HW=2/17/30 keys).
 
   §10 asks WHY the compression is worse at n=32 than at n=12:

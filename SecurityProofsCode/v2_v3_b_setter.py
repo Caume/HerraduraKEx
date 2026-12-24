@@ -100,14 +100,14 @@ def _load(name, path):
 
 
 def _src(rel):
-    """A file's text.  A 32-bit target (demos/arm, demos/i386, demos/arduino) is
+    """A file's text.  A 32-bit target (src/arm, src/i386, src/arduino) is
     read as its shared core followed by every one-algorithm program, in name
     order: TODO #425 split each single-file suite that way, and the sites a
     check counts sit in both halves."""
     path = os.path.join(ROOT, rel)
     if os.path.isdir(path):
-        core = {"demos/arm": "core.s", "demos/i386": "core.asm",
-                "demos/arduino": "libraries/Herradura32/src/Herradura32.h"}[rel]
+        core = {"src/arm": "core.s", "src/i386": "core.asm",
+                "src/arduino": "libraries/Herradura32/src/Herradura32.h"}[rel]
         progs = sorted(glob.glob(os.path.join(path, "*.s" if rel.endswith("arm") else "*.asm"))
                        if not rel.endswith("arduino") else glob.glob(os.path.join(path, "*", "*.ino")))
         files = [os.path.join(path, core)] + [p for p in progs if not p.endswith(core)]
@@ -189,11 +189,11 @@ def census(override=None):
     return rows
 
 
-H, GO, PY = "herradura.h", "herradura/herradura.go", "Herradura cryptographic suite.py"
-SC, SG = "Herradura cryptographic suite.c", "Herradura cryptographic suite.go"
-CC, CGO, CPY = ("HerraduraCli/herradura_cli.c", "HerraduraCli/herradura_cli.go",
-                "HerraduraCli/herradura.py")
-J = "bindings/java/herradurakex/"
+H, GO, PY = "src/c/herradura.h", "src/go/herradura/herradura.go", "src/python/herradura_suite.py"
+SC, SG = "src/c/herradura_suite.c", "src/go/herradura_suite.go"
+CC, CGO, CPY = ("src/c/herradura_cli.c", "src/go/cli/herradura_cli.go",
+                "src/python/herradura_cli.py")
+J = "src/java/herradurakex/"
 
 # (file, function, round family, B argument) -> (count, site).  Read off the census
 # once and pinned; a site's B setter and screen are in SITES.
@@ -251,9 +251,9 @@ EXPECTED = {
     ('KAT/generate_kat.py', 'gen_hpke_nl3', 'v3', 'enc_key'): (1, 'kat'),
     ('KAT/generate_kat.py', 'gen_hske_nla3', 'v3', 'key'): (1, 'kat'),
     ('KAT/generate_kat.py', 'gen_nl_fscx_v3', 'v3', 'key'): (3, 'kat'),
-    ('KAT/verify_kat.go', 'verifyV3', 'v3', 'encKey'): (1, 'kat'),
-    ('KAT/verify_kat.go', 'verifyV3', 'v3', 'hexToBA(n, str(a, ))'): (1, 'kat'),
-    ('KAT/verify_kat.go', 'verifyV3', 'v3', 'key'): (3, 'kat'),
+    ('tests/kat/verify_kat_go.go', 'verifyV3', 'v3', 'encKey'): (1, 'kat'),
+    ('tests/kat/verify_kat_go.go', 'verifyV3', 'v3', 'hexToBA(n, str(a, ))'): (1, 'kat'),
+    ('tests/kat/verify_kat_go.go', 'verifyV3', 'v3', 'key'): (3, 'kat'),
     (J + 'Demo.java', 'main', 'v2', 'BitArray.fromBigInteger(eveKey, Herradura.N)'): (1, 'hpke_nl'),
     (J + 'Duplex.java', 'perm', 'v2', 'tweak'): (1, 'duplex'),
     (J + 'Duplex.java', 'perm', 'v3', 'tweak'): (1, 'duplex'),
@@ -316,9 +316,9 @@ EXPECTED = {
 # Their B is the demo's preshared key, the DH key, or hfscx_32 of key and tweak.
 ASM_CALL = re.compile(r"^\s*(?:bl|call)\s+nl_fscx_(?:revolve_)?v[23](?:_inv)?\b", re.M)
 INO_CALL = re.compile(r"\bnl_fscx_(?:revolve_)?v[23](?:_inv)?\(")
-EXPECTED_32 = {"demos/arm": 10,
-               "demos/i386": 10,
-               "demos/arduino": 10}
+EXPECTED_32 = {"src/arm": 10,
+               "src/i386": 10,
+               "src/arduino": 10}
 
 
 def census_32(override=None):
@@ -402,8 +402,8 @@ def section_1():
     check(not new, "no v2/v3 call outside the table (%d new: %s)" % (len(new), new[:3]))
     check(not gone, "every tabled call is still there (%d gone: %s)" % (len(gone), gone[:3]))
     check(not moved, "every row's call count holds (%s)" % moved[:3])
-    ports = {f.split("/")[0] if f.startswith("bindings") else f for f, _, _, _ in got}
-    check(len(rows) >= 100 and {H, GO, PY, "bindings"} <= ports,
+    ports = {"src/java" if f.startswith("src/java/") else f for f, _, _, _ in got}
+    check(len(rows) >= 100 and {H, GO, PY, "src/java"} <= ports,
           "the census reaches all four ports (%d calls)" % len(rows))
     c32 = census_32()
     check(c32 == EXPECTED_32, "the 32-bit suites' call counts hold (%s)" % c32)
@@ -418,7 +418,7 @@ def section_1():
                                        "nl_fscx_revolve_v2_ba(ct, block, block, R_VALUE)", 1)})
     check((H, "twk_encrypt", "v2", "block") in probe,
           "CONTROL: a changed B argument is caught as a different row")
-    s = "demos/arm"
+    s = "src/arm"
     check(census_32({s: _src(s) + "\n    bl      nl_fscx_revolve_v2\n"})[s] == 11,
           "CONTROL: an extra 32-bit call is counted")
     return rows

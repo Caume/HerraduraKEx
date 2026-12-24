@@ -48,7 +48,7 @@ RESULTS
     reject and is currently unrejected.  Filed as TODO #168.
 
 Self-contained (no imports from the suite), per SecurityProofsCode convention; the
-primitives below are transcribed from `Herradura cryptographic suite.py`.
+primitives below are transcribed from `src/python/herradura_suite.py`.
 """
 
 import math

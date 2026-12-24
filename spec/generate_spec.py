@@ -4,14 +4,14 @@
 CLIs actually implement.
 
 Mechanically extracted (regex, not hand-copied) from source:
-  - Algo tag -> PEM private/public key label mapping: HerraduraCli/herradura.py's
+  - Algo tag -> PEM private/public key label mapping: src/python/herradura_cli.py's
     `_PRIV_ALGOS` dict (the single most complete, most explicit definition across
     the four CLI implementations -- it covers every genpkey-producible algo).
-  - Every wire-format PEM_* label: HerraduraCli/herradura_codec.h.
-  - Per-subcommand --algo choices: HerraduraCli/herradura.py's argparse
+  - Every wire-format PEM_* label: src/c/herradura_codec.h.
+  - Per-subcommand --algo choices: src/python/herradura_cli.py's argparse
     `choices=[...]` lists (enc/dec/sign/verify/kex/encfile/decfile/dgst).
   - Protocol parameter constants: herradura.h (#define), grepped by name.  ONLY
-    herradura.h: this said "and herradura/herradura.go (const block)" until TODO
+    herradura.h: this said "and src/go/herradura/herradura.go (const block)" until TODO
     #278, and it was not true -- build_parameters() read the Go source into a
     variable it never used, so every number here has always come from C alone,
     and the docstring asserted a cross-language check that did not happen.  The
@@ -40,21 +40,21 @@ import re
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HERRADURA_PY = os.path.join(REPO, "HerraduraCli", "herradura.py")
-CODEC_H = os.path.join(REPO, "HerraduraCli", "herradura_codec.h")
-HERRADURA_H = os.path.join(REPO, "herradura.h")
-CLI_C = os.path.join(REPO, "HerraduraCli", "herradura_cli.c")
-CLI_GO = os.path.join(REPO, "HerraduraCli", "herradura_cli.go")
+HERRADURA_PY = os.path.join(REPO, "src", "python", "herradura_cli.py")
+CODEC_H = os.path.join(REPO, "src", "c", "herradura_codec.h")
+HERRADURA_H = os.path.join(REPO, "src", "c", "herradura.h")
+CLI_C = os.path.join(REPO, "src", "c", "herradura_cli.c")
+CLI_GO = os.path.join(REPO, "src", "go", "cli", "herradura_cli.go")
 # TODO #469/#471: the shells' generated tables, one per CLI.
-SHELL_GO = os.path.join(REPO, "HerraduraCli", "herradura_shell.go")
-SHELL_PY = os.path.join(REPO, "HerraduraCli", "herradura_shell.py")
-SHELL_C_TABLE = os.path.join(REPO, "HerraduraCli", "herradura_shell_table.h")
-SHELL_JAVA_TABLE = os.path.join(REPO, "bindings", "java", "herradurakex", "ShellTable.java")
-# TODO #261: the fourth CLI.  bindings/java/ carries a complete port of the suite
+SHELL_GO = os.path.join(REPO, "src", "go", "cli", "herradura_shell.go")
+SHELL_PY = os.path.join(REPO, "src", "python", "herradura_shell.py")
+SHELL_C_TABLE = os.path.join(REPO, "src", "c", "herradura_shell_table.h")
+SHELL_JAVA_TABLE = os.path.join(REPO, "src", "java", "herradurakex", "ShellTable.java")
+# TODO #261: the fourth CLI.  src/java/ carries a complete port of the suite
 # AND a herradurakex.HerraduraCli mirroring the Python CLI's subcommands and
 # --algo values, but cli_support was a three-column table until v5.8.7, so
 # Java's coverage -- and its five gaps -- were invisible to spec/ by construction.
-CLI_JAVA = os.path.join(REPO, "bindings", "java", "herradurakex", "HerraduraCli.java")
+CLI_JAVA = os.path.join(REPO, "src", "java", "herradurakex", "HerraduraCli.java")
 OUT_PATH = os.path.join(REPO, "spec", "herradura-protocol-spec.json")
 # TODO #274: the generated unknown-flag allow-lists.  C and Java scan argv for the
 # flags they want and ignored everything else, so `enc --aead` on Java exited 0 and
@@ -64,12 +64,12 @@ OUT_PATH = os.path.join(REPO, "spec", "herradura-protocol-spec.json")
 # is precisely the thing that drifts, which is the failure #274 exists to close;
 # --check re-emits and diffs, so adding a get_arg()/opt.get() call without
 # regenerating fails rather than silently rejecting the new flag at runtime.
-C_FLAG_TABLE = os.path.join(REPO, "HerraduraCli", "cli_flag_table.h")
-JAVA_FLAG_TABLE = os.path.join(REPO, "bindings", "java", "herradurakex", "CliFlagTable.java")
+C_FLAG_TABLE = os.path.join(REPO, "src", "c", "cli_flag_table.h")
+JAVA_FLAG_TABLE = os.path.join(REPO, "src", "java", "herradurakex", "CliFlagTable.java")
 SCHEMA_PATH = os.path.join(REPO, "spec", "herradura-protocol-spec.schema.json")
 # TODO #366: the key-label acceptance table, emitted into each CLI.
-C_KEY_TABLE = os.path.join(REPO, "HerraduraCli", "key_label_table.h")
-JAVA_KEY_TABLE = os.path.join(REPO, "bindings", "java", "herradurakex", "KeyLabelTable.java")
+C_KEY_TABLE = os.path.join(REPO, "src", "c", "key_label_table.h")
+JAVA_KEY_TABLE = os.path.join(REPO, "src", "java", "herradurakex", "KeyLabelTable.java")
 
 SPEC_VERSION = "1.0.0"
 
@@ -85,7 +85,7 @@ def extract_priv_algos(py_src):
     """Parse the `_PRIV_ALGOS = {...}` dict literal: algo tag -> PRIVATE KEY label."""
     m = re.search(r"_PRIV_ALGOS\s*=\s*\{(.*?)\n\}", py_src, re.DOTALL)
     if not m:
-        raise RuntimeError("could not find _PRIV_ALGOS dict in herradura.py")
+        raise RuntimeError("could not find _PRIV_ALGOS dict in herradura_cli.py")
     body = m.group(1)
     pairs = re.findall(r"'([a-z0-9\-]+)'\s*:\s*'([^']+)'", body)
     if not pairs:
@@ -105,7 +105,7 @@ def extract_subcommands(py_src):
     """Every `sub.add_parser('name', ...)` the Python CLI defines, in order."""
     names = re.findall(r"sub\.add_parser\('([a-z0-9\-]+)'", py_src)
     if not names:
-        raise RuntimeError("no sub.add_parser() calls found in herradura.py")
+        raise RuntimeError("no sub.add_parser() calls found in herradura_cli.py")
     return names
 
 
@@ -241,7 +241,7 @@ def extract_flags_python(py_src):
             flags[var_sub[m.group(1)]].add(m.group(2))
     if not flags:
         raise RuntimeError("extract_flags_python matched no sub.add_parser() calls "
-                           "in herradura.py -- the extractor is stale, not the CLI.")
+                           "in herradura_cli.py -- the extractor is stale, not the CLI.")
     return flags
 
 
@@ -486,7 +486,7 @@ SECURITY = {
                               "deployed N=256 is still ~24-38 bits and still demo-only.  The 128-bit "
                               "instance is the long form, N=2304 (genpkey --level 128, TODO #382; "
                               "SPEC.md 11.1): 256-bit commitments, ~2^133 classical by depth-3 BJMM (TODO #429).",
-                        source=["herradura.h:1383-1392", "herradura/herradura.go:1108-1110",
+                        source=["herradura.h:1383-1392", "src/go/herradura/herradura.go:1108-1110",
                                 "TODO.md #236"]),
     "hybrid-rnl-stern": dict(status="demo-only", quantum_resistant="conjectured",
                         classical_security_bits="~206 Core-SVP on the Ring-LWR half at n=1024; the "
@@ -565,8 +565,8 @@ SECURITY = {
                               "whose equivalence is checked by testing rather than proven, "
                               "over a suite-specific FSCX-based PRF rather than BIKE's. "
                               "Promotion is a separate decision from the parameter change and "
-                              "is not made here. CliTest scripts that decapsulate still "
-                              "source CliTest/lib_dfr.sh (TODO #221); at these parameters its "
+                              "is not made here. tests/cli scripts that decapsulate still "
+                              "source tests/cli/lib_dfr.sh (TODO #221); at these parameters its "
                               "retries are expected never to fire, which is the desired end "
                               "state rather than evidence the policy is unneeded. "
                               "Two consequences for callers: a decoding failure is "
@@ -577,8 +577,8 @@ SECURITY = {
                               "builds do not interoperate; see MIGRATING.md. An imported "
                               "private key is still unscreened.",
                         source=["herradura.h QCMDPC_* / qcmdpc_decap_bgf",
-                                "herradura/herradura.go QcMdpcDecapBgf",
-                                "CliTest/test_stern_kem.sh",
+                                "src/go/herradura/herradura.go QcMdpcDecapBgf",
+                                "tests/cli/test_stern_kem.sh",
                                 "SecurityProofsCode/qcmdpc_bgf_failure_rate.py",
                                 "SecurityProofsCode/qcmdpc_dfr_weak_keys.py",
                                 "SecurityProofs-5.md 11.8.7"]),
@@ -602,9 +602,9 @@ SECURITY = {
                               "oracle. It must NOT be paired with hkex-rnl as a hybrid: both halves "
                               "would rest on the same ring at the same q (11.99.5). Promotion is a "
                               "separate decision.",
-                        source=["herradura.h rnl_kem_*", "herradura/herradura.go RnlKem*",
-                                "bindings/java/herradurakex/RnlKem.java",
-                                "CliTest/test_rnl_kem.sh",
+                        source=["herradura.h rnl_kem_*", "src/go/herradura/herradura.go RnlKem*",
+                                "src/java/herradurakex/RnlKem.java",
+                                "tests/cli/test_rnl_kem.sh",
                                 "SecurityProofsCode/rnl_kem_lwr.py",
                                 "SecurityProofs-10.md 11.99", "SPEC.md 9.5"]),
     "hpks-zkp-nl": dict(status="demo-only", quantum_resistant="conjectured",
@@ -641,10 +641,10 @@ SECURITY = {
                               "again. Reclassified in TODO #238: this row said `pedagogical` because it "
                               "was a Python-only prototype, which stopped being true at TODO #201/#208 "
                               "-- all four implementations (C, Go, Python, Java) ship it and interoperate, "
-                              "proven per-release by CliTest/test_cross_lang_matrix.sh. Nothing checked "
+                              "proven per-release by tests/cli/test_cross_lang_matrix.sh. Nothing checked "
                               "the claim, which is what this item was filed about.",
                        source=["TODO_DONE.md #208", "TODO_DONE.md #201",
-                               "CliTest/test_cross_lang_matrix.sh", "TODO_DONE.md #346"]),
+                               "tests/cli/test_cross_lang_matrix.sh", "TODO_DONE.md #346"]),
     "hpks-ring": dict(status="demo-only", quantum_resistant="conjectured",
                        notes="Redesigned in v20.0.0 (TODO #415): ONE Stern proof over the ring's "
                              "block-diagonal statement diag([H_i | s_i]), proving that the signer knows one "
@@ -658,7 +658,7 @@ SECURITY = {
                              "every CLI. Demo-only like hpks-stern: N = 256 is a ~24-38-bit instance; the "
                              "128-bit instance is the long form, N = 2304. Assembly/Arduino run the same "
                              "construction as a 32-bit demo, N = 32, k = 2, 4 rounds (TODO #424).",
-                       source=["SPEC.md section 11.2", "TODO_DONE.md #415", "CliTest/test_ring.sh"]),
+                       source=["SPEC.md section 11.2", "TODO_DONE.md #415", "tests/cli/test_ring.sh"]),
     "hpks-t":    dict(status="pedagogical", quantum_resistant=False,
                        classical_security_bits="~36.5 (n=256)",
                        notes="Threshold / aggregate Schnorr over GF(2^n)* (herradura.h 4074), with signing "
@@ -839,7 +839,7 @@ SECURITY = {
                              "is already full-entropy, under the block bound; not a drop-in RNG. "
                              "Backtracking resistance is best-effort in Python (immutable ints "
                              "cannot be erased); the C port erases. Classified in TODO #241.",
-                       source=["Herradura cryptographic suite.py drbg_seed/generate/reseed",
+                       source=["src/python/herradura_suite.py drbg_seed/generate/reseed",
                                "SecurityProofsCode/nl_fscx_v1_ratchet_collision.py",
                                "SecurityProofsCode/rand_fpe_twk_analysis.py",
                                "SECURITY.md", "SecurityProofs-7.md 11.24"]),
@@ -878,8 +878,8 @@ SECURITY = {
                              "every earlier fpe ciphertext is undecryptable, silently, since the "
                              "output is an unauthenticated permutation; see MIGRATING.md section 8. "
                              "The v22.0.0 rename breaks no ciphertext: only the command name.",
-                       source=["Herradura cryptographic suite.py fpe_encrypt/fpe_decrypt",
-                               "herradura.h fpe_encrypt", "herradura/herradura.go FpeEncrypt",
+                       source=["src/python/herradura_suite.py fpe_encrypt/fpe_decrypt",
+                               "herradura.h fpe_encrypt", "src/go/herradura/herradura.go FpeEncrypt",
                                "SecurityProofsCode/rand_fpe_twk_analysis.py",
                                "SECURITY.md", "SecurityProofs-7.md 11.24"]),
     "twk":       dict(status="production", quantum_resistant="conjectured",
@@ -898,7 +898,7 @@ SECURITY = {
                              "nla2. Its subkey is a hash output, so key recovery is confined to one block and "
                              "the affine class is unreachable. Prefer twk-v3 when security is critical. Wire-"
                              "format breaking in v4.0.0; see MIGRATING.md section 8.",
-                       source=["Herradura cryptographic suite.py twk_encrypt/twk_decrypt", "herradura.h twk_encrypt", "herradura/herradura.go TwkEncrypt", "SecurityProofsCode/rand_fpe_twk_analysis.py", "SecurityProofsCode/twk_stprp_review.py", "SecurityProofsCode/v2_v3_rating_review.py", "SecurityProofs-10.md 11.68", "SECURITY.md"]),
+                       source=["src/python/herradura_suite.py twk_encrypt/twk_decrypt", "herradura.h twk_encrypt", "src/go/herradura/herradura.go TwkEncrypt", "SecurityProofsCode/rand_fpe_twk_analysis.py", "SecurityProofsCode/twk_stprp_review.py", "SecurityProofsCode/v2_v3_rating_review.py", "SecurityProofs-10.md 11.68", "SECURITY.md"]),
     "hske-nla3": dict(status="production", quantum_resistant="conjectured",
                        notes="NL-FSCX v3 revolve-mode symmetric encryption -- hske-nla2's shape over the v3 "
                              "round: the deployed v2 round followed by a Keccak-chi layer over 47 five-bit and"
@@ -1022,7 +1022,7 @@ SECURITY = {
 # between the two halves, which is the failure mode being fixed.
 #
 # Every subcommand named here is validated against the argparse subparser list in
-# herradura.py, so a renamed subcommand fails --check.
+# herradura_cli.py, so a renamed subcommand fails --check.
 SUBCOMMAND_PROTOCOLS = {
     "threshold-commit":    "hpks-t",
     "threshold-aggregate": "hpks-t",
@@ -1220,7 +1220,7 @@ CLI_SUBCOMMAND_PARITY = {
 VALID_PARITY_STATUS = ("acknowledged", "defect")
 
 
-# herradura.py's argparse subparser variable names, needed by extract_choices.
+# herradura_cli.py's argparse subparser variable names, needed by extract_choices.
 # Hoisted to module scope by TODO #269 so the --algo tag lists and the value-set
 # table below read the same map rather than two copies that can drift apart.
 PY_SUBPARSER_VARS = {
@@ -1304,7 +1304,7 @@ def build_cli_flag_value_gaps(flag_matrix, py_src):
                 var = PY_SUBPARSER_VARS.get(sub)
                 if var is None:
                     raise RuntimeError(
-                        f"CLI_FLAG_VALUES[({sub!r}, {flag!r})] needs herradura.py's "
+                        f"CLI_FLAG_VALUES[({sub!r}, {flag!r})] needs herradura_cli.py's "
                         f"argparse variable for subcommand {sub!r}; add it to "
                         f"PY_SUBPARSER_VARS.")
                 derived = extract_choices(py_src, var, flag)
@@ -1312,7 +1312,7 @@ def build_cli_flag_value_gaps(flag_matrix, py_src):
                     raise RuntimeError(
                         f"CLI_FLAG_VALUES[({sub!r}, {flag!r})]: no argparse choices= "
                         f"found for `{var}.add_argument({flag!r}, ...)` in "
-                        f"herradura.py. Either the flag stopped being enumerated or "
+                        f"herradura_cli.py. Either the flag stopped being enumerated or "
                         f"extract_choices went stale -- both must fail here rather "
                         f"than read as an empty value set.")
                 resolved[lang] = sorted(derived)
@@ -1628,7 +1628,7 @@ def generate():
     dangling = bound - set(subcommands)
     if dangling:
         raise RuntimeError(
-            f"SUBCOMMAND_PROTOCOLS/UNFILED_CLI_SURFACE name subcommand(s) herradura.py no "
+            f"SUBCOMMAND_PROTOCOLS/UNFILED_CLI_SURFACE name subcommand(s) herradura_cli.py no "
             f"longer defines: {sorted(dangling)}. Update generate_spec.py."
         )
 
@@ -1640,7 +1640,7 @@ def generate():
     if stale:
         raise RuntimeError(
             f"spec/generate_spec.py's curated tables reference algo tag(s) not found in "
-            f"HerraduraCli/herradura.py's _PRIV_ALGOS or any --algo choices list: {sorted(stale)}. "
+            f"src/python/herradura_cli.py's _PRIV_ALGOS or any --algo choices list: {sorted(stale)}. "
             f"Either the tag was renamed/removed in source (update generate_spec.py), or this is a "
             f"typo in the curated table."
         )
@@ -1663,12 +1663,12 @@ def generate():
         if sub not in subcommands:
             raise RuntimeError(
                 f"FLAG_VARIANT_PROTOCOLS[{pid!r}] names subcommand {sub!r}, which "
-                f"herradura.py does not define.")
+                f"herradura_cli.py does not define.")
         for flag in flags:
             if f"{sub[:2]}.add_argument('{flag}'" not in py_src:
                 raise RuntimeError(
                     f"FLAG_VARIANT_PROTOCOLS[{pid!r}] claims `{sub} {flag}`, but "
-                    f"herradura.py's {sub!r} subparser does not add {flag!r}.")
+                    f"herradura_cli.py's {sub!r} subparser does not add {flag!r}.")
 
     # cli_support, derived per tag from each CLI's own dispatch source.
     c_tags = extract_cli_tags(read(CLI_C), known_tags)
@@ -1749,10 +1749,10 @@ def generate():
         "suite": "HerraduraKEx",
         "spec_version": SPEC_VERSION,
         "generated_from": [
-            "HerraduraCli/herradura.py (_PRIV_ALGOS dict, argparse choices=)",
-            "HerraduraCli/herradura_codec.h (PEM_* constants)",
+            "src/python/herradura_cli.py (_PRIV_ALGOS dict, argparse choices=)",
+            "src/c/herradura_codec.h (PEM_* constants)",
             "herradura.h (protocol parameter #define constants)",
-            "herradura/herradura.go (Stern-F parameter const block)",
+            "src/go/herradura/herradura.go (Stern-F parameter const block)",
             "each CLI's own argument parser (per-subcommand --flag matrix, TODO #267)",
         ],
         "protocols": protocols,
@@ -2060,7 +2060,7 @@ _SHELL_LISTS = ("frames", "secret_flags", "confirm_secret", "private_slots", "pu
                 "gradient_16")
 
 
-# -- C: HerraduraCli/herradura_shell_table.h ---------------------------------
+# -- C: src/c/herradura_shell_table.h ---------------------------------
 
 def emit_c_shell_header(model, protocols, spec_):
     _check_shell_spec(spec_)
@@ -2121,7 +2121,7 @@ def emit_c_shell_header(model, protocols, spec_):
     return "\n".join(out)
 
 
-# -- Go: a marked region of HerraduraCli/herradura_shell.go ------------------
+# -- Go: a marked region of src/go/cli/herradura_shell.go ------------------
 
 GO_SHELL_BEGIN = "// BEGIN GENERATED shell tables (spec/generate_spec.py, TODO #471) -- DO NOT EDIT."
 GO_SHELL_END = "// END GENERATED shell tables"
@@ -2166,7 +2166,7 @@ def emit_go_shell_region(shell_src, model, protocols, spec_):
     return pat.sub(lambda _m: region, shell_src, count=1)
 
 
-# -- Python: a marked region of HerraduraCli/herradura_shell.py --------------
+# -- Python: a marked region of src/python/herradura_shell.py --------------
 
 PY_SHELL_BEGIN = "# BEGIN GENERATED shell tables (spec/generate_spec.py, TODO #471) -- DO NOT EDIT."
 PY_SHELL_END = "# END GENERATED shell tables"
@@ -2205,7 +2205,7 @@ def emit_py_shell_region(shell_src, model, protocols, spec_):
     return pat.sub(lambda _m: region, shell_src, count=1)
 
 
-# -- Java: bindings/java/herradurakex/ShellTable.java -------------------------
+# -- Java: src/java/herradurakex/ShellTable.java -------------------------
 
 def _java_arr(v):
     return "{%s}" % ", ".join(_q(x) for x in v)
@@ -2414,7 +2414,7 @@ def _c_string_lines(lines):
 
 def emit_go_help_region(go_src, lines):
     """herradura_cli.go with its generated region replaced.  In place, not a
-    second file: build_go.sh compiles herradura_cli.go on its own."""
+    second file: scripts/build_go.sh compiles herradura_cli.go on its own."""
     if any("`" in l for l in lines):
         raise RuntimeError("a help line contains a backtick; Go's raw string cannot hold it")
     region = "\n".join([GO_HELP_BEGIN, "const helpSynopsis = `" + "\n".join(lines) + "\n`",
@@ -2448,7 +2448,7 @@ def emit_go_help_region(go_src, lines):
 # `pkey` is absent on purpose: it reads any key.  The threshold rows keep the
 # hpks/hpks-nl restriction all four CLIs already applied.
 #
-# CliTest/test_key_label_matrix.sh runs every row against every key label in
+# tests/cli/test_key_label_matrix.sh runs every row against every key label in
 # every CLI, so a row a CLI forgets to enforce fails there.
 
 _KF_GF = ["hkex-gf", "hpks", "hpks-nl", "hpke", "hpke-nl"]
@@ -2687,7 +2687,7 @@ def _ps_ports(r):
 # key decrypts to wrong bytes with exit 0), or "aead-flag" (hske-nla1, and
 # hske-nla3 since TODO #430: none unless --aead, i.e. a format-tag-2 ciphertext).  malleability is what a one-bit flip
 # of the ciphertext's E field does to the plaintext, MEASURED in all four CLIs by
-# CliTest/test_wrong_secret_matrix.sh: "predictable" (a fixed pattern, the same
+# tests/cli/test_wrong_secret_matrix.sh: "predictable" (a fixed pattern, the same
 # under every key and plaintext: the mode is linear in E), or "diffuse" (about
 # half the block, varying with the key, but still undetected).  Every CLI prints
 # `<sub>: warning: <warning>` to stderr on enc and dec of a mode with no tag,
@@ -2942,7 +2942,7 @@ _STERN_SIG = {0: "2", 1: "2", 2: "=f1*3*min(f0/8, 32)", 3: "=(f1+3)/4", 4: "=f1*
 _RNL_RESP = {0: "32", 1: "=f3*2", 2: "=f3/8", 3: "2", 4: "2", 5: "=32"}
 _RNL_Q = 65537        # parameters.hkex_rnl q
 _RNL_P = 4096         # parameters.hkex_rnl p
-_QCMDPC_R = 12323     # "Herradura cryptographic suite.py" _QCMDPC_R
+_QCMDPC_R = 12323     # "src/python/herradura_suite.py" _QCMDPC_R
 _WOTS_L = 67          # parameters.wots.l_total
 # Value rules (TODO #373), each a tuple whose first element is its kind:
 #   ("coef_below", K, W, COUNT, B)  field K is COUNT big-endian W-byte
@@ -3932,7 +3932,7 @@ def emit_py_key_region(py_src, rows, items, caps, ps, integ):
     body.append("")
     body += emit_py_param_sets(ps)
     body += emit_py_enc_integrity(integ)
-    return _replace_region(py_src, PY_KEY_BEGIN, PY_KEY_END, body, "herradura.py")
+    return _replace_region(py_src, PY_KEY_BEGIN, PY_KEY_END, body, "herradura_cli.py")
 
 
 def main():
@@ -3998,10 +3998,10 @@ def main():
     if args.check:
         # TODO #471: a shared message no shell prints has drifted out of use.
         unused = check_shell_messages_used(SHELL_SPEC, {
-            "c": read(os.path.join(REPO, "HerraduraCli", "herradura_shell.h")) + read(CLI_C),
+            "c": read(os.path.join(REPO, "src", "c", "herradura_shell.h")) + read(CLI_C),
             "go": read(SHELL_GO) .split(GO_SHELL_END, 1)[-1] + read(CLI_GO),
             "python": read(SHELL_PY).split(PY_SHELL_END, 1)[-1] + read(HERRADURA_PY),
-            "java": read(os.path.join(REPO, "bindings", "java", "herradurakex", "Shell.java"))
+            "java": read(os.path.join(REPO, "src", "java", "herradurakex", "Shell.java"))
                     + read(CLI_JAVA)})
         if unused:
             print("STALE: SHELL_SPEC messages a shell never prints (TODO #471):")

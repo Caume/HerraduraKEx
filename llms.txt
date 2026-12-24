@@ -134,10 +134,11 @@ Read herradura.h directly for full signatures of NL-FSCX, Ring-LWR (rnl_*), Ster
 ZKP-NL, HCRED, HPKST, OPRF/HPAKE, FPE/TWK, HDRBG, HAccum, ratchet, and QC-MDPC —
 grep the prefixes above.
 
-## Go — package herradura (herradura/herradura.go, herradura/codec.go)
-Import path: herradurakex/herradura (module herradurakex; see go.mod / replace directives
-for HerraduraCli). NOTE: the root "Herradura cryptographic suite.go" is `package main`
-(CLI demo only) — the reusable library lives under herradura/.
+## Go — package herradura (src/go/herradura/herradura.go, src/go/herradura/codec.go)
+Import path: herradurakex/herradura (module herradurakex, rooted at src/go/go.mod; a Go
+program outside it carries its own go.mod with `replace herradurakex => .../src/go`).
+NOTE: "src/go/herradura_suite.go" is `package main` (the suite demo) and src/go/cli/ is the
+Go CLI (package main) — the reusable library lives under src/go/herradura/.
 
 Representative exported names (CamelCase mirrors the C/Python snake_case identifiers,
 e.g. hkex_gf_agree -> corresponding Go call in the kex flow):
@@ -156,9 +157,9 @@ e.g. hkex_gf_agree -> corresponding Go call in the kex flow):
   HaccumLeaf/Node/Root/Prove/Verify, RatchetInit/Advance
   PemWrap/Unwrap, DerIntEnc/SeqEnc, DerParseSeq (codec.go)
 
-## Python — "Herradura cryptographic suite.py"
+## Python — "src/python/herradura_suite.py"
 Filename contains spaces: load via importlib (see docs/examples/python/hello_herradura.py
-and HerraduraCli/primitives.py for the exact pattern). Function names are snake_case and
+and src/python/primitives.py for the exact pattern). Function names are snake_case and
 match the C API 1:1 (fscx, fscx_revolve, gf_mul, gf_pow, nl_fscx_v1/v2/v2_inv,
 hfscx_256, hfscx_256_ds, hmac_hfscx_256, stern_f_keygen, hpks_stern_f_sign/verify,
 hpke_stern_f_encap/decap, hcred_*, hpkst_*, oprf_*, hpake_*, fpe_encrypt/decrypt,
@@ -167,10 +168,10 @@ qcmdpc_*). BitArray is the core
 class (BitArray.random(n)). Notable constants: KEYBITS, GF_POLY, GF_GEN, I_VALUE,
 R_VALUE.
 
-## HerraduraCli — OpenSSL-style CLI (herradura.py / herradura_cli.c / herradura_cli_go / Java herradurakex.HerraduraCli)
+## The CLIs — OpenSSL-style (bin/herradura_c / bin/herradura_go / bin/herradura_py / bin/herradura_java)
 INTERACTIVE SHELL (all four CLIs, TODO #467/#471):
-`herradura.py shell` / `herradura_cli shell` / `herradura_cli_go shell` /
-`herradurakex shell`, `-i`, or a bare call when stdin AND stdout
+`herradura_py shell` / `herradura_c shell` / `herradura_go shell` /
+`herradura_java shell`, `-i`, or a bare call when stdin AND stdout
 are terminals (from a pipe or redirect a bare call prints usage on stderr and exits 2).  `shell` off a terminal is refused.  Every shell action
 is one ordinary one-shot invocation (run in-process; in C, a fork), printed back as its
 one-shot command; agents and scripts should call the subcommands directly.  In every CLI
@@ -420,8 +421,8 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
 ## Language-specific notes for integrators
 - C: `#include "herradura.h"` directly; no separate compilation unit needed.
 - Go: import "herradurakex/herradura" (add a `replace` directive if vendoring outside
-  this module, mirroring HerraduraCli/go.mod).
+  this module, mirroring src/go/go.mod).
 - Python: the suite/CLI filenames contain spaces — use importlib.util.spec_from_file_location,
-  not a normal `import` statement (see HerraduraCli/primitives.py).
-- Cross-language interop is verified by CliTest/test_*_interop.sh — consult those scripts
+  not a normal `import` statement (see src/python/primitives.py).
+- Cross-language interop is verified by tests/cli/test_*_interop.sh — consult those scripts
   for concrete byte-compatible PEM examples if debugging wire-format issues.

@@ -368,7 +368,7 @@ class _SeededOs:
 
 def load_suite(seed):
     spec = importlib.util.spec_from_file_location(
-        "herradura_suite_ciat", os.path.join(ROOT, "Herradura cryptographic suite.py"))
+        "herradura_suite_ciat", os.path.join(ROOT, "src/python/herradura_suite.py"))
     S = importlib.util.module_from_spec(spec)
     argv, sys.argv = sys.argv, ["suite"]
     try:

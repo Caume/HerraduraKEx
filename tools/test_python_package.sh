@@ -37,9 +37,9 @@ build() {
     local name=$1 drop=${2:-} src="$TMP/src_$1"
     mkdir -p "$src" "$TMP/whl_$name"
     (cd "$ROOT" && tar --exclude=./.git --exclude='./build' --exclude='*.egg-info' \
-        --exclude='__pycache__' -cf - pyproject.toml README.md LICENSE* herradurakex \
-        HerraduraCli/*.py "Herradura cryptographic suite.py") | tar -xf - -C "$src"
-    [ -n "$drop" ] && rm -f "$src/herradurakex/_vendor/HerraduraCli/$drop"
+        --exclude='__pycache__' -cf - pyproject.toml README.md LICENSE* src/python/*.py \
+        src/python/herradurakex) | tar -xf - -C "$src"
+    [ -n "$drop" ] && rm -f "$src/src/python/herradurakex/_vendor/$drop"
     (cd "$src" && python3 -c "from setuptools import build_meta as b; b.build_wheel('$TMP/whl_$name')") \
         > "$TMP/build_$name.log" 2>&1
     ls "$TMP/whl_$name"/*.whl 2>/dev/null | head -1
@@ -86,7 +86,7 @@ fi
 HKX=$(install real "$WHL")
 case "$HKX" in */venv_*) echo "installed with pip into a virtualenv" ;;
                 *)        echo "installed by unpacking the wheel (no python3 -m venv with pip here)" ;; esac
-CHECKOUT=(python3 "$ROOT/HerraduraCli/herradura.py")
+CHECKOUT=(python3 "$ROOT/src/python/herradura_cli.py")
 R="$TMP/run"; mkdir -p "$R"; cd "$R" || exit 1
 printf 'package smoke test\n' > m.txt
 
