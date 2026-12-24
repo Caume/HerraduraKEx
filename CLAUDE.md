@@ -346,8 +346,8 @@ python3 SecurityProofsCode/hkex_gf_test.py
 python3 SecurityProofsCode/qcmdpc_bgf_variants.py --quick   # ~11 min; --full ~72 min
 python3 SecurityProofsCode/run_findings_gates.py --list     # the set, incl. NON_GATING
 python3 SecurityProofsCode/run_findings_gates.py            # all gates, --quick; ~120 min on an aarch64 SBC
-python3 SecurityProofsCode/run_findings_gates.py --shard 2/7  # one CI shard (TODO #391)
-python3 SecurityProofsCode/run_findings_gates.py --verify-shards 7  # the partition CI uses
+python3 SecurityProofsCode/run_findings_gates.py --shard 2/6  # one CI shard (TODO #391)
+python3 SecurityProofsCode/run_findings_gates.py --verify-shards 6  # the partition CI uses
 ```
 
 ## Core Cryptographic Architecture
