@@ -2,6 +2,29 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.0.1] - 2026-12-23
+
+### Changed — TODO #474: `gate_durations.json` measured again, every gate included
+
+`SecurityProofsCode/gate_durations.json`, which balances the seven CI findings shards
+(TODO #391), had last been recorded from CI run 45006696446.  Six gates added since had
+no entry and were costed at the 120 s default: `hpkst_ros_attack.py`,
+`hqc_evaluation.py`, `qcmdpc_bike_differential.py`, `rnl_kem_lwr.py`, `rnl_key_reuse.py`
+and `rnl_uniform_differential.py`.  The table is now recorded from the seven shard logs
+of `master`'s CI run 51497389456 (`6ac805f`, the v25.0.0 layout merge) with
+`run_findings_gates.py --record-durations`, and holds all 138 gates.
+
+- The six new gates measured 98, 2, 16, 7, 1 and 1 s.
+- Many old figures had drifted down; `nl_fscx_v3_top_row.py` fell from 839 s to 241 s.
+  The whole set now totals 5,189 s, not the 7,085 s the old table summed to.
+- `--verify-shards 7` now estimates every shard at 741–742 s, where the busiest was at
+  1,115 s, against the 1,200 s budget.  It lists no gate as unmeasured.
+
+No gate, test vector or shipped code changed; a stale figure only ever unbalanced the
+shards, never decided whether a gate runs.  Downloading a job log takes
+`gh api --allow-escape-sequences repos/<owner>/<repo>/actions/jobs/<id>/logs`: without
+the flag, `gh` refuses the colourised output and writes nothing usable.
+
 ## [25.0.0] - 2026-12-23
 
 ### Changed — TODO #472: one naming scheme and one directory layout for every language target (BREAKING)
