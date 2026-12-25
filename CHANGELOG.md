@@ -2,6 +2,27 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.0.2] - 2026-12-24
+
+### Changed — TODO #475: the findings gates run as six CI shards again, not seven
+
+TODO #451 (v21.0.1) raised `analysis-findings-shard` from six shards to seven, because
+two gates with no measured time were costed at the 120 s default and put the busiest of
+six shards at 1216 s, over the 1200 s `SHARD_BUDGET`.  TODO #474 (v25.0.1) measured every
+gate from a CI run, and with that table six shards are estimated at 864–865 s each, 335 s
+under the budget.  The longest single gate, `qcmdpc_bgf_variants.py`, is 409 s.
+
+- `.github/workflows/ci.yml`: the matrix, the job name, the `--shard K/6` step and the
+  summary job's `--verify-shards 6` go from seven to six; the comment that explained the
+  seventh shard now explains why six fits, and says to measure a new gate before adding
+  a shard back.
+- `CLAUDE.md`'s two example commands follow.
+
+One fewer runner per push (two per PR), and one fewer copy of each shard's setup.  The
+slowest shard runs about two minutes longer; the findings job is not CI's longest path.
+`master` has no branch protection, so no required check named the seventh shard.  No
+gate, test vector or shipped code changes.
+
 ## [25.0.1] - 2026-12-23
 
 ### Changed — TODO #474: `gate_durations.json` measured again, every gate included
