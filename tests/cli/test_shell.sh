@@ -383,6 +383,36 @@ else
     echo "n/a: no /proc on this platform; the process scan did not run"
 fi
 
+# ── 9b. a name or label another user chose cannot drive the terminal ───────
+# TODO #479: /keys printed every artifact's file name and PEM label raw, so a
+# peer's public key labelled `ESC]0;... BEL ESC[2J ...` retitled the terminal
+# and cleared it.  A label holding a byte outside 0x20-0x7E is now no label
+# ("(not a PEM)"), a file name's control bytes are shown as \xNN, and Tab
+# completion never offers such a name.  The genuine key beside them is the
+# accept-control: its label must still be listed.
+W2="$TMP/w2"; mkdir -p "$W2"
+cp "$W/one.pub" "$W2/good.pub"
+python3 - "$W/one.pub" "$W2/evil.pub" <<'PY'
+import re, sys
+t = open(sys.argv[1]).read()
+open(sys.argv[2], "w").write(re.sub(r"-----(BEGIN|END) [^-]+-----",
+    lambda m: "-----%s \x1b]0;pwnedLabel\x07\x1b[2J HERRADURA HPKS PUBLIC KEY-----" % m.group(1), t))
+PY
+cp "$W/one.pub" "$W2/$(printf 'n\033]0;pwnedName\007.pem')"
+session esc "$W2" "{\"HERRADURA_HISTORY\": \"$TMP/h9b\", \"NO_COLOR\": \"1\", \"_args\": [\"shell\"]}" 100 \
+    "› |/keys\n" \
+    "› |/use key n\t\x03" \
+    "› |/exit\n"
+[ "$(cat "$TMP/esc.rc")" = 0 ]; check $? "the session with crafted names and labels ran every step"
+! grep -qa $'\033]0;pwned' "$TMP/esc.out"
+check $? "no crafted OSC sequence (label or file name) reaches the terminal"
+plain "$TMP/esc.out" | grep -qF 'n\x1b]0;pwnedName\x07.pem'
+check $? "/keys shows a file name's control bytes as \\xNN"
+plain "$TMP/esc.out" | grep -E '^  evil\.pub ' | grep -qF '(not a PEM)'
+check $? "/keys lists a label holding control bytes as (not a PEM)"
+plain "$TMP/esc.out" | grep -E '^  good\.pub ' | grep -qF 'HERRADURA HPKS PUBLIC KEY'
+check $? "accept-control: /keys still lists a genuine key's label"
+
 # ── 10. the transcript every shell must print the same (TODO #471) ─────────
 session conf "$W" "{\"HERRADURA_HISTORY\": \"$TMP/h10\", \"NO_COLOR\": \"1\", \"HOME\": \"$W\", \"_args\": [\"shell\"]}" 100 \
     "› |/help\n" \

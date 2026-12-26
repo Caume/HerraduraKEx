@@ -78,9 +78,20 @@ try:
 except ImportError:
     print("This gate needs the HiGHS LP solver and numpy:")
     print("    pip install highspy numpy")
+    print("or, where the system Python refuses pip (PEP 668), a venv; see")
+    print("SecurityProofsCode/CLAUDE.md's highspy row.")
     print("They ARE the gate here (every bound in §2-§3 is an LP optimum), so a")
     print("missing solver is a failure, not a skip.")
     sys.exit(1)
+
+# TODO #478: name the solver version, so a crash inside HiGHS (apt's 1.12.0
+# aborts in two of these gates) is read as the solver's, not a finding.  Flushed:
+# an abort inside the solver would drop a buffered line.
+try:
+    from importlib.metadata import version as _pkg_version
+    print("highspy %s" % _pkg_version("highspy"), flush=True)
+except Exception:  # metadata missing: the gate still runs
+    print("highspy (version unknown)", flush=True)
 
 
 def rule(t):

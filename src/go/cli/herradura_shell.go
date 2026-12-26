@@ -47,7 +47,7 @@ import (
 )
 
 // Held to the current release by spec/check_docs_consistency.py A5 (TODO #363).
-const shellVersionBanner = "Herradura Suite CLI v25.0.3"
+const shellVersionBanner = "Herradura Suite CLI v25.0.4"
 
 var shellVersion = strings.TrimPrefix(shellVersionBanner, "Herradura Suite CLI v")
 
@@ -735,6 +735,28 @@ func addPool(c *[]string, pool []string, text string) {
 	}
 }
 
+// shown: a file name as the shell prints it (TODO #479).  Each byte of a
+// control character (C0, DEL, C1) or of an undecodable byte becomes `\xNN`, so
+// a name another user chose cannot drive the terminal.  The same rule in all
+// four shells.
+func shown(name string) string {
+	var b strings.Builder
+	for i := 0; i < len(name); {
+		r, size := utf8.DecodeRuneInString(name[i:])
+		if (r == utf8.RuneError && size <= 1) || r < 0x20 || (r >= 0x7F && r <= 0x9F) {
+			for j := 0; j < size; j++ { // size >= 1 inside the string
+				fmt.Fprintf(&b, "\\x%02x", name[i+j])
+			}
+		} else {
+			b.WriteString(name[i : i+size])
+		}
+		i += size
+	}
+	return b.String()
+}
+
+func needsEscape(name string) bool { return shown(name) != name }
+
 func fileCands(c *[]string, text string, onlyDirs bool) {
 	dir, base, prefix := ".", text, ""
 	if k := strings.LastIndexByte(text, '/'); k >= 0 {
@@ -750,6 +772,9 @@ func fileCands(c *[]string, text string, onlyDirs bool) {
 	for _, e := range ents {
 		n := e.Name()
 		if (strings.HasPrefix(n, ".") && !strings.HasPrefix(base, ".")) || !strings.HasPrefix(n, base) {
+			continue
+		}
+		if needsEscape(n) { // TODO #479: never typed into the line
 			continue
 		}
 		st, err := os.Stat(filepath.Join(dir, n))
@@ -1135,8 +1160,8 @@ func slashKeys() {
 	}
 	w := 0
 	for _, n := range names {
-		if len(n) > w {
-			w = len(n)
+		if len(shown(n)) > w {
+			w = len(shown(n))
 		}
 	}
 	for _, n := range names {
@@ -1150,7 +1175,7 @@ func slashKeys() {
 		} else if samePath(sh.pubkey, n) {
 			mark = paint(rolePrompt, msgKeysMarkPubkey)
 		}
-		say(-1, "  %-*s  %s%s", w, n, label, mark)
+		say(-1, "  %-*s  %s%s", w, shown(n), label, mark)
 	}
 }
 
@@ -1282,7 +1307,11 @@ func guide(cmd string, rq shellReq, algo string) (string, bool) {
 	}
 	head := rq.flag + hint
 	if len(fits) > 0 {
-		head += fmt.Sprintf(msgGuideFits, strings.Join(fits, ", "))
+		shownFits := make([]string, len(fits))
+		for i, n := range fits {
+			shownFits[i] = shown(n)
+		}
+		head += fmt.Sprintf(msgGuideFits, strings.Join(shownFits, ", "))
 	}
 	say(roleHeading, msgGuideHeading, head)
 	a, ok := ask(fmt.Sprintf(msgGuidePrompt, rq.flag))

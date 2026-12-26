@@ -272,7 +272,16 @@ public final class HerraduraCli {
         int i = text.indexOf("-----BEGIN ");
         if (i < 0) return null;
         int j = text.indexOf("-----", i + 11);
-        return j > i + 11 ? text.substring(i + 11, j) : null;
+        if (j <= i + 11) return null;
+        String label = text.substring(i + 11, j);
+        // TODO #479: a label is printable ASCII, the PEM parser's own rule.  A byte
+        // outside 0x20-0x7E is a peer's terminal escape, not a label: no label, so
+        // nothing echoes it and the loader refuses the file as malformed.
+        for (int k = 0; k < label.length(); k++) {
+            char c = label.charAt(k);
+            if (c < 0x20 || c > 0x7E) return null;
+        }
+        return label;
     }
 
     /** TODO #274: refuse a flag this subcommand does not read.
