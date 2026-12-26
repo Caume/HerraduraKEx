@@ -2,6 +2,69 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.0.4] - 2026-12-26
+
+### Changed — TODO #478: how to install highspy where the system Python refuses pip
+
+Debian and Ubuntu mark the system Python externally managed (PEP 668), so the
+`pip install highspy numpy` that `SecurityProofsCode/CLAUDE.md` and three gates print is
+refused there, and apt's `python3-highspy` is 1.12.0 against CI's 1.16.1.  With 1.12.0,
+`local_certificate_n256.py` and `local_potential_certificate.py` abort inside HiGHS
+(`HighsPostsolveStack.cpp:650`), which reads like a gate failure.
+
+- `SecurityProofsCode/CLAUDE.md`'s `highspy` row gives the venv route
+  (`~/.venvs/herradura-milp`), the version CI installs, 1.15.1 as the oldest known to
+  pass every gate, and says the 1.12.0 abort is the solver's, not a finding.
+- `local_certificate_n256.py`, `local_potential_certificate.py` and
+  `live_region_certificate.py` print the `highspy` version they run with as their first
+  line, flushed so an abort inside the solver cannot drop it (it did, unflushed), and
+  their missing-solver message points to the venv route.  No gate refuses an old version;
+  the verdict stays the solver's.
+
+### Security — TODO #479: a peer's PEM label or file name can no longer drive the terminal
+
+Every CLI read a file's PEM label as whatever bytes follow `-----BEGIN `, up to the next
+`-----`, and printed it unescaped in `wrong key type: --pubkey holds '<label>'`.  A public
+key is what a peer sends, so a peer chose those bytes: a label of
+`ESC]0;pwned BEL ESC[2J HPKS PUBLIC KEY` retitled the terminal and cleared the screen in
+all four CLIs, one-shot (found by #477, reproduced byte for byte in each).  The shell's
+`/keys` printed the same labels, and every file name, raw.
+
+- **The label sniffers apply the PEM parser's own rule** in all four ports
+  (`_pem_file_label`, `pem_file_label`, `pemFileLabel`): a label holding a byte outside
+  0x20-0x7E is no label.  Such a file now reaches the parser, which already refused it as
+  `PEM: malformed BEGIN line` without echoing it.  No CLI writes such a label, so no
+  artifact any build produced reads differently.
+- **The shell shows a file name's control bytes as `\xNN`** (C0, DEL, C1 and undecodable
+  bytes; Java shows an undecodable byte as the U+FFFD the JVM already decoded it to), in
+  `/keys` and the guide's "fits" list, and **Tab completion never offers such a name**.
+- **Tests:** `tests/cli/test_untrusted_label.sh` (new, native-interop): in each CLI, a
+  genuine key verifies and a genuine wrong-type key is still refused by the label check,
+  then six commands over four crafted files must exit non-zero and print no control byte.
+  Its detector is shown to fire first.  On the previous code it fails 16 cases, four per
+  CLI.  `tests/cli/test_shell.sh` §9b: no crafted OSC sequence reaches the terminal, a
+  crafted name is listed escaped, a crafted label is `(not a PEM)`, and a genuine key's
+  label is still listed; the first three fail on the previous code in all four shells.
+
+### Security review — TODO #477: the interactive shell's handling of secrets
+
+A review of all four shells (no shipped code changed).  Three findings, filed as TODOs:
+- **#479:** a PEM label is read as whatever bytes follow `-----BEGIN `, and printed
+  unescaped.  A peer's crafted public key carries terminal escapes into the
+  `wrong key type` error of every CLI, one-shot included, and into the shell's `/keys`;
+  file names are listed raw too.  The PEM loaders already refuse such a label.
+- **#480:** SIGTERM while the line editor reads leaves the terminal in raw mode in the
+  Python, C and Go shells, and during the passphrase prompt leaves echo off in Python
+  and C.  Java, and Go's prompt, restore it.
+- **#481:** history-file handling: Python narrows a wide file only after writing to it;
+  the narrowing follows a symlink while the writer refuses one; `HOME` unset puts the
+  file in the working directory.
+
+What held up: one secret-detection rule in all four (`--FLAG=v`, `--FLAG v`, unknown
+subcommands and unparsable lines kept out of history and redacted in the echo); no
+abbreviated secret flag is accepted; no secret flag is ever guided with echo on; no error
+message interpolates a secret; memory wiping matches SECURITY.md.
+
 ## [25.0.3] - 2026-12-25
 
 ### Changed — TODO #476: CI's package installs retry a stalled mirror instead of waiting out the limit

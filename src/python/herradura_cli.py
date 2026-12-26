@@ -1403,7 +1403,13 @@ def _pem_file_label(path):
         return None
     i = text.find('-----BEGIN ')
     j = text.find('-----', i + 11) if i >= 0 else -1
-    return text[i + 11:j] if j > 0 else None
+    label = text[i + 11:j] if j > 0 else None
+    # TODO #479: a label is printable ASCII, the PEM parser's own rule.  A byte
+    # outside 0x20-0x7E is a peer's terminal escape, not a label: no label, so
+    # nothing echoes it and the loader refuses the file as malformed.
+    if label is not None and any(not 0x20 <= ord(c) <= 0x7E for c in label):
+        return None
+    return label
 
 
 def _check_key_labels(cmd, algo, values):

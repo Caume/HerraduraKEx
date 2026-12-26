@@ -50,7 +50,7 @@ final class Shell {
     private Shell() { }
 
     /** Held to the current release by spec/check_docs_consistency.py A5 (TODO #363). */
-    static final String VERSION_BANNER = "Herradura Suite CLI v25.0.3";
+    static final String VERSION_BANNER = "Herradura Suite CLI v25.0.4";
     static final String VERSION = VERSION_BANNER.substring("Herradura Suite CLI v".length());
     static final String TARGET = "java";
     static final String PROG = "herradura_java";
@@ -400,6 +400,7 @@ final class Shell {
         if (names == null) return;
         for (String n : names) {
             if ((n.startsWith(".") && !base.startsWith(".")) || !n.startsWith(base)) continue;
+            if (needsEscape(n)) continue;                 // TODO #479: never typed in
             boolean isDir = new File(resolve(dir), n).isDirectory();
             if (onlyDirs && !isDir) continue;
             String s = prefix + n + (isDir ? "/" : "");
@@ -657,6 +658,28 @@ final class Shell {
         if (hits == 0) err(String.format(ShellTable.MSG_EXPLAIN_NONE, what));
     }
 
+    /** A file name as the shell prints it (TODO #479): each byte of a control
+     *  character (C0, DEL, C1) becomes {@code \\xNN}, so a name another user chose
+     *  cannot drive the terminal.  The same rule in all four shells; a byte the JVM
+     *  could not decode is already U+FFFD here, so it shows as that. */
+    static String shown(String name) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < name.length(); ) {
+            int cp = name.codePointAt(i);
+            int n = Character.charCount(cp);
+            if (cp < 0x20 || (cp >= 0x7F && cp <= 0x9F)) {
+                for (byte x : name.substring(i, i + n).getBytes(StandardCharsets.UTF_8))
+                    b.append(String.format("\\x%02x", x & 0xFF));
+            } else {
+                b.append(name, i, i + n);
+            }
+            i += n;
+        }
+        return b.toString();
+    }
+
+    private static boolean needsEscape(String name) { return !shown(name).equals(name); }
+
     /** The visible regular files here ending in an artifact suffix, sorted. */
     private static List<String> artifacts() {
         List<String> out = new ArrayList<>();
@@ -685,13 +708,13 @@ final class Shell {
         List<String> names = artifacts();
         if (names.isEmpty()) { say(ShellTable.ROLE_HINT, ShellTable.MSG_KEYS_NONE); return; }
         int w = 0;
-        for (String n : names) w = Math.max(w, n.length());
+        for (String n : names) w = Math.max(w, shown(n).length());
         for (String n : names) {
             String label = HerraduraCli.pemFileLabel(resolve(n));
             if (label == null || label.isEmpty()) label = ShellTable.MSG_KEYS_NOT_PEM;
             String mark = same(key, n) ? paint(ShellTable.ROLE_PROMPT, ShellTable.MSG_KEYS_MARK_KEY)
                         : same(pubkey, n) ? paint(ShellTable.ROLE_PROMPT, ShellTable.MSG_KEYS_MARK_PUBKEY) : "";
-            say(-1, String.format("  %-" + w + "s  %s", n, label) + mark);
+            say(-1, String.format("  %-" + w + "s  %s", shown(n), label) + mark);
         }
     }
 
@@ -793,7 +816,11 @@ final class Shell {
             if (fits.size() < ShellTable.FITS_MAX && acceptsKey(cmd, algoNow, rq.flag, n)) fits.add(n);
         }
         String head = rq.flag + hint;
-        if (!fits.isEmpty()) head += String.format(ShellTable.MSG_GUIDE_FITS, String.join(", ", fits));
+        if (!fits.isEmpty()) {
+            List<String> sf = new ArrayList<>();
+            for (String n : fits) sf.add(shown(n));
+            head += String.format(ShellTable.MSG_GUIDE_FITS, String.join(", ", sf));
+        }
         say(ShellTable.ROLE_HEADING, String.format(ShellTable.MSG_GUIDE_HEADING, head));
         String a = ask(String.format(ShellTable.MSG_GUIDE_PROMPT, rq.flag));
         return a == null || a.isEmpty() ? null : a;
