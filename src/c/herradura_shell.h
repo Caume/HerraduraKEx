@@ -522,8 +522,13 @@ static void hs_shown(const char *in, char *out, size_t cap)
         int esc = bad || cp < 0x20 || (cp >= 0x7F && cp <= 0x9F);
         if (k + (esc ? 4 * len : len) >= cap) break;
         for (size_t j = 0; j < len; j++) {
-            if (esc) k += (size_t)snprintf(out + k, cap - k, "\\x%02x", s[j]);
-            else out[k++] = (char)s[j];
+            if (esc) {  /* written directly: the bound above covers all 4 bytes */
+                static const char hex[] = "0123456789abcdef";
+                out[k++] = '\\';
+                out[k++] = 'x';
+                out[k++] = hex[s[j] >> 4];
+                out[k++] = hex[s[j] & 0xF];
+            } else out[k++] = (char)s[j];
         }
         s += len;
     }
