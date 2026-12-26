@@ -2,6 +2,44 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.0.4] - 2026-12-26
+
+### Changed — TODO #478: how to install highspy where the system Python refuses pip
+
+Debian and Ubuntu mark the system Python externally managed (PEP 668), so the
+`pip install highspy numpy` that `SecurityProofsCode/CLAUDE.md` and three gates print is
+refused there, and apt's `python3-highspy` is 1.12.0 against CI's 1.16.1.  With 1.12.0,
+`local_certificate_n256.py` and `local_potential_certificate.py` abort inside HiGHS
+(`HighsPostsolveStack.cpp:650`), which reads like a gate failure.
+
+- `SecurityProofsCode/CLAUDE.md`'s `highspy` row gives the venv route
+  (`~/.venvs/herradura-milp`), the version CI installs, 1.15.1 as the oldest known to
+  pass every gate, and says the 1.12.0 abort is the solver's, not a finding.
+- `local_certificate_n256.py`, `local_potential_certificate.py` and
+  `live_region_certificate.py` print the `highspy` version they run with as their first
+  line, flushed so an abort inside the solver cannot drop it (it did, unflushed), and
+  their missing-solver message points to the venv route.  No gate refuses an old version;
+  the verdict stays the solver's.
+
+### Security review — TODO #477: the interactive shell's handling of secrets
+
+A review of all four shells (no shipped code changed).  Three findings, filed as TODOs:
+- **#479:** a PEM label is read as whatever bytes follow `-----BEGIN `, and printed
+  unescaped.  A peer's crafted public key carries terminal escapes into the
+  `wrong key type` error of every CLI, one-shot included, and into the shell's `/keys`;
+  file names are listed raw too.  The PEM loaders already refuse such a label.
+- **#480:** SIGTERM while the line editor reads leaves the terminal in raw mode in the
+  Python, C and Go shells, and during the passphrase prompt leaves echo off in Python
+  and C.  Java, and Go's prompt, restore it.
+- **#481:** history-file handling: Python narrows a wide file only after writing to it;
+  the narrowing follows a symlink while the writer refuses one; `HOME` unset puts the
+  file in the working directory.
+
+What held up: one secret-detection rule in all four (`--FLAG=v`, `--FLAG v`, unknown
+subcommands and unparsable lines kept out of history and redacted in the echo); no
+abbreviated secret flag is accepted; no secret flag is ever guided with echo on; no error
+message interpolates a secret; memory wiping matches SECURITY.md.
+
 ## [25.0.3] - 2026-12-25
 
 ### Changed — TODO #476: CI's package installs retry a stalled mirror instead of waiting out the limit

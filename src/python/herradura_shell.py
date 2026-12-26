@@ -201,7 +201,7 @@ PROTOCOLS = (
 # END GENERATED shell tables
 
 # Held to the current release by spec/check_docs_consistency.py A5 (TODO #363).
-VERSION_BANNER = "Herradura Suite CLI v25.0.3"
+VERSION_BANNER = "Herradura Suite CLI v25.0.4"
 VERSION = VERSION_BANNER.rsplit(" v", 1)[1]
 TARGET = "python"
 PROG = "herradura_py"

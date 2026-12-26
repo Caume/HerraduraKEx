@@ -8,68 +8,107 @@
 
 New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
-### #477: Review the interactive shell for how it handles secrets, in all four CLIs
+### #479: Untrusted PEM labels and file names reach the terminal raw, in all four CLIs
 
-**Problem.** The shell (#467, #471; v24.1.0) is the largest new surface since the
-#461–#466 audit: new code in Python, C, Go and Java that reads typed lines that may hold
-secrets, keeps a history file, and puts the terminal in raw mode (Java through
-`/bin/stty`).  `src/python/herradura_shell.py`'s header states the intended rules: the
-shell never prompts for a secret itself; a line carrying a secret VALUE is kept out of
-history; the history file is written 0600 through the CLI's one output writer; the echo
-shows `--FLAG-file -` in place of a typed secret; no process is started.  Nothing has
-checked those claims adversarially, in each port, since the redesign.
+**Found by #477.**  Every CLI reads a file's PEM label as whatever bytes sit between
+`-----BEGIN ` and the next `-----` (`_pem_file_label` in Python, `pem_file_label` in C,
+the Go and Java equivalents), and prints it without escaping.  A public key, signature
+or ciphertext is exactly what a peer sends, so a peer chooses those bytes.  Reproduced
+(2026-12-26) with a `peer.pub` whose label is
+`ESC ] 0;pwned BEL ESC [2J HPKS PUBLIC KEY`:
+- **One-shot, all four CLIs:** `verify --algo hpks --pubkey peer.pub ...` prints
+  `wrong key type: --pubkey holds '<label>'` to stderr with the escapes intact (byte for
+  byte the same in Python, C, Go and Java), so the terminal's title is set and the
+  screen cleared.
+- **The shell's `/keys`** prints the same label for every `.pem/.pub/.key/.sig` in the
+  directory, and prints file names raw; a file named `a ESC[31m red.pem` is listed with
+  its escape.  Tab completion lists file names too.
 
-**Review, then report.**  Like the #461 audit: read all four shells and their shared
-`SHELL_SPEC` (spec/generate_spec.py), report each finding as its own TODO, and change no
-shipped code until the user picks.  Questions to answer, per port:
-1. **Can a secret reach anything that persists or is shown?**  History (in memory, the
-   file, `/history`), the echo of the line, the transcript, an error message, a
-   traceback / panic / Java stack trace, the spinner or status line.  Include a secret
-   given in an unusual spelling: `--flag=VALUE`, an abbreviation the parser accepts, a
-   quoted value, a value on a continued line, a secret flag the table may not list.
-2. **The history file:** its path (`$HOME` or `.` when `HOME` is unset — is `.` right?),
-   its env override, and whether it is created 0600 atomically.  The Python
-   `hist_save` opens through `_open_out` and narrows a wider file with `chmod` AFTER
-   writing; check whether there is a window where a file another user can read holds
-   the new history, and whether each port does the same.  A symlink or a file owned by
-   someone else at that path.
-3. **The terminal is always restored:** on Ctrl-C, Ctrl-Z, SIGTERM, a crash, EOF, and a
-   failing command, in each port; for Java, also when `/bin/stty` fails part way.
-4. **Escape sequences:** a file name, PEM label or error string holding terminal control
-   characters, echoed by `/keys`, `/explain` or an error, must not reach the terminal raw.
-5. **Memory:** where a port CAN wipe a secret buffer (C, Go byte slices, Java char[]),
-   does it?  Python cannot, and SECURITY.md says so.
+Some terminals act on more than the title and clear: OSC 52 writes the clipboard, and
+older ones answer status queries by typing into the input.  It is not code execution in
+any terminal in common use, but it is attacker-controlled terminal output.
 
-**Tests:** none in this TODO; each finding's own TODO states its test, including a
-control that shows the test fires.
+**Fix.**
+1. **A label holding any byte outside printable ASCII (0x20-0x7E) is not a PEM label**
+   (RFC 7468 labels are printable ASCII): the label readers return "no label" for it, in
+   all four ports, so the file is "not a PEM" to `/keys` and its key-type check falls
+   through to the loader.  The loaders are already strict: all four refuse such a file
+   as `PEM: malformed BEGIN line` without echoing the label (checked), so only the label
+   SNIFFERS are lax, and this aligns them with the parser.  No CLI writes such a label,
+   so no artifact any build produced is affected.  Add the crafted file to `tests/cli/lib_malformed.sh`'s
+   case table, asserting that every CLI's output for it holds no byte below 0x20 other
+   than newline.
+2. **File names the shell lists are escaped:** a control byte (C0, DEL, and C1 in a
+   decoded name) is shown as `\xNN`, in `/keys`, completion and every message that
+   echoes a path the shell found (not one the user typed).  One helper per port,
+   generated from `SHELL_SPEC` if it can be, so the four agree.
+3. **Test:** `tests/cli/test_shell.sh` gains a directory holding both crafted files and
+   asserts the four transcripts carry no raw escape; a control shows the assertion fires
+   on today's code.
 
-**Version:** none for the review itself.
+**Version:** PATCH (a malformed file is refused differently; no valid artifact changes).
 
 Status: **OPEN**
 
-### #478: Document how to install highspy where the system Python refuses pip
+### #480: SIGTERM leaves the terminal in raw mode, or with echo off, in three CLIs
 
-**Problem.** `SecurityProofsCode/CLAUDE.md` and the gates' own messages say
-`pip install highspy numpy`.  On Debian/Ubuntu the system Python is marked
-externally managed (PEP 668), so that command is refused, and apt's `python3-highspy` is
-older than CI's: 1.12.0 here, against 1.16.1 in CI.  With 1.12.0, `local_certificate_n256.py`
-and `local_potential_certificate.py` abort inside HiGHS (`HighsPostsolveStack.cpp:650`),
-which reads like a gate failure.  Run with a virtualenv holding `highspy` 1.15.1, both
-pass, every finding reproduced (2026-12-25, this aarch64 board).
+**Found by #477.**  Tested on a pseudo-terminal (2026-12-26): each CLI's shell was sent
+SIGTERM while waiting at its prompt, and again while the CLI's own passphrase prompt
+(echo off) was up.
 
-**Fix.**
-1. `SecurityProofsCode/CLAUDE.md`'s `highspy` row: say the system Python may refuse pip,
-   give the venv route (`python3 -m venv ~/.venvs/herradura-milp`, then its `pip install
-   highspy numpy pulp`, then run the gate with that venv's `python`), and name the
-   version CI installs and the oldest one known to work (1.15.1); 1.12.0 aborts in the
-   two gates above.
-2. Optionally, the two gates print the installed `highspy` version in their banner, so a
-   crash inside the solver shows which version it was.  Never refuse an old version:
-   the gate's verdict stays the solver's.
+| CLI | line editor (raw mode) | passphrase prompt (echo off) |
+|---|---|---|
+| Python | left raw, no echo | left with echo off |
+| C | left raw, no echo | left with echo off |
+| Go | left raw, no echo | restored (`withEchoOff` traps SIGINT/SIGTERM) |
+| Java | restored (shutdown hook) | restored |
 
-**Tests:** `spec/check_docs_consistency.py`; `tools/check_fast.sh --skip-kat`.
+A terminal left so shows nothing the user types afterwards, the next thing they type may
+be a password, and they must know to type `reset` or `stty sane` blind.  SIGTERM is what
+`kill`, a closing tmux pane, a CI timeout or a session manager sends.
 
-**Version:** PATCH; documentation (plus a banner line, if item 2 is done).
+**Fix.**  Do what Go's `withEchoOff` already does, everywhere the terminal is changed:
+while raw mode or echo-off is in effect, trap SIGTERM (and SIGHUP, SIGQUIT), restore the
+saved terminal state, then re-raise the signal with its default action so the exit
+status is unchanged.  Python: `signal.signal` around `read_line` and `_prompt_secret`;
+C: `sigaction` with a handler that calls `tcsetattr` (async-signal-safe) then
+`signal(sig, SIG_DFL); raise(sig)`; Go: the same trap in `rawMode`.  Java needs nothing.
+The shells save no history on such a signal today (except Java's hook), and this TODO
+does not change that.
+
+**Test:** a pty harness in `tests/cli/` (Python's `pty` module; needs no new
+dependency) runs the eight cases above and asserts ECHO and ICANON are back after the
+signal and the exit is by SIGTERM; a control shows it fails on today's Python, C and Go.
+
+**Version:** PATCH.
+
+Status: **OPEN**
+
+### #481: The shell's history file: narrowing order, symlinks, and HOME unset
+
+**Found by #477.**  Low severity: the history never holds a secret value (all four
+shells drop such a line, checked), so this is about file handling, not a leak.
+1. **Python narrows late.**  C, Go and Java narrow an existing history file wider than
+   0600 when the shell STARTS, before reading or writing it.  Python never does on
+   load, and on save writes the new history into the wide file first and narrows it
+   after (`hist_save`), so for a moment the new lines sit in a file others can read.
+   Narrow on load, as the other three do.
+2. **The narrowing follows a symlink; the writer refuses one.**  All four narrow with
+   `stat` + `chmod` (Java `Files.setPosixFilePermissions`), which act on a link's
+   target, while the one output writer refuses to write through a link (TODO #417).
+   So a symlinked history file has its TARGET narrowed to 0600 at every start, and the
+   history is silently never saved.  Use `lstat`, skip a link, and say once why
+   history is not being saved.
+3. **`HOME` unset** puts the file in the current directory, which may be a shared
+   directory or a git checkout.  Keep no history file then (in-memory history only),
+   unless `HERRADURA_HISTORY` names one.
+
+**Test:** `tests/cli/test_shell.sh`, per CLI: a 0644 history file is 0600 before the
+first save; a symlinked one leaves its target's mode alone and is reported; with HOME
+unset no file is created in the working directory.  Each with a control showing it
+fires on today's code where today's code differs.
+
+**Version:** PATCH.
 
 Status: **OPEN**
 
