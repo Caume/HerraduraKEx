@@ -58,6 +58,7 @@ final class ShellTable {
     static final String MSG_NEEDS_TERMINAL = "shell: stdin and stdout must both be terminals; for scripts, run the subcommands directly";
     static final String MSG_UNSUPPORTED = "shell: not available on this platform";
     static final String MSG_LINE_MODE = "  /bin/stty is missing: plain line input (no Tab completion or history keys)";
+    static final String MSG_HISTORY_LINK = "  %s is a symbolic link: history is kept for this session only";
     static final String MSG_SECRET_PROMPT = "%s %s: ";
     static final String MSG_SECRET_AGAIN = "%s %s (again): ";
     static final String MSG_SECRET_NO_TTY = "%s: %s was given without a value and stdin is not a terminal to prompt on; give %s-file FILE (- = stdin)";

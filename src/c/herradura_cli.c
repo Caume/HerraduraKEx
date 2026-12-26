@@ -25,6 +25,8 @@
 #ifndef _WIN32
 #include <termios.h>           /* TODO #467/#468: echo-off secret prompts, the shell */
 #include <signal.h>
+#include <sys/wait.h>          /* TODO #480: the tty trap reaps the shell's child */
+#include <errno.h>
 #endif
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -269,18 +271,60 @@ static const char HKX_PROMPT[] = "\001<prompt>";
 #ifndef _WIN32
 static struct termios hkx_tty_saved;
 static volatile sig_atomic_t hkx_tty_changed = 0;
+/* The shell's running action (TODO #480): a signal that ends the shell ends it
+ * first, so the child's own handler puts its echo-off prompt back. */
+static volatile pid_t hkx_tty_child = 0;
 
 static void hkx_tty_restore(void)
 {
-    if (hkx_tty_changed) { tcsetattr(0, TCSADRAIN, &hkx_tty_saved); hkx_tty_changed = 0; }
+    if (hkx_tty_changed) { tcsetattr(0, TCSANOW, &hkx_tty_saved); hkx_tty_changed = 0; }
 }
 
-/* Interrupted with echo off: put the terminal back, then die of the signal. */
+/* Interrupted while the terminal is changed: put it back, then die of the
+ * signal.  Only async-signal-safe calls (kill, waitpid, tcsetattr, raise). */
 static void hkx_tty_on_signal(int sig)
 {
+    pid_t child = hkx_tty_child;
+    if (child > 0) {
+        kill(child, sig);
+        while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {}
+    }
     hkx_tty_restore();
     signal(sig, SIG_DFL);
     raise(sig);
+}
+
+/* TODO #480: the signals that end a program, trapped while the terminal is
+ * changed (raw mode, echo off) or a child holds it.  SIGINT only where asked:
+ * the shell's raw mode reads Ctrl-C as a byte, and its parent ignores it. */
+static const int hkx_tty_sigs[] = { SIGINT, SIGTERM, SIGHUP, SIGQUIT };
+#define HKX_TTY_NSIGS ((int)(sizeof hkx_tty_sigs / sizeof hkx_tty_sigs[0]))
+static struct sigaction hkx_tty_old[HKX_TTY_NSIGS];
+static int hkx_tty_trapped[HKX_TTY_NSIGS];
+
+/* Trap: on any of the signals, restore *saved and re-raise.  Call
+ * hkx_tty_untrap() once the terminal is back. */
+static void hkx_tty_trap(const struct termios *saved, int with_int)
+{
+    hkx_tty_saved = *saved;
+    hkx_tty_changed = 1;
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = hkx_tty_on_signal;
+    sigfillset(&sa.sa_mask);
+    for (int i = 0; i < HKX_TTY_NSIGS; i++) {
+        hkx_tty_trapped[i] = 0;
+        if (hkx_tty_sigs[i] == SIGINT && !with_int) continue;
+        if (sigaction(hkx_tty_sigs[i], &sa, &hkx_tty_old[i]) == 0) hkx_tty_trapped[i] = 1;
+    }
+}
+
+static void hkx_tty_untrap(void)
+{
+    for (int i = 0; i < HKX_TTY_NSIGS; i++)
+        if (hkx_tty_trapped[i]) { sigaction(hkx_tty_sigs[i], &hkx_tty_old[i], NULL); hkx_tty_trapped[i] = 0; }
+    hkx_tty_changed = 0;
+    hkx_tty_child = 0;
 }
 
 /* One line from the terminal with echo off.  Returns its length, -1 at EOF,
@@ -292,13 +336,9 @@ static long read_secret_line(const char *prompt, char *buf, size_t cap, int *has
     fflush(stderr);
     struct termios t;
     int have_tty = tcgetattr(0, &t) == 0;
-    void (*old_int)(int) = SIG_DFL, (*old_term)(int) = SIG_DFL;
     if (have_tty) {
-        hkx_tty_saved = t;
+        hkx_tty_trap(&t, 1);
         t.c_lflag &= (tcflag_t)~ECHO;
-        old_int = signal(SIGINT, hkx_tty_on_signal);
-        old_term = signal(SIGTERM, hkx_tty_on_signal);
-        hkx_tty_changed = 1;
         tcsetattr(0, TCSADRAIN, &t);
     }
     size_t n = 0;
@@ -312,8 +352,7 @@ static long read_secret_line(const char *prompt, char *buf, size_t cap, int *has
     }
     if (have_tty) {
         hkx_tty_restore();
-        signal(SIGINT, old_int);
-        signal(SIGTERM, old_term);
+        hkx_tty_untrap();
     }
     fputc('\n', stderr);
     if (!any && c == EOF) return -1;

@@ -1942,6 +1942,9 @@ SHELL_SPEC = {
         "needs_terminal": "shell: stdin and stdout must both be terminals; for scripts, run the subcommands directly",
         "unsupported": "shell: not available on this platform",
         "line_mode": "  /bin/stty is missing: plain line input (no Tab completion or history keys)",
+        # TODO #481: the history file is a symbolic link, which the one output
+        # writer refuses; said once at start, the path escaped (#479).
+        "history_link": "  %s is a symbolic link: history is kept for this session only",
         # The one-shot secret prompts (every CLI, shell or not).
         "secret_prompt": "%s %s: ",
         "secret_again": "%s %s (again): ",

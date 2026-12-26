@@ -527,7 +527,8 @@ jobs:
                    tests/cli/test_rnl_kem.sh tests/cli/test_threshold_nonce_burn.sh \
                    tests/cli/test_threshold_respond_checks.sh \
                    tests/cli/test_shell.sh \
-                   tests/cli/test_untrusted_label.sh; do   # test_shell: all four shells + conformance (TODO #471)
+                   tests/cli/test_untrusted_label.sh \
+                   tests/cli/test_signal_restore.sh; do   # test_shell: all four shells + conformance (TODO #471)
             echo "=== $f ==="
             bash "$f"
           done
@@ -549,7 +550,8 @@ jobs:
                     test_empty_secrets.sh test_numeric_flags.sh test_single_block_enc.sh test_arg_hygiene.sh \
                     test_key_params.sh test_file_modes.sh test_secret_files.sh test_width_matrix.sh \
                     test_rnl_responder_ephemeral.sh test_threshold_nonce_burn.sh \
-                    test_threshold_respond_checks.sh test_shell.sh test_untrusted_label.sh"
+                    test_threshold_respond_checks.sh test_shell.sh test_untrusted_label.sh \
+                    test_signal_restore.sh"
           cd tests/cli
           missing=0
           for f in *.sh; do

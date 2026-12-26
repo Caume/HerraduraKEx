@@ -11,8 +11,12 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -50,7 +54,7 @@ final class Shell {
     private Shell() { }
 
     /** Held to the current release by spec/check_docs_consistency.py A5 (TODO #363). */
-    static final String VERSION_BANNER = "Herradura Suite CLI v25.0.4";
+    static final String VERSION_BANNER = "Herradura Suite CLI v25.0.5";
     static final String VERSION = VERSION_BANNER.substring("Herradura Suite CLI v".length());
     static final String TARGET = "java";
     static final String PROG = "herradura_java";
@@ -340,39 +344,53 @@ final class Shell {
         while (HIST.size() > ShellTable.HISTORY_MAX) HIST.remove(0);
     }
 
-    /** An existing history file wider than 0600 is narrowed to it. */
-    private static void histSecure() {
-        try {
-            Path p = Paths.get(histPath);
-            if (!Files.exists(p)) return;
-            java.util.Set<java.nio.file.attribute.PosixFilePermission> perms = Files.getPosixFilePermissions(p);
-            if (perms.size() > 2 || perms.stream().anyMatch(x -> !x.name().startsWith("OWNER_"))) {
-                Files.setPosixFilePermissions(p, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-            }
-        } catch (IOException | UnsupportedOperationException ignored) { }
-    }
+    /** TODO #481: the history file is a symbolic link, so it is neither read,
+     *  narrowed nor saved this session (the one output writer refuses it). */
+    private static boolean histLink;
 
+    /** TODO #481, the same rule in all four shells: no history FILE with HOME
+     *  unset (unless HERRADURA_HISTORY names one); a history file that is a
+     *  symbolic link is neither read, narrowed nor saved, and that is said once
+     *  at start; an existing file wider than 0600 is narrowed BEFORE anything
+     *  is written to it, never through a link to its target. */
     private static void histLoad() {
         String env = System.getenv(ShellTable.HISTORY_ENV);
         String home = System.getenv("HOME");
         histPath = env != null && !env.isEmpty() ? new File(env).getAbsolutePath()
-                 : Paths.get(home == null ? "." : home, ShellTable.HISTORY_FILE).toString();
-        histSecure();
+                 : home != null && !home.isEmpty() ? Paths.get(home, ShellTable.HISTORY_FILE).toString()
+                 : null;
+        if (histPath == null) return;
+        Path p = Paths.get(histPath);
+        if (Files.isSymbolicLink(p)) { histLink = true; return; }
+        if (!Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) return;
         try {
-            for (String line : new String(Files.readAllBytes(Paths.get(histPath)), StandardCharsets.UTF_8).split("\n")) {
-                line = line.endsWith("\r") ? line.substring(0, line.length() - 1) : line;
-                if (!line.isEmpty() && !line.startsWith("_HiStOrY_V2_")) histAdd(line);
+            PosixFileAttributeView v = Files.getFileAttributeView(p, PosixFileAttributeView.class,
+                                                                  LinkOption.NOFOLLOW_LINKS);
+            if (v != null) {
+                java.util.Set<PosixFilePermission> perms = v.readAttributes().permissions();
+                if (perms.stream().anyMatch(x -> !x.name().startsWith("OWNER_"))) {
+                    v.setPermissions(PosixFilePermissions.fromString("rw-------"));
+                }
             }
-        } catch (IOException ignored) { }
+        } catch (IOException | UnsupportedOperationException ignored) { }
+        byte[] raw;
+        try (InputStream in = Files.newInputStream(p, LinkOption.NOFOLLOW_LINKS)) {
+            raw = in.readAllBytes();
+        } catch (IOException e) {
+            return;
+        }
+        for (String line : new String(raw, StandardCharsets.UTF_8).split("\n")) {
+            line = line.endsWith("\r") ? line.substring(0, line.length() - 1) : line;
+            if (!line.isEmpty() && !line.startsWith("_HiStOrY_V2_")) histAdd(line);
+        }
     }
 
     private static synchronized void histSave() {
-        if (histPath == null) return;
+        if (histPath == null || histLink) return;
         StringBuilder b = new StringBuilder();
         for (String l : HIST) b.append(l).append('\n');
         try {
             HerraduraCli.writeOutFile(histPath, b.toString().getBytes(StandardCharsets.UTF_8), false);  // the one writer
-            histSecure();
         } catch (IOException | RuntimeException ignored) { }
     }
 
@@ -1093,6 +1111,7 @@ final class Shell {
             banner();
             status();
             if (lineMode) say(ShellTable.ROLE_HINT, ShellTable.MSG_LINE_MODE);
+            if (histLink) say(ShellTable.ROLE_HINT, String.format(ShellTable.MSG_HISTORY_LINK, shown(histPath)));  // TODO #479: escaped
             for (;;) {
                 String[] r = readLine(prompt(), true);
                 if (r[1].equals("0")) break;

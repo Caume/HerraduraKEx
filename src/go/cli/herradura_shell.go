@@ -36,6 +36,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -47,7 +48,7 @@ import (
 )
 
 // Held to the current release by spec/check_docs_consistency.py A5 (TODO #363).
-const shellVersionBanner = "Herradura Suite CLI v25.0.4"
+const shellVersionBanner = "Herradura Suite CLI v25.0.5"
 
 var shellVersion = strings.TrimPrefix(shellVersionBanner, "Herradura Suite CLI v")
 
@@ -128,6 +129,7 @@ const (
 	msgNeedsTerminal = "shell: stdin and stdout must both be terminals; for scripts, run the subcommands directly"
 	msgUnsupported = "shell: not available on this platform"
 	msgLineMode = "  /bin/stty is missing: plain line input (no Tab completion or history keys)"
+	msgHistoryLink = "  %s is a symbolic link: history is kept for this session only"
 	msgSecretPrompt = "%s %s: "
 	msgSecretAgain = "%s %s (again): "
 	msgSecretNoTty = "%s: %s was given without a value and stdin is not a terminal to prompt on; give %s-file FILE (- = stdin)"
@@ -376,6 +378,7 @@ type shellSession struct {
 	algo, key, pubkey string
 	hist              []string
 	histPath          string
+	histLink          bool // TODO #481: the history file is a link; not saved
 }
 
 var sh shellSession
@@ -670,25 +673,47 @@ func histAdd(line string) {
 	}
 }
 
-// histSecure narrows an existing history file wider than 0600 to it.
-func histSecure() {
-	if st, err := os.Stat(sh.histPath); err == nil && st.Mode().Perm()&0o077 != 0 {
-		os.Chmod(sh.histPath, 0o600)
-	}
-}
-
+// histLoad: TODO #481, the same rule in all four shells.  No history FILE with
+// HOME unset (unless HERRADURA_HISTORY names one); a history file that is a
+// symbolic link is neither read, narrowed nor saved, and that is said once at
+// start; an existing file wider than 0600 is narrowed BEFORE anything is
+// written to it, on the file that was opened (f.Chmod is fchmod), never on a
+// link's target.  The open is judged as writeOutFile judges it: the opened
+// file must be the non-link entry the path names.
 func histLoad() {
+	sh.histPath = ""
 	if p := os.Getenv(shellHistoryEnv); p != "" {
 		sh.histPath = p
-	} else {
-		home := os.Getenv("HOME")
-		if home == "" {
-			home = "."
-		}
+	} else if home := os.Getenv("HOME"); home != "" {
 		sh.histPath = filepath.Join(home, shellHistoryFile)
+	} else {
+		return
 	}
-	histSecure()
-	raw, err := os.ReadFile(sh.histPath)
+	named, err := os.Lstat(sh.histPath)
+	if err != nil {
+		return
+	}
+	if named.Mode()&os.ModeSymlink != 0 {
+		sh.histLink = true
+		return
+	}
+	if !named.Mode().IsRegular() {
+		return
+	}
+	f, err := os.Open(sh.histPath)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(opened, named) {
+		sh.histLink = true // swapped for something else between the two
+		return
+	}
+	if opened.Mode().Perm()&0o077 != 0 {
+		f.Chmod(0o600)
+	}
+	raw, err := io.ReadAll(f)
 	if err != nil {
 		return
 	}
@@ -701,13 +726,14 @@ func histLoad() {
 }
 
 func histSave() {
+	if sh.histPath == "" || sh.histLink {
+		return
+	}
 	var b strings.Builder
 	for _, l := range sh.hist {
 		b.WriteString(l + "\n")
 	}
-	if writeOutFile(sh.histPath, []byte(b.String()), false) == nil { // the one output writer
-		histSecure()
-	}
+	writeOutFile(sh.histPath, []byte(b.String()), false) // the one output writer
 }
 
 // remember records a line unless it carries a secret value (or cannot be split).
@@ -1587,6 +1613,9 @@ func shellRun() int {
 	histLoad()
 	shellBanner()
 	shellStatus()
+	if sh.histLink {
+		say(roleHint, msgHistoryLink, shown(sh.histPath)) // TODO #479: escaped
+	}
 	for {
 		line, r := readLine(shellPrompt(), true)
 		if r == 0 {

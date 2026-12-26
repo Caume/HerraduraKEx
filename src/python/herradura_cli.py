@@ -1578,16 +1578,20 @@ _PROMPT = _PromptForSecret()
 _BEFORE_PROMPT = None
 
 
-def _shell_msg():
-    """The shared prompt and refusal texts (TODO #471): generated into
-    herradura_shell.py from SHELL_SPEC, the same rows the C, Go and Java CLIs
-    print."""
+def _shell_mod():
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     try:
         import herradura_shell
     finally:
         sys.path.pop(0)
-    return herradura_shell.MSG
+    return herradura_shell
+
+
+def _shell_msg():
+    """The shared prompt and refusal texts (TODO #471): generated into
+    herradura_shell.py from SHELL_SPEC, the same rows the C, Go and Java CLIs
+    print."""
+    return _shell_mod().MSG
 
 
 def _prompt_secret(cmd, flag, confirm):
@@ -1604,9 +1608,12 @@ def _prompt_secret(cmd, flag, confirm):
     if _BEFORE_PROMPT is not None:
         _BEFORE_PROMPT()
     try:
-        secret = getpass.getpass(M['secret_prompt'] % (cmd, f))
-        if confirm and getpass.getpass(M['secret_again'] % (cmd, f)) != secret:
-            sys.exit(M['secret_differ'] % (cmd, f))
+        # TODO #480: getpass turns echo off; a kill while it waits must not
+        # leave it off (getpass restores only on a normal return or Ctrl-C).
+        with _shell_mod().restore_on_signal(sys.stdin.fileno()):
+            secret = getpass.getpass(M['secret_prompt'] % (cmd, f))
+            if confirm and getpass.getpass(M['secret_again'] % (cmd, f)) != secret:
+                sys.exit(M['secret_differ'] % (cmd, f))
     except (EOFError, KeyboardInterrupt):
         sys.exit("\n" + M['secret_none'] % (cmd, f))
     try:

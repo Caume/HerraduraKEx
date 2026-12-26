@@ -32,11 +32,14 @@ No third-party dependency: termios, from the standard library.
 """
 
 import glob
+import errno
 import os
 import re
 import shlex
 import shutil
+import stat
 import sys
+import signal
 import textwrap
 import threading
 import time
@@ -100,6 +103,7 @@ MSG = {
     'needs_terminal': "shell: stdin and stdout must both be terminals; for scripts, run the subcommands directly",
     'unsupported': "shell: not available on this platform",
     'line_mode': "  /bin/stty is missing: plain line input (no Tab completion or history keys)",
+    'history_link': "  %s is a symbolic link: history is kept for this session only",
     'secret_prompt': "%s %s: ",
     'secret_again': "%s %s (again): ",
     'secret_no_tty': "%s: %s was given without a value and stdin is not a terminal to prompt on; give %s-file FILE (- = stdin)",
@@ -201,7 +205,7 @@ PROTOCOLS = (
 # END GENERATED shell tables
 
 # Held to the current release by spec/check_docs_consistency.py A5 (TODO #363).
-VERSION_BANNER = "Herradura Suite CLI v25.0.4"
+VERSION_BANNER = "Herradura Suite CLI v25.0.5"
 VERSION = VERSION_BANNER.rsplit(" v", 1)[1]
 TARGET = "python"
 PROG = "herradura_py"
@@ -402,6 +406,45 @@ def verdict_role(line):
 # The shell
 # ---------------------------------------------------------------------------
 
+class restore_on_signal:
+    """TODO #480: while the terminal is changed (raw mode, echo off), a signal
+    that ends the program (SIGTERM, SIGHUP, SIGQUIT) first puts the terminal
+    back to the state saved on entry, then the program dies of that signal, so
+    its exit status is the one it would have had.  On leaving, the previous
+    handlers come back.  A no-op off a terminal or outside the main thread."""
+    SIGNALS = ("SIGTERM", "SIGHUP", "SIGQUIT")
+
+    def __init__(self, fd):
+        self.fd, self.saved, self.old = fd, None, {}
+
+    def _die(self, sig, _frame):
+        try:
+            termios.tcsetattr(self.fd, termios.TCSANOW, self.saved)
+        except (OSError, termios.error):
+            pass
+        signal.signal(sig, signal.SIG_DFL)
+        os.kill(os.getpid(), sig)
+
+    def __enter__(self):
+        if termios is None or threading.current_thread() is not threading.main_thread():
+            return self
+        try:
+            self.saved = termios.tcgetattr(self.fd)
+        except (OSError, termios.error):
+            return self
+        for name in self.SIGNALS:
+            sig = getattr(signal, name, None)
+            if sig is not None:
+                self.old[sig] = signal.signal(sig, self._die)
+        return self
+
+    def __exit__(self, *exc):
+        for sig, h in self.old.items():
+            signal.signal(sig, h)
+        self.old = {}
+        return False
+
+
 class Shell:
     def __init__(self, H):
         self.H = H
@@ -410,8 +453,13 @@ class Shell:
         self.hist = []
         self.fd = sys.stdin.fileno()
         self.cooked = termios.tcgetattr(self.fd)
-        self.hist_path = os.environ.get(HISTORY_ENV) or os.path.join(
-            os.environ.get("HOME", "."), HISTORY_FILE)
+        # TODO #481: with HOME unset there is no history FILE (the line
+        # history still works for the session): the working directory may be
+        # shared or a checkout.  HERRADURA_HISTORY still names one.
+        home = os.environ.get("HOME")
+        self.hist_path = os.environ.get(HISTORY_ENV) or (
+            os.path.join(home, HISTORY_FILE) if home else None)
+        self.hist_link = False
 
     # ── output ─────────────────────────────────────────────────────────
     def say(self, text, role=None):
@@ -429,24 +477,44 @@ class Shell:
             del self.hist[:-HISTORY_MAX]
 
     def hist_load(self):
+        """TODO #481, the same rule in all four shells: a history file that is
+        a symbolic link is neither read, narrowed nor saved (the one output
+        writer refuses it), and that is said once; an existing file wider than
+        0600 is narrowed BEFORE anything is written to it, on the file that was
+        opened (fchmod), never on a link's target."""
+        if not self.hist_path:
+            return
         try:
-            with open(self.hist_path, encoding="utf-8", errors="replace") as f:
-                for line in f.read().split("\n"):
-                    line = line.rstrip("\r")
-                    if line and not line.startswith("_HiStOrY_V2_"):
-                        self.hist_add(line)
-        except OSError:
-            pass
+            if stat.S_ISLNK(os.lstat(self.hist_path).st_mode):
+                self.hist_link = True
+                return
+            fd = os.open(self.hist_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                         | getattr(os, "O_NONBLOCK", 0))
+        except OSError as e:
+            if e.errno in (errno.ELOOP, errno.EMLINK):   # swapped for a link
+                self.hist_link = True
+            return
+        with os.fdopen(fd, "rb") as f:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                return
+            if st.st_mode & 0o077:
+                os.fchmod(fd, 0o600)
+            text = f.read().decode("utf-8", "replace")
+        for line in text.split("\n"):
+            line = line.rstrip("\r")
+            if line and not line.startswith("_HiStOrY_V2_"):
+                self.hist_add(line)
 
     def hist_save(self):
         """Through the CLI's one output writer: created 0600, never through a
-        link; an existing file wider than 0600 is narrowed to it."""
+        link (hist_load narrowed an existing file before this)."""
+        if not self.hist_path or self.hist_link:
+            return
         try:
             with self.H._open_out(self.hist_path, "w") as f:
                 for line in self.hist:
                     f.write(line + "\n")
-            if os.stat(self.hist_path).st_mode & 0o077:
-                os.chmod(self.hist_path, 0o600)
         except (OSError, SystemExit):
             pass
 
@@ -552,6 +620,7 @@ class Shell:
         raw[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG | termios.IEXTEN)
         raw[6][termios.VMIN] = 1
         raw[6][termios.VTIME] = 0
+        guard = restore_on_signal(self.fd).__enter__()   # TODO #480
         termios.tcsetattr(self.fd, termios.TCSADRAIN, raw)
         buf, pending = "", b""
         hi, saved = len(self.hist), ""
@@ -624,6 +693,7 @@ class Shell:
                     sys.stdout.flush()
         finally:
             termios.tcsetattr(self.fd, termios.TCSADRAIN, self.cooked)
+            guard.__exit__(None, None, None)
 
     def ask(self, prompt):
         s, r = self.read_line(prompt, use_hist=False)
@@ -930,6 +1000,8 @@ class Shell:
         self.hist_load()
         self.banner()
         self.status()
+        if self.hist_link:
+            self.say(MSG['history_link'] % shown(self.hist_path), "hint")
         try:
             while True:
                 line, r = self.read_line(self.prompt())
