@@ -33,6 +33,13 @@ on:
     branches: [master, devtest]
   workflow_dispatch:
 
+# TODO #476: every apt-get call passes $APT_RETRY, so a stalled mirror connection
+# is dropped after 60 s and retried (up to 5 times) instead of holding the step
+# for its whole 20-minute bound; pip and npm calls carry their own retry flags.
+# Held by tools/check_ci_install_bounds.py.
+env:
+  APT_RETRY: '-o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60'
+
 jobs:
   # TODO #205: split from a single combined C/Go/Python job into one job per
   # language, so a failure in one language doesn't block visibility into the
@@ -50,8 +57,8 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc libc6-dev
+          sudo apt-get $APT_RETRY update
+          sudo apt-get $APT_RETRY install -y --no-install-recommends gcc libc6-dev
 
       - name: Build C
         run: ./scripts/build_c.sh
@@ -149,11 +156,11 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 20
         run: |
-          sudo apt-get update
+          sudo apt-get $APT_RETRY update
           # TODO #325 added gcc/libc6-dev: the FFI step below builds the shared
           # object and cgo needs a C compiler. The runner image ships one, but
           # every other job here names what it uses rather than inheriting it.
-          sudo apt-get install -y --no-install-recommends golang-go gcc libc6-dev
+          sudo apt-get $APT_RETRY install -y --no-install-recommends golang-go gcc libc6-dev
 
       - name: Build Go
         run: ./scripts/build_go.sh
@@ -246,8 +253,8 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3
+          sudo apt-get $APT_RETRY update
+          sudo apt-get $APT_RETRY install -y --no-install-recommends python3
 
       - name: Python test suite
         run: python3 tests/suite/herradura_tests.py -t 2.0 --shard ${{ matrix.shard }}/2
@@ -261,7 +268,7 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 20
         run: |
-          sudo apt-get update
+          sudo apt-get $APT_RETRY update
           # python3-jsonschema is for the spec gate below and nothing else -- the
           # suite and its CLI have no runtime dependencies. The gate passes
           # --require-schema, so if this install ever stops providing the package
@@ -272,7 +279,7 @@ jobs:
           # python3-venv/-setuptools/-wheel are for TODO #473's package test
           # below: it builds the wheel with no network and pip-installs it into
           # a fresh virtualenv, which is what `pip install herradurakex` does.
-          sudo apt-get install -y --no-install-recommends python3 python3-jsonschema gcc libc6-dev \
+          sudo apt-get $APT_RETRY install -y --no-install-recommends python3 python3-jsonschema gcc libc6-dev \
             python3-venv python3-setuptools python3-wheel
 
       # TODO #258/#259. See the matching C step: gates on a crash AND a wrong
@@ -483,8 +490,8 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc libc6-dev golang-go python3 default-jdk-headless
+          sudo apt-get $APT_RETRY update
+          sudo apt-get $APT_RETRY install -y --no-install-recommends gcc libc6-dev golang-go python3 default-jdk-headless
 
       - name: Build C
         run: ./scripts/build_c.sh
@@ -800,8 +807,8 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends default-jdk-headless python3
+          sudo apt-get $APT_RETRY update
+          sudo apt-get $APT_RETRY install -y --no-install-recommends default-jdk-headless python3
 
       - name: Build Java
         run: bash scripts/build_java.sh
@@ -867,8 +874,8 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc libc6-dev golang-go python3 default-jdk-headless
+          sudo apt-get $APT_RETRY update
+          sudo apt-get $APT_RETRY install -y --no-install-recommends gcc libc6-dev golang-go python3 default-jdk-headless
 
       - name: Build C
         run: ./scripts/build_c.sh
@@ -901,8 +908,8 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc libc6-dev golang-go python3 default-jdk-headless
+          sudo apt-get $APT_RETRY update
+          sudo apt-get $APT_RETRY install -y --no-install-recommends gcc libc6-dev golang-go python3 default-jdk-headless
 
       - name: Build C
         run: ./scripts/build_c.sh
@@ -1080,8 +1087,8 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get $APT_RETRY update
+          sudo apt-get $APT_RETRY install -y --no-install-recommends \
             gcc-arm-linux-gnueabi libc6-dev-armel-cross \
             nasm binutils-x86-64-linux-gnu \
             qemu-user
@@ -1127,7 +1134,7 @@ jobs:
 
       - name: Install katex
         timeout-minutes: 20
-        run: npm install katex --no-save
+        run: npm install katex --no-save --fetch-retries 5 --fetch-timeout 60000
 
       - name: Validate math spans in README.md and SecurityProofs*.md
         run: |
@@ -1150,8 +1157,8 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-avr avr-libc arduino-core simavr
+          sudo apt-get $APT_RETRY update
+          sudo apt-get $APT_RETRY install -y --no-install-recommends gcc-avr avr-libc arduino-core simavr
 
       - name: Build Arduino/AVR
         run: ./scripts/build_arduino.sh
@@ -1196,8 +1203,8 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get $APT_RETRY update
+          sudo apt-get $APT_RETRY install -y --no-install-recommends \
             clang gcc libc6-dev golang-go python3 python3-hypothesis
 
       - name: Build C and Go CLIs (needed by the CLI-argv fuzz target)
@@ -1217,8 +1224,8 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get $APT_RETRY update
+          sudo apt-get $APT_RETRY install -y --no-install-recommends \
             clang gcc libc6-dev python3 valgrind
 
       - name: Build C suite/tests/CLI under ASan+UBSan
@@ -1353,10 +1360,10 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3 python3-pip
-          python3 -m pip install z3-solver highspy \
-            || python3 -m pip install --break-system-packages z3-solver highspy
+          sudo apt-get $APT_RETRY update
+          sudo apt-get $APT_RETRY install -y --no-install-recommends python3 python3-pip
+          python3 -m pip install --retries 5 --timeout 60 z3-solver highspy \
+            || python3 -m pip install --retries 5 --timeout 60 --break-system-packages z3-solver highspy
           python3 -c 'import z3; print("z3", z3.get_version_string())'
           python3 -c 'import highspy, numpy; print("highspy ok, numpy", numpy.__version__)'
 
@@ -1476,8 +1483,8 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3
+          sudo apt-get $APT_RETRY update
+          sudo apt-get $APT_RETRY install -y --no-install-recommends python3
 
       # Runs before the build: it is a source check, so it should fail in
       # seconds rather than after an image build.

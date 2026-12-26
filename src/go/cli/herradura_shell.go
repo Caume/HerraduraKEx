@@ -47,7 +47,7 @@ import (
 )
 
 // Held to the current release by spec/check_docs_consistency.py A5 (TODO #363).
-const shellVersionBanner = "Herradura Suite CLI v25.0.2"
+const shellVersionBanner = "Herradura Suite CLI v25.0.3"
 
 var shellVersion = strings.TrimPrefix(shellVersionBanner, "Herradura Suite CLI v")
 

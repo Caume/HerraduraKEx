@@ -13,6 +13,13 @@ on:
     - cron: '17 3 * * 1'   # weekly, Monday 03:17 UTC
   workflow_dispatch:
 
+# TODO #476: every apt-get call passes $APT_RETRY, so a stalled mirror connection
+# is dropped after 60 s and retried (up to 5 times) instead of holding the step
+# for its whole 20-minute bound; pip and npm calls carry their own retry flags.
+# Held by tools/check_ci_install_bounds.py.
+env:
+  APT_RETRY: '-o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60'
+
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
@@ -48,8 +55,8 @@ jobs:
         if: matrix.build-mode == 'manual'
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc libc6-dev
+          sudo apt-get $APT_RETRY update
+          sudo apt-get $APT_RETRY install -y --no-install-recommends gcc libc6-dev
           gcc -O1 -g -c "src/c/herradura_suite.c" -o /tmp/suite.o
           gcc -O1 -g -c tests/suite/herradura_tests.c -o /tmp/tests.o
           gcc -O1 -g -c src/c/herradura_cli.c -o /tmp/cli.o

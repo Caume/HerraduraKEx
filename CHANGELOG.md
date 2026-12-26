@@ -2,6 +2,41 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.0.3] - 2026-12-25
+
+### Changed — TODO #476: CI's package installs retry a stalled mirror instead of waiting out the limit
+
+TODO #353 bounded every install step at `timeout-minutes: 20`, but nothing dropped a
+stalled connection, so one hung download spent the whole 20 minutes and failed the job
+with no code run.  That cost a rerun on four jobs in two PRs: Arduino, Java and
+width-matrix shard 2/3 on PR #445, and the fuzz smoke test on PR #447, which stopped
+mid-download of `golang-1.26-go` from `azure.archive.ubuntu.com` and passed on rerun in
+3m59s.
+
+- **apt:** both workflows define `APT_RETRY` once in their top-level `env:`
+  (`-o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60`),
+  and all 30 `apt-get update` / `apt-get install` calls (28 in `ci.yml`, 2 in
+  `codeql.yml`) pass it.  A stalled connection is now dropped after 60 s and retried,
+  up to five times.
+- **pip:** the findings job's `pip install` (and its `--break-system-packages` fallback)
+  passes `--retries 5 --timeout 60`.
+- **npm:** `npm install katex` passes `--fetch-retries 5 --fetch-timeout 60000`.
+- **`tools/check_ci_install_bounds.py`** now also fails an apt call without
+  `$APT_RETRY`, a workflow whose `APT_RETRY` lacks one of the three options or sets one
+  outside [1, 120], a pip install without `--retries`/`--timeout`, and an npm install
+  without `--fetch-retries`/`--fetch-timeout`.  Four new controls show each is refused;
+  a control whose mutation changes nothing now counts as missed rather than passing on
+  an already-failing base.  Run against the pre-fix workflows it fails, with 38 errors.
+- **A bug the existing controls caught:** the checker's install pattern did not
+  recognise `apt-get $APT_RETRY update` as an installer call, so its 20-minute check
+  saw 2 install steps instead of 16.  The pattern now accepts `$APT_RETRY` among apt's
+  options, and the check counts all 16 again.
+
+`actions/setup-go` in place of apt's `golang-go`, the TODO's optional step, is left out:
+it would track the latest Go patch release rather than the one Ubuntu ships, so a job's
+toolchain could change under it.  Caching packages between runs is also out of scope.
+No shipped code, wire format or test vector changes.
+
 ## [25.0.2] - 2026-12-24
 
 ### Changed — TODO #475: the findings gates run as six CI shards again, not seven
