@@ -263,8 +263,10 @@ findings shard is balanced from `SecurityProofsCode/gate_durations.json`, which
 on purpose (defense in depth, TODO #336).  `.github/workflows/codeql.yml` is a separate,
 non-blocking CodeQL matrix (TODO #189).  Every step that installs packages (apt-get, npm,
 pip) carries `timeout-minutes: 20`, so a stalled mirror fails in minutes instead of the
-360-minute job default; `tools/check_ci_install_bounds.py` fails a new install step
-without one (TODO #353).  Every remote `uses:` is pinned to a 40-hex commit SHA with its
+360-minute job default, and every apt-get call passes the workflow's `$APT_RETRY` (pip and
+npm their retry flags), so a stalled connection is retried after 60 s instead of spending
+the whole 20 (TODO #476); `tools/check_ci_install_bounds.py` fails an install step
+without either (TODO #353).  Every remote `uses:` is pinned to a 40-hex commit SHA with its
 release in a `# vX.Y.Z` comment, one pin per action across both workflows;
 `tools/check_action_pinning.py` fails a tag pin (TODO #418).
 

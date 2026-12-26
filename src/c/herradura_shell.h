@@ -56,7 +56,7 @@ static int hkx_shell_run(void)
 #include <time.h>
 
 /* Held to the current release by spec/check_docs_consistency.py A5 (TODO #363). */
-#define HS_VERSION_BANNER "Herradura Suite CLI v25.0.2"
+#define HS_VERSION_BANNER "Herradura Suite CLI v25.0.3"
 /* The bare number, sliced off the banner so there is one string to keep current. */
 #define HS_VERSION (HS_VERSION_BANNER + sizeof "Herradura Suite CLI v" - 1)
 #define HS_TARGET "c"

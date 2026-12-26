@@ -25,6 +25,22 @@ copy with one bound removed, a copy with one bound raised to 360, and a copy
 with a new unbounded apt step are each refused; a copy with an installer line
 the scanner cannot place in a step is refused.
 
+TODO #476: a bound alone still lets one stalled connection spend all 20 minutes.
+PR #447's fuzz job hung mid-download of golang-1.26-go and failed at the limit
+with no code run; the same job passed in 4m57s in the other run.  So the check
+also requires every installer call to RETRY and to drop a stalled connection:
+
+  (c) every `apt-get update` / `apt-get install` passes `$APT_RETRY`, and the
+      workflow's top-level `env:` defines APT_RETRY with Acquire::Retries,
+      Acquire::http::Timeout and Acquire::https::Timeout, each in
+      [1, MAX_RETRY_VALUE] -- so one definition serves every job;
+  (d) every `pip install` passes --retries and --timeout, and every
+      `npm install` / `npm ci` passes --fetch-retries and --fetch-timeout.
+
+Its controls: an apt call without $APT_RETRY, an APT_RETRY lacking Retries,
+a pip install without --retries, and an npm install without --fetch-timeout
+are each refused.
+
 KNOWN LIMIT.  It sees installer commands in `run:` text only.  An install inside
 a script the step calls, or inside the Dockerfile that `docker build` runs, is
 not seen; the docker job's image build is bounded by the job, not here.  No
@@ -39,8 +55,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = [ROOT / ".github/workflows/ci.yml", ROOT / ".github/workflows/codeql.yml"]
 MAX_MINUTES = 30
+MAX_RETRY_VALUE = 120          # a retry count / a timeout in seconds, both bounded
 
-INSTALL = re.compile(r"\bapt-get\s+(?:-\S+\s+)*(?:update|install)\b|\bapt\s+install\b|"
+APT_CALL = re.compile(r"\bapt-get\s+((?:\S+\s+)*?)(?:update|install)\b")
+APT_OPTS = ("Acquire::Retries", "Acquire::http::Timeout", "Acquire::https::Timeout")
+PIP_CALL = re.compile(r"\bpip3?\s+install\b|-m\s+pip\s+install\b")
+NPM_CALL = re.compile(r"\bnpm\s+(?:install|ci)\b")
+
+INSTALL = re.compile(r"\bapt-get\s+(?:(?:-\S+|\$\{?APT_RETRY\}?)\s+)*(?:update|install)\b|\bapt\s+install\b|"
                      r"\bnpm\s+(?:install|ci)\b|\bpip3?\s+install\b|-m\s+pip\s+install\b")
 TIMEOUT = re.compile(r"^timeout-minutes:\s*(\d+)\s*$")
 
@@ -113,6 +135,53 @@ def check(path, text):
     return errs, n_inst
 
 
+def apt_retry_env(text):
+    """The top-level env's APT_RETRY value, or None."""
+    m = re.search(r"(?ms)^env:\s*\n((?:[ ]+.*\n|\s*\n)*)", text)
+    if not m:
+        return None
+    v = re.search(r"(?m)^[ ]+APT_RETRY:\s*(.+?)\s*$", m.group(1))
+    return v.group(1).strip("'\"") if v else None
+
+
+def check_retries(path, text):
+    """(c) and (d): every installer call retries and times out a stalled
+    connection."""
+    errs = []
+    env = apt_retry_env(text)
+    uses_apt = False
+    for n, l in enumerate(text.split("\n"), 1):
+        c = _code(l)
+        for m in APT_CALL.finditer(c):
+            uses_apt = True
+            if "$APT_RETRY" not in m.group(1).split() and "${APT_RETRY}" not in m.group(1):
+                errs.append("%s:%d: apt-get call without $APT_RETRY (TODO #476)"
+                            % (path.name, n))
+        if PIP_CALL.search(c):
+            for flag in ("--retries", "--timeout"):
+                if not re.search(r"(?<!\S)%s[ =](\d+)\b" % flag, c):
+                    errs.append("%s:%d: pip install without %s N (TODO #476)"
+                                % (path.name, n, flag))
+        if NPM_CALL.search(c):
+            for flag in ("--fetch-retries", "--fetch-timeout"):
+                if not re.search(r"(?<!\S)%s[ =](\d+)\b" % flag, c):
+                    errs.append("%s:%d: npm install without %s N (TODO #476)"
+                                % (path.name, n, flag))
+    if uses_apt:
+        if env is None:
+            errs.append("%s: no top-level env APT_RETRY for its apt-get calls (TODO #476)"
+                        % path.name)
+        else:
+            for opt in APT_OPTS:
+                m = re.search(r"-o\s+%s=(\d+)\b" % re.escape(opt), env)
+                if not m:
+                    errs.append("%s: APT_RETRY does not set %s (TODO #476)" % (path.name, opt))
+                elif not 1 <= int(m.group(1)) <= MAX_RETRY_VALUE:
+                    errs.append("%s: APT_RETRY's %s=%s is outside [1, %d]"
+                                % (path.name, opt, m.group(1), MAX_RETRY_VALUE))
+    return errs
+
+
 def controls(ci_text):
     """Each mutation must be refused; returns the names of the ones that were not."""
     ci = WORKFLOWS[0]
@@ -129,13 +198,32 @@ def controls(ci_text):
         ("a new unbounded apt step", ci_text[:anchor] + new_step + ci_text[anchor:]),
         ("an installer line outside every step", stray),
     ]
+    pip_line = re.search(r"(?m)^.*-m pip install.*$", ci_text).group(0)
+    npm_line = re.search(r"(?m)^.*npm install.*$", ci_text).group(0)
+    retry_cases = [
+        ("an apt-get call without $APT_RETRY",
+         ci_text.replace("sudo apt-get $APT_RETRY update", "sudo apt-get update", 1)),
+        ("an APT_RETRY lacking Acquire::Retries",
+         re.sub(r"-o Acquire::Retries=\d+ ?", "", ci_text, count=1)),
+        ("a pip install without --retries",
+         ci_text.replace(pip_line, re.sub(r"--retries \d+ ?", "", pip_line), 1)),
+        ("an npm install without --fetch-timeout",
+         ci_text.replace(npm_line, re.sub(r"--fetch-timeout \d+ ?", "", npm_line), 1)),
+    ]
     missed = []
+    for what, text in retry_cases:
+        # A mutation that changed nothing would be refused only because the
+        # base is, which proves nothing: it counts as a control that missed.
+        fired = text != ci_text and bool(check_retries(ci, text))
+        print("  [%s] control: %s is refused" % ("PASS" if fired else "FAIL", what))
+        if not fired:
+            missed.append(what)
     for what, text in cases:
         errs, _ = check(ci, text)
         print("  [%s] control: %s is refused" % ("PASS" if errs else "FAIL", what))
         if not errs:
             missed.append(what)
-    return missed, len(cases)
+    return missed, len(cases) + len(retry_cases)
 
 
 def main():
@@ -143,9 +231,10 @@ def main():
     errs, total = [], 0
     for p, t in texts.items():
         e, n = check(p, t)
-        print("  %s: %d install step(s), %d unbounded or over %d min"
-              % (p.name, n, len(e), MAX_MINUTES))
-        errs += e
+        r = check_retries(p, t)
+        print("  %s: %d install step(s), %d unbounded or over %d min, %d call(s) "
+              "without retries" % (p.name, n, len(e), MAX_MINUTES, len(r)))
+        errs += e + r
         total += n
     print("  [%s] accept-control: the workflows as committed"
           % ("PASS" if not errs else "FAIL"))
@@ -156,9 +245,11 @@ def main():
         errs.append("no install step found at all")
         print("FAIL: no install step found at all -- the scanner is reading nothing")
     if errs or missed:
-        print("*** FAILED: CI install steps are not all time-bounded (TODO #353) ***")
+        print("*** FAILED: CI install steps are not all time-bounded and retried "
+              "(TODO #353, #476) ***")
         return 1
-    print("*** OK: %d install step(s), each bounded at <= %d min; %d controls fired ***"
+    print("*** OK: %d install step(s), each bounded at <= %d min and retried; "
+          "%d controls fired ***"
           % (total, MAX_MINUTES, n_controls))
     return 0
 

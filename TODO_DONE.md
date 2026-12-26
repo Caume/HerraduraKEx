@@ -31721,3 +31721,47 @@ changes.
 **Version:** PATCH (CI configuration only).
 
 Status: **DONE v25.0.2** — ci.yml runs six findings shards, each estimated at 864–865 s under the 1200 s budget.
+
+### #476: CI's package installs fail on a stalled mirror; retry instead of waiting out the limit
+
+**Problem.** A mirror download that hangs holds a job until its install step's 20-minute
+limit (TODO #353), and the job fails with no code having run.  It has cost a rerun on
+four jobs in the last two PRs: Arduino, Java and width-matrix shard 2/3 on PR #445, and
+the fuzz smoke test on PR #447, which stopped in the middle of fetching
+`golang-1.26-go` / `golang-1.26-src` (45 MB) from `azure.archive.ubuntu.com`.  The same
+fuzz job passed in 4m57s on the same commit in the other run, and its rerun passed in
+3m59s.  `ci.yml` has 19 install commands (`apt-get install`, `pip install`, `npm`); none
+sets a retry or a connection timeout, so one stalled connection costs the whole 20
+minutes.
+
+**Fix.**
+1. **Every apt step retries and drops a stalled connection fast:** `Acquire::Retries=5`
+   and `Acquire::http::Timeout=60` / `Acquire::https::Timeout=60`, passed as `-o` options
+   to both `apt-get update` and `apt-get install`, or written once to
+   `/etc/apt/apt.conf.d/` by each job before its first apt call.  Pick one form and use it
+   everywhere.  A stalled download then costs about a minute, not 20.
+2. **pip steps get `--retries 5 --timeout 60`**; npm steps the equivalent
+   (`--fetch-retries`, `--fetch-timeout`).
+3. **Go:** consider `actions/setup-go` in place of apt's `golang-go` in the jobs that
+   only need a Go toolchain.  It downloads from Go's own CDN and is cached by the runner.
+   It is a new remote `uses:`, so it must be pinned to a 40-hex SHA with a `# vX.Y.Z`
+   comment (TODO #418, `tools/check_action_pinning.py`), and it must give the same Go
+   version the apt package does now, or a job's results could change with the toolchain.
+   If the version cannot be matched, leave this step out; items 1–2 are the fix.
+4. **Hold it:** extend `tools/check_ci_install_bounds.py`, which already fails an install
+   step without `timeout-minutes`, to also fail an apt step without the retry/timeout
+   options (or a job whose apt calls run before the config is written), and a pip/npm
+   step without its retry flags.  Show the check FIRES on today's `ci.yml` before fixing
+   it.
+
+**Not in scope:** caching packages between runs (`actions/cache` on apt archives).  It
+would help most for the largest installs, but adds a cache key per job to maintain;
+revisit only if retries alone do not stop the reruns.
+
+**Tests:** `tools/check_ci_install_bounds.py` (fires before, passes after);
+`tools/check_fast.sh --skip-kat`; `ci.yml` parses; the PR's own CI passes in both runs.
+The real measure is the next few PRs needing no install-step rerun.
+
+**Version:** PATCH; CI configuration and one checker only.
+
+Status: **DONE v25.0.3** — every apt-get call in both workflows passes `$APT_RETRY` (5 retries, 60 s connection timeouts), pip and npm their retry flags; `tools/check_ci_install_bounds.py` holds it with four new controls.  `actions/setup-go` left out (would not pin Ubuntu's Go patch release).
