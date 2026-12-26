@@ -56,7 +56,7 @@ static int hkx_shell_run(void)
 #include <time.h>
 
 /* Held to the current release by spec/check_docs_consistency.py A5 (TODO #363). */
-#define HS_VERSION_BANNER "Herradura Suite CLI v25.0.4"
+#define HS_VERSION_BANNER "Herradura Suite CLI v25.0.5"
 /* The bare number, sliced off the banner so there is one string to keep current. */
 #define HS_VERSION (HS_VERSION_BANNER + sizeof "Herradura Suite CLI v" - 1)
 #define HS_TARGET "c"
@@ -421,21 +421,37 @@ static void hs_hist_add(const char *line)
     if (hs.hist[hs.nhist]) hs.nhist++;
 }
 
-/* An existing history file wider than 0600 is narrowed to it. */
-static void hs_hist_secure(void)
-{
-    struct stat st;
-    if (stat(hs.hist_path, &st) == 0 && (st.st_mode & 077)) chmod(hs.hist_path, 0600);
-}
+/* TODO #481, the same rule in all four shells: no history FILE with HOME unset
+ * (unless HERRADURA_HISTORY names one); a history file that is a symbolic link
+ * is neither read, narrowed nor saved, and that is said once at start; an
+ * existing file wider than 0600 is narrowed BEFORE anything is written to it,
+ * on the file that was opened (fchmod), never on a link's target. */
+static int hs_hist_link = 0;
 
 static void hs_hist_load(void)
 {
     const char *env = getenv(HS_HISTORY_ENV), *home = getenv("HOME");
-    if (env && *env) snprintf(hs.hist_path, sizeof hs.hist_path, "%s", env);
-    else snprintf(hs.hist_path, sizeof hs.hist_path, "%s/%s", home ? home : ".", HS_HISTORY_FILE);
-    hs_hist_secure();
-    FILE *f = fopen(hs.hist_path, "r");
-    if (!f) return;
+    int n;
+    hs.hist_path[0] = '\0';
+    if (env && *env) n = snprintf(hs.hist_path, sizeof hs.hist_path, "%s", env);
+    else if (home && *home) n = snprintf(hs.hist_path, sizeof hs.hist_path, "%s/%s", home, HS_HISTORY_FILE);
+    else return;
+    if (n < 0 || (size_t)n >= sizeof hs.hist_path) { hs.hist_path[0] = '\0'; return; }
+    struct stat st;
+    if (lstat(hs.hist_path, &st) == 0 && S_ISLNK(st.st_mode)) { hs_hist_link = 1; return; }
+#ifdef O_NOFOLLOW
+    int fd = open(hs.hist_path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+#else
+    int fd = open(hs.hist_path, O_RDONLY | O_NONBLOCK);
+#endif
+    if (fd < 0) {
+        if (errno == ELOOP || errno == EMLINK) hs_hist_link = 1;   /* swapped for a link */
+        return;
+    }
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) { close(fd); return; }
+    if (st.st_mode & 077) fchmod(fd, 0600);
+    FILE *f = fdopen(fd, "r");
+    if (!f) { close(fd); return; }
     char line[HS_LINE_MAX];
     while (fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = '\0';
@@ -447,11 +463,11 @@ static void hs_hist_load(void)
 
 static void hs_hist_save(void)
 {
+    if (!hs.hist_path[0] || hs_hist_link) return;
     FILE *f = hkx_fopen_out(hs.hist_path, "w");      /* the one output writer */
     if (!f) return;
     for (int i = 0; i < hs.nhist; i++) fprintf(f, "%s\n", hs.hist[i]);
     fclose(f);
-    hs_hist_secure();
 }
 
 /* Record a line, unless it carries a secret value (or cannot be split). */
@@ -679,6 +695,7 @@ static int hs_readline(const char *prompt, char *buf, size_t cap, int use_hist)
     raw.c_iflag &= (tcflag_t)~(IXON | ICRNL);
     raw.c_cc[VMIN] = 1;
     raw.c_cc[VTIME] = 0;
+    hkx_tty_trap(&hs.cooked, 0);        /* TODO #480: a kill restores it too */
     tcsetattr(0, TCSADRAIN, &raw);
     buf[0] = '\0';
     size_t len = 0;
@@ -743,6 +760,7 @@ static int hs_readline(const char *prompt, char *buf, size_t cap, int use_hist)
     }
     hs_wipe(saved, sizeof saved);
     tcsetattr(0, TCSADRAIN, &hs.cooked);
+    hkx_tty_untrap();
     fflush(stdout);
     if (rc != 1) buf[0] = '\0';
     return rc;
@@ -1237,6 +1255,10 @@ static int hs_run(HsToks *t, int changed)
     }
     close(p[1]);
     void (*old_int)(int) = signal(SIGINT, SIG_IGN);
+    /* TODO #480: the child may hold an echo-off prompt; a signal that ends
+     * the shell ends the child first, then restores the terminal. */
+    hkx_tty_trap(&hs.cooked, 0);
+    hkx_tty_child = pid;
     int stopped = 0, drawn = 0, frame = 0;
     char buf[8192];
     static HsRelay relay;
@@ -1282,6 +1304,7 @@ static int hs_run(HsToks *t, int changed)
     if (!stopped && drawn) { fputs("\r\033[K", stderr); fflush(stderr); }
     int st = 0;
     while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    hkx_tty_untrap();
     signal(SIGINT, old_int);
     double el = hs_now() - t0;
     char num[32];
@@ -1334,6 +1357,11 @@ static int hkx_shell_run(void)
     hs_hist_load();
     hs_banner();
     hs_status();
+    if (hs_hist_link) {
+        char shown[2048];
+        hs_shown(hs.hist_path, shown, sizeof shown);   /* TODO #479: escaped */
+        hs_say(HSR_HINT, HS_MSG_HISTORY_LINK, shown);
+    }
     char line[HS_LINE_MAX], prompt[256];
     for (;;) {
         hs_prompt(prompt, sizeof prompt);

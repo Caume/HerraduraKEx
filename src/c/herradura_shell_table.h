@@ -57,6 +57,7 @@
 #define HS_MSG_NEEDS_TERMINAL "shell: stdin and stdout must both be terminals; for scripts, run the subcommands directly"
 #define HS_MSG_UNSUPPORTED "shell: not available on this platform"
 #define HS_MSG_LINE_MODE "  /bin/stty is missing: plain line input (no Tab completion or history keys)"
+#define HS_MSG_HISTORY_LINK "  %s is a symbolic link: history is kept for this session only"
 #define HS_MSG_SECRET_PROMPT "%s %s: "
 #define HS_MSG_SECRET_AGAIN "%s %s (again): "
 #define HS_MSG_SECRET_NO_TTY "%s: %s was given without a value and stdin is not a terminal to prompt on; give %s-file FILE (- = stdin)"

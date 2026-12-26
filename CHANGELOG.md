@@ -2,6 +2,69 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.0.5] - 2026-12-26
+
+### Fixed — TODO #480: a killed shell or secret prompt gives the terminal back
+
+A shell's line editor runs the terminal raw (no echo, no line editing) and a
+`--passphrase` prompt turns echo off.  Killed in between by SIGTERM, SIGHUP or
+SIGQUIT (what `kill`, a closing tmux pane, a CI timeout or a session manager sends),
+three CLIs left it that way, so nothing the user typed next was shown, and the next
+thing typed may be a password.  Found by #477; a new pty test reproduced more cases
+than #477 listed:
+
+| CLI | shell prompt | one-shot `--passphrase` | `--passphrase` raised in the shell |
+|---|---|---|---|
+| Python | left raw (TERM, HUP, QUIT) | echo left off | echo left off |
+| C | left raw (TERM, HUP, QUIT) | restored | echo left off: the shell runs each command in a child, and the signal never reached it |
+| Go | left raw (TERM, HUP, QUIT) | restored | restored |
+| Java | restored | restored | restored |
+
+Now, in every CLI, while the terminal is changed, those signals put it back to the
+state saved on entry and the program then dies of the same signal, so its exit status
+is unchanged:
+- **Python:** `herradura_shell.restore_on_signal`, around the line editor and around
+  `getpass` in `_prompt_secret`.
+- **C:** `hkx_tty_trap` / `hkx_tty_untrap` (`sigaction`; the handler makes only
+  async-signal-safe calls), used by the secret prompt, the line editor and the wait
+  for a running command.  During that wait the handler ends the child first, so the
+  child's own handler restores its echo-off prompt, then restores the shell's terminal.
+- **Go:** `restoreOnSignal`, shared by `withEchoOff` (which trapped only SIGINT and
+  SIGTERM) and `rawMode`.  A re-raised SIGQUIT ends in the Go runtime's own SIGQUIT
+  exit (a stack dump, status 2), the default for that signal there.
+- **Java:** unchanged.  The JVM answers SIGQUIT with a thread dump and keeps running.
+
+The new `tests/cli/test_signal_restore.sh` runs each case on a pty and asserts that
+ECHO and ICANON are back, that the terminal state is byte-for-byte what it was
+before, and that the CLI died of the signal.  A stand-in that leaves the terminal raw
+must fail it first.  It passes 6/6 in Python, C and Go and 5/5 in Java (SIGQUIT is n/a
+there), and on the code before this fix it fails 12 cases (Python 5, C 4, Go 3).  It
+runs in CI's native-interop job.
+
+### Fixed — TODO #481: the shell's history file
+
+The history never held a secret value (#477 checked all four shells), so this is about
+file handling, not a leak.  One rule now in all four shells:
+- **Narrowed first.**  An existing history file wider than 0600 is narrowed when the
+  shell starts, before anything is written to it.  Python used to write the new
+  history into the wide file and narrow it afterwards.  The narrowing acts on the file
+  that was opened (`fchmod`; Java through a no-follow attribute view).
+- **Never through a link.**  A history file that is a symbolic link is neither read,
+  narrowed nor saved, and the shell says so once at start (`… is a symbolic link:
+  history is kept for this session only`, the path escaped per #479).  Before, all
+  four read the link's target and C, Go and Java narrowed it to 0600 at every start,
+  while the one output writer refused to save through it (#417), so the history was
+  silently never kept.
+- **No HOME, no file.**  With `HOME` unset and no `HERRADURA_HISTORY`, the shell keeps
+  history for the session only.  It used to write `./.herradura_history` into the
+  working directory, which may be shared or a checkout.
+
+`tests/cli/test_shell.sh` §9c holds the three rules per CLI, with accept-controls (a
+narrowed file is still read and saved; history works without HOME).  On the code
+before this fix the new checks fail 4 or 5 times per shell.  All four shells pass 72/0
+and their conformance transcripts are still identical.  The pty driver can now unset
+an environment variable and record a file's mode mid-session.
+
 ## [25.0.4] - 2026-12-26
 
 ### Changed — TODO #478: how to install highspy where the system Python refuses pip

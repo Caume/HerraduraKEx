@@ -96,6 +96,8 @@ spec = json.load(open(sys.argv[1]))
 env = dict(os.environ)
 env.pop("NO_COLOR", None); env.pop("COLORTERM", None)
 env.update(spec.get("env", {}))
+for k in [k for k, v in env.items() if v is None]:      # JSON null: unset it
+    env.pop(k)
 cols = spec.get("cols", 100)
 pid, fd = pty.fork()
 if pid == 0:
@@ -129,6 +131,16 @@ while time.time() - t0 < spec.get("timeout", 120):
         out += d
     elif i < len(steps):
         want, send = steps[i]
+        if send.startswith("@mode "):
+            # TODO #481: not typed; the file's mode NOW, while the shell runs.
+            if ANSI.sub(b"", out[mark:]).rstrip(b" ").endswith(want.rstrip(" ").encode()):
+                try:
+                    m = "%o" % (os.lstat(send[6:]).st_mode & 0o777)
+                except OSError:
+                    m = "missing"
+                open(sys.argv[2] + ".modes", "a").write(m + "\n")
+                i += 1
+            continue
         if ANSI.sub(b"", out[mark:]).rstrip(b" ").endswith(want.rstrip(" ").encode()):
             os.write(fd, send.encode("utf-8").decode("unicode_escape").encode("latin-1"))
             i += 1
@@ -412,6 +424,54 @@ plain "$TMP/esc.out" | grep -E '^  evil\.pub ' | grep -qF '(not a PEM)'
 check $? "/keys lists a label holding control bytes as (not a PEM)"
 plain "$TMP/esc.out" | grep -E '^  good\.pub ' | grep -qF 'HERRADURA HPKS PUBLIC KEY'
 check $? "accept-control: /keys still lists a genuine key's label"
+
+# ── 9c. the history file: narrowed first, never through a link, no HOME ───
+# TODO #481, one rule in all four shells.  Each check fails on the code before
+# #481 in at least one shell (Python narrowed only after saving; all four
+# narrowed a link's target and read it; all four wrote ./.herradura_history
+# with HOME unset).
+HW="$TMP/h_wide"; printf 'OldWideLine\n' > "$HW"; chmod 644 "$HW"
+session hwide "$W" "{\"HERRADURA_HISTORY\": \"$HW\", \"NO_COLOR\": \"1\", \"_args\": [\"shell\"]}" 100 \
+    "› |@mode $HW" \
+    "› |/history\n" \
+    "› |/algo hpks\n" \
+    "› |/exit\n"
+[ "$(cat "$TMP/hwide.rc")" = 0 ]; check $? "the wide-history session ran every step"
+[ "$(head -n 1 "$TMP/hwide.out.modes" 2>/dev/null)" = 600 ]
+check $? "a 0644 history file is 0600 while the shell runs, before its first save"
+plain "$TMP/hwide.out" | grep -qF OldWideLine
+check $? "accept-control: the narrowed history file was read"
+grep -qF '/algo hpks' "$HW" && [ "$(stat -c %a "$HW")" = 600 ]
+check $? "accept-control: the session's lines are saved to it, still 0600"
+
+HT="$TMP/h_target"; printf 'TargetLine\n' > "$HT"; chmod 644 "$HT"
+ln -s "$HT" "$TMP/h_link"
+session hlink "$W" "{\"HERRADURA_HISTORY\": \"$TMP/h_link\", \"NO_COLOR\": \"1\", \"_args\": [\"shell\"]}" 100 \
+    "› |/algo hpks\n" \
+    "› |/history\n" \
+    "› |/exit\n"
+[ "$(cat "$TMP/hlink.rc")" = 0 ]; check $? "the linked-history session ran every step"
+[ "$(stat -c %a "$HT")" = 644 ]
+check $? "a symlinked history file leaves its target's mode alone"
+[ "$(cat "$HT")" = TargetLine ]
+check $? "a symlinked history file's target is not written"
+! plain "$TMP/hlink.out" | grep -qF TargetLine
+check $? "a symlinked history file is not read"
+plain "$TMP/hlink.out" | grep -qF "h_link is a symbolic link: history is kept for this session only"
+check $? "a symlinked history file is reported once at start"
+[ "$(plain "$TMP/hlink.out" | grep -cF 'is a symbolic link')" = 1 ]
+check $? "the symlink notice is said once, not per line"
+
+NH="$TMP/nohome"; mkdir -p "$NH"
+session nohome "$NH" "{\"HOME\": null, \"HERRADURA_HISTORY\": null, \"NO_COLOR\": \"1\", \"_args\": [\"shell\"]}" 100 \
+    "› |/algo hpks\n" \
+    "› |/history\n" \
+    "› |/exit\n"
+[ "$(cat "$TMP/nohome.rc")" = 0 ]; check $? "the HOME-unset session ran every step"
+[ -z "$(ls -A "$NH")" ]
+check $? "with HOME unset no history file is created in the working directory"
+plain "$TMP/nohome.out" | grep -qE '^  \/algo hpks$'
+check $? "accept-control: with HOME unset the session's own history still works"
 
 # ── 10. the transcript every shell must print the same (TODO #471) ─────────
 session conf "$W" "{\"HERRADURA_HISTORY\": \"$TMP/h10\", \"NO_COLOR\": \"1\", \"HOME\": \"$W\", \"_args\": [\"shell\"]}" 100 \
