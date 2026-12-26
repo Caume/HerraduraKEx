@@ -8267,7 +8267,16 @@ func pemFileLabel(path string) string {
 	if j <= 0 {
 		return ""
 	}
-	return text[i+11 : i+11+j]
+	label := text[i+11 : i+11+j]
+	// TODO #479: a label is printable ASCII, the PEM parser's own rule.  A byte
+	// outside 0x20-0x7E is a peer's terminal escape, not a label: no label, so
+	// nothing echoes it and the loader refuses the file as malformed.
+	for k := 0; k < len(label); k++ {
+		if label[k] < 0x20 || label[k] > 0x7E {
+			return ""
+		}
+	}
+	return label
 }
 
 // checkKeyLabels refuses a key whose PEM label this operation does not accept

@@ -651,6 +651,11 @@ static void pem_file_label(const char *path, char *out, size_t cap)
     b += 11;
     const char *e = strstr(b, "-----");
     if (!e || e == b || (size_t)(e - b) >= cap) return;
+    /* TODO #479: a label is printable ASCII, the PEM parser's own rule.  A byte
+     * outside 0x20-0x7E is a peer's terminal escape, not a label: no label, so
+     * nothing echoes it and the loader refuses the file as malformed. */
+    for (const char *p = b; p < e; p++)
+        if ((unsigned char)*p < 0x20 || (unsigned char)*p > 0x7E) return;
     memcpy(out, b, (size_t)(e - b));
     out[e - b] = '\0';
 }

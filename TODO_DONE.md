@@ -31830,3 +31830,45 @@ pass, every finding reproduced (2026-12-25, this aarch64 board).
 **Version:** PATCH; documentation (plus a banner line, if item 2 is done).
 
 Status: **DONE v25.0.4** — `SecurityProofsCode/CLAUDE.md` gives the venv route, CI's version and 1.15.1 as the oldest known to pass; the three highspy gates print the version they run with (flushed, so an abort cannot drop it) and point to the venv route.  All three pass on 1.15.1 here.
+
+### #479: Untrusted PEM labels and file names reach the terminal raw, in all four CLIs
+
+**Found by #477.**  Every CLI reads a file's PEM label as whatever bytes sit between
+`-----BEGIN ` and the next `-----` (`_pem_file_label` in Python, `pem_file_label` in C,
+the Go and Java equivalents), and prints it without escaping.  A public key, signature
+or ciphertext is exactly what a peer sends, so a peer chooses those bytes.  Reproduced
+(2026-12-26) with a `peer.pub` whose label is
+`ESC ] 0;pwned BEL ESC [2J HPKS PUBLIC KEY`:
+- **One-shot, all four CLIs:** `verify --algo hpks --pubkey peer.pub ...` prints
+  `wrong key type: --pubkey holds '<label>'` to stderr with the escapes intact (byte for
+  byte the same in Python, C, Go and Java), so the terminal's title is set and the
+  screen cleared.
+- **The shell's `/keys`** prints the same label for every `.pem/.pub/.key/.sig` in the
+  directory, and prints file names raw; a file named `a ESC[31m red.pem` is listed with
+  its escape.  Tab completion lists file names too.
+
+Some terminals act on more than the title and clear: OSC 52 writes the clipboard, and
+older ones answer status queries by typing into the input.  It is not code execution in
+any terminal in common use, but it is attacker-controlled terminal output.
+
+**Fix.**
+1. **A label holding any byte outside printable ASCII (0x20-0x7E) is not a PEM label**
+   (RFC 7468 labels are printable ASCII): the label readers return "no label" for it, in
+   all four ports, so the file is "not a PEM" to `/keys` and its key-type check falls
+   through to the loader.  The loaders are already strict: all four refuse such a file
+   as `PEM: malformed BEGIN line` without echoing the label (checked), so only the label
+   SNIFFERS are lax, and this aligns them with the parser.  No CLI writes such a label,
+   so no artifact any build produced is affected.  Add the crafted file to `tests/cli/lib_malformed.sh`'s
+   case table, asserting that every CLI's output for it holds no byte below 0x20 other
+   than newline.
+2. **File names the shell lists are escaped:** a control byte (C0, DEL, and C1 in a
+   decoded name) is shown as `\xNN`, in `/keys`, completion and every message that
+   echoes a path the shell found (not one the user typed).  One helper per port,
+   generated from `SHELL_SPEC` if it can be, so the four agree.
+3. **Test:** `tests/cli/test_shell.sh` gains a directory holding both crafted files and
+   asserts the four transcripts carry no raw escape; a control shows the assertion fires
+   on today's code.
+
+**Version:** PATCH (a malformed file is refused differently; no valid artifact changes).
+
+Status: **DONE v25.0.4** — all four label sniffers apply the parser's 0x20-0x7E rule, so a crafted label is no label and the parser refuses the file; the shell shows a found file name's control bytes as `\xNN` and Tab completion skips such names.  `tests/cli/test_untrusted_label.sh` (new) and `test_shell.sh` §9b hold it; both fail on the previous code.

@@ -21,6 +21,31 @@ refused there, and apt's `python3-highspy` is 1.12.0 against CI's 1.16.1.  With 
   their missing-solver message points to the venv route.  No gate refuses an old version;
   the verdict stays the solver's.
 
+### Security — TODO #479: a peer's PEM label or file name can no longer drive the terminal
+
+Every CLI read a file's PEM label as whatever bytes follow `-----BEGIN `, up to the next
+`-----`, and printed it unescaped in `wrong key type: --pubkey holds '<label>'`.  A public
+key is what a peer sends, so a peer chose those bytes: a label of
+`ESC]0;pwned BEL ESC[2J HPKS PUBLIC KEY` retitled the terminal and cleared the screen in
+all four CLIs, one-shot (found by #477, reproduced byte for byte in each).  The shell's
+`/keys` printed the same labels, and every file name, raw.
+
+- **The label sniffers apply the PEM parser's own rule** in all four ports
+  (`_pem_file_label`, `pem_file_label`, `pemFileLabel`): a label holding a byte outside
+  0x20-0x7E is no label.  Such a file now reaches the parser, which already refused it as
+  `PEM: malformed BEGIN line` without echoing it.  No CLI writes such a label, so no
+  artifact any build produced reads differently.
+- **The shell shows a file name's control bytes as `\xNN`** (C0, DEL, C1 and undecodable
+  bytes; Java shows an undecodable byte as the U+FFFD the JVM already decoded it to), in
+  `/keys` and the guide's "fits" list, and **Tab completion never offers such a name**.
+- **Tests:** `tests/cli/test_untrusted_label.sh` (new, native-interop): in each CLI, a
+  genuine key verifies and a genuine wrong-type key is still refused by the label check,
+  then six commands over four crafted files must exit non-zero and print no control byte.
+  Its detector is shown to fire first.  On the previous code it fails 16 cases, four per
+  CLI.  `tests/cli/test_shell.sh` §9b: no crafted OSC sequence reaches the terminal, a
+  crafted name is listed escaped, a crafted label is `(not a PEM)`, and a genuine key's
+  label is still listed; the first three fail on the previous code in all four shells.
+
 ### Security review — TODO #477: the interactive shell's handling of secrets
 
 A review of all four shells (no shipped code changed).  Three findings, filed as TODOs:

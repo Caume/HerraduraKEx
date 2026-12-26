@@ -492,6 +492,51 @@ static int hs_cmp_str(const void *a, const void *b)
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
 
+/* TODO #479: a file name as the shell prints it.  Each byte of a control
+ * character (C0, DEL, C1) or of an undecodable byte becomes `\xNN`, so a name
+ * another user chose cannot drive the terminal.  The same rule in all four
+ * shells; truncated, never overrun, at cap. */
+static void hs_shown(const char *in, char *out, size_t cap)
+{
+    const unsigned char *s = (const unsigned char *)in;
+    size_t k = 0;
+    if (!cap) return;
+    while (*s) {
+        unsigned c = s[0], cp = c;
+        size_t len = 1;
+        int bad = 0;
+        if (c >= 0x80) {
+            if (c >= 0xC2 && c <= 0xDF) { len = 2; cp = c & 0x1F; }
+            else if (c >= 0xE0 && c <= 0xEF) { len = 3; cp = c & 0x0F; }
+            else if (c >= 0xF0 && c <= 0xF4) { len = 4; cp = c & 0x07; }
+            else bad = 1;
+            for (size_t j = 1; !bad && j < len; j++) {
+                if ((s[j] & 0xC0) != 0x80) bad = 1;
+                else cp = (cp << 6) | (s[j] & 0x3F);
+            }
+            if (!bad && ((len == 3 && cp < 0x800) || (len == 4 && (cp < 0x10000 || cp > 0x10FFFF))
+                         || (cp >= 0xD800 && cp <= 0xDFFF)))
+                bad = 1;
+            if (bad) len = 1;
+        }
+        int esc = bad || cp < 0x20 || (cp >= 0x7F && cp <= 0x9F);
+        if (k + (esc ? 4 * len : len) >= cap) break;
+        for (size_t j = 0; j < len; j++) {
+            if (esc) k += (size_t)snprintf(out + k, cap - k, "\\x%02x", s[j]);
+            else out[k++] = (char)s[j];
+        }
+        s += len;
+    }
+    out[k] = '\0';
+}
+
+static int hs_needs_escape(const char *name)
+{
+    char buf[2048];
+    hs_shown(name, buf, sizeof buf);
+    return strcmp(buf, name) != 0;
+}
+
 static void hs_files(HsCands *c, const char *text, int only_dirs)
 {
     char dir[1024] = ".", base[512];
@@ -508,6 +553,7 @@ static void hs_files(HsCands *c, const char *text, int only_dirs)
     while ((e = readdir(d)) != NULL) {
         if (e->d_name[0] == '.' && base[0] != '.') continue;
         if (strncmp(e->d_name, base, strlen(base)) != 0) continue;
+        if (hs_needs_escape(e->d_name)) continue;      /* TODO #479: never typed in */
         char full[2048], disp[2048];
         snprintf(full, sizeof full, "%s/%s", dir, e->d_name);
         struct stat st;
@@ -884,14 +930,20 @@ static void hs_keys(void)
     char *names[512];
     int n = hs_artifacts(names, 512), w = 0;
     if (!n) { hs_say(HSR_HINT, HS_MSG_KEYS_NONE); return; }
-    for (int i = 0; i < n; i++) { int l = (int)strlen(names[i]); if (l > w) w = l; }
+    char shown[2048];
+    for (int i = 0; i < n; i++) {
+        hs_shown(names[i], shown, sizeof shown);
+        int l = (int)strlen(shown);
+        if (l > w) w = l;
+    }
     for (int i = 0; i < n; i++) {
         char label[128], mark[64] = "";
+        hs_shown(names[i], shown, sizeof shown);
         pem_file_label(names[i], label, sizeof label);
         if (hs_same(hs.key, names[i])) hs_spaint(mark, sizeof mark, HSR_PROMPT, HS_MSG_KEYS_MARK_KEY);
         else if (hs_same(hs.pubkey, names[i]))
             hs_spaint(mark, sizeof mark, HSR_PROMPT, HS_MSG_KEYS_MARK_PUBKEY);
-        hs_say(-1, "  %-*s  %s%s", w, names[i], *label ? label : HS_MSG_KEYS_NOT_PEM, mark);
+        hs_say(-1, "  %-*s  %s%s", w, shown, *label ? label : HS_MSG_KEYS_NOT_PEM, mark);
         free(names[i]);
     }
 }
@@ -985,8 +1037,10 @@ static int hs_guide(const char *cmd, const HkxShellReq *rq, const char *algo, ch
     int n = hs_artifacts(names, 512), nf = 0;
     for (int i = 0; i < n; i++) {
         if (nf < HS_FITS_MAX && hs_accepts_key(cmd, algo, rq->flag, names[i])) {
+            char shown[2048];
+            hs_shown(names[i], shown, sizeof shown);
             if (nf) strncat(fits, ", ", sizeof fits - strlen(fits) - 1);
-            strncat(fits, names[i], sizeof fits - strlen(fits) - 1);
+            strncat(fits, shown, sizeof fits - strlen(fits) - 1);
             nf++;
         }
         free(names[i]);

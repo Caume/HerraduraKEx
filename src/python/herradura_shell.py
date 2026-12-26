@@ -353,6 +353,27 @@ def redact(t):
     return out
 
 
+def shown(name):
+    """A file name as the shell prints it (TODO #479): each byte of a control
+    character (C0, DEL, C1) or of an undecodable byte becomes `\\xNN`, so a
+    name another user chose cannot drive the terminal.  The same rule in all
+    four shells."""
+    out = []
+    for ch in name:
+        o = ord(ch)
+        if 0xDC80 <= o <= 0xDCFF:                 # an undecodable byte (surrogateescape)
+            out.append("\\x%02x" % (o - 0xDC00))
+        elif o < 0x20 or 0x7F <= o <= 0x9F:
+            out.append("".join("\\x%02x" % b for b in ch.encode("utf-8")))
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def needs_escape(name):
+    return shown(name) != name
+
+
 def artifact_names():
     names = set()
     for suf in ARTIFACT_SUFFIXES:
@@ -456,6 +477,8 @@ class Shell:
                 return
             for n in names:
                 if not n.startswith(base) or (n.startswith(".") and not base.startswith(".")):
+                    continue
+                if needs_escape(n):               # TODO #479: never typed into the line
                     continue
                 is_dir = os.path.isdir(os.path.join(d, n))
                 if only_dirs and not is_dir:
@@ -687,7 +710,7 @@ class Shell:
         if not names:
             self.say(MSG['keys_none'], "hint")
             return
-        w = max(len(n) for n in names)
+        w = max(len(shown(n)) for n in names)
 
         def same(a, b):
             return bool(a) and os.path.realpath(a) == os.path.realpath(b)
@@ -695,7 +718,7 @@ class Shell:
             label = self.H._pem_file_label(n) or MSG['keys_not_pem']
             mark = (MSG['keys_mark_key'] if same(self.key, n) else
                     MSG['keys_mark_pubkey'] if same(self.pubkey, n) else "")
-            self.say("  %-*s  %s" % (w, n, label) + self.theme.paint("prompt", mark))
+            self.say("  %-*s  %s" % (w, shown(n), label) + self.theme.paint("prompt", mark))
 
     def slash(self, t):
         c = t[0]
@@ -772,7 +795,7 @@ class Shell:
         fits = [n for n in artifact_names() if self.accepts_key(cmd, algo, flag, n)][:FITS_MAX]
         line = flag + (MSG['guide_hint'] % hint if hint else "")
         if fits:
-            line += MSG['guide_fits'] % ", ".join(fits)
+            line += MSG['guide_fits'] % ", ".join(shown(n) for n in fits)
         self.say(MSG['guide_heading'] % line, "heading")
         return self.ask(MSG['guide_prompt'] % flag) or None
 
