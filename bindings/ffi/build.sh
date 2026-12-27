@@ -10,5 +10,5 @@ case "$(uname -s)" in
     *)      OUT=libherradura_ffi.so;    SHARED_FLAGS="-shared" ;;
 esac
 
-gcc -O2 -fPIC -fvisibility=hidden $SHARED_FLAGS -o "../../bin/$OUT" herradura_shim.c
+"${CC:-gcc}" -O2 -fPIC -fvisibility=hidden $SHARED_FLAGS -o "../../bin/$OUT" herradura_shim.c
 echo "Built bin/$OUT"

@@ -33,7 +33,7 @@ fi
 TESTS_SRC="tests/suite/herradura_tests.s"
 TESTS_BIN="bin/herradura_tests_arm"
 
-ARM_CC="arm-linux-gnueabi-gcc"
+ARM_CC="${ARM_CC:-arm-linux-gnueabi-gcc}"   # TODO #482: overridable
 ARM_SYSROOT_LIB="/usr/arm-linux-gnueabi/lib"
 
 # ── dependency checks ─────────────────────────────────────────────────────────

@@ -36,15 +36,21 @@ BUILD_DIR="/tmp/herr_avr_build"
 
 AVR_FLAGS="-O2 -mmcu=${MCU} -DF_CPU=${F_CPU} -I${ARDUINO_CORE} -I${ARDUINO_VARIANT} -I${DEMO_LIB}"
 
+AVR_CC="${AVR_CC:-avr-gcc}"
+AVR_CXX="${AVR_CXX:-avr-g++}"
+AVR_SIZE="${AVR_SIZE:-avr-size}"
+# TODO #482: each tool comes from the environment when set (make and ./configure
+# pass the ones they found), else the name this script always used.
+
 # ── dependency checks ─────────────────────────────────────────────────────────
-if ! command -v avr-gcc &>/dev/null; then
-    echo "ERROR: avr-gcc not found."
+if ! command -v "${AVR_CC}" &>/dev/null; then
+    echo "ERROR: ${AVR_CC} not found."
     echo "  Install: sudo apt-get install -y gcc-avr"
     exit 1
 fi
 
-if ! command -v avr-g++ &>/dev/null; then
-    echo "ERROR: avr-g++ not found."
+if ! command -v "${AVR_CXX}" &>/dev/null; then
+    echo "ERROR: ${AVR_CXX} not found."
     echo "  Install: sudo apt-get install -y gcc-avr"
     exit 1
 fi
@@ -69,19 +75,19 @@ mkdir -p "${BUILD_DIR}/core"
 echo "  Compiling Arduino core (.c)..."
 for SRC in "${ARDUINO_CORE}"/*.c; do
     BASE="$(basename "${SRC}" .c)"
-    avr-gcc ${AVR_FLAGS} -c -o "${BUILD_DIR}/core/${BASE}.o" "${SRC}"
+    "${AVR_CC}" ${AVR_FLAGS} -c -o "${BUILD_DIR}/core/${BASE}.o" "${SRC}"
 done
 
 echo "  Compiling Arduino core (.cpp)..."
 for SRC in "${ARDUINO_CORE}"/*.cpp; do
     BASE="$(basename "${SRC}" .cpp)"
-    avr-g++ ${AVR_FLAGS} -c -o "${BUILD_DIR}/core/${BASE}.o" "${SRC}"
+    "${AVR_CXX}" ${AVR_FLAGS} -c -o "${BUILD_DIR}/core/${BASE}.o" "${SRC}"
 done
 
 echo "  Assembling Arduino core (.S)..."
 for SRC in "${ARDUINO_CORE}"/*.S; do
     BASE="$(basename "${SRC}" .S)"
-    avr-gcc ${AVR_FLAGS} -x assembler-with-cpp \
+    "${AVR_CC}" ${AVR_FLAGS} -x assembler-with-cpp \
         -c -o "${BUILD_DIR}/core/${BASE}.o" "${SRC}"
 done
 
@@ -101,13 +107,13 @@ build_ino() {
     printf '#include <Arduino.h>\n' > "${WRAPPER}"
     cat "${INO}" >> "${WRAPPER}"
 
-    avr-g++ ${AVR_FLAGS} -c -o "${OBJ}" "${WRAPPER}"
+    "${AVR_CXX}" ${AVR_FLAGS} -c -o "${OBJ}" "${WRAPPER}"
 
     echo "  Linking ${LABEL}..."
-    avr-gcc -mmcu="${MCU}" -o "${ELF}" "${OBJ}" "${CORE_OBJS[@]}"
+    "${AVR_CC}" -mmcu="${MCU}" -o "${ELF}" "${OBJ}" "${CORE_OBJS[@]}"
 
     echo "    -> ${ELF}"
-    avr-size "${ELF}" 2>/dev/null || true
+    "${AVR_SIZE}" "${ELF}" 2>/dev/null || true
     ram_guard "${ELF}" "${LABEL}"
 }
 
@@ -124,7 +130,7 @@ ram_guard() {
     local ELF="$1"
     local LABEL="$2"
     local SIZES DATA BSS FREE
-    SIZES=$(avr-size "${ELF}" | awk 'NR == 2 { print $2, $3 }')
+    SIZES=$("${AVR_SIZE}" "${ELF}" | awk 'NR == 2 { print $2, $3 }')
     read -r DATA BSS <<<"${SIZES}"
     FREE=$(( RAM_BYTES - DATA - BSS ))
     if (( FREE < MIN_STACK_BYTES )); then

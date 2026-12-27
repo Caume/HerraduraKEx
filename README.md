@@ -1,4 +1,4 @@
-# Herradura Cryptographic Suite (v25.0.5)
+# Herradura Cryptographic Suite (v25.1.0)
 
 [![CI](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml/badge.svg)](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml)
 
@@ -126,6 +126,40 @@ The gap narrows for Go because native Go is already compiled; the FFI number the
 ---
 
 # Build & Run Instructions
+
+## make: configure, build, install
+
+On Linux (Ubuntu, Debian, RHEL/Fedora) and compatible Unix systems:
+
+```bash
+./configure                 # finds the toolchains here; --prefix=DIR, --disable-LANG
+make                        # every language it found; says which it skipped, and why
+make lib                    # the libraries (see below)
+sudo make install           # PREFIX=/usr/local by default; DESTDIR stages
+sudo make uninstall         # removes exactly what install wrote
+```
+
+`./configure` is a short POSIX `sh` script, not autoconf. It looks for each tool with
+`command -v` and honours the usual overrides (`CC`, `GO`, `JAVAC`, `PYTHON`, `NASM`,
+`ARM_CC`, `AVR_CC`, ...). For a missing tool it prints this distribution's `apt-get` or
+`dnf` package, and never installs anything. One language: `make c`, `go`, `py`, `java`,
+`asm` (NASM i386), `s` (ARM Thumb-2) or `arduino`. Every output goes under `bin/`, and
+`make install` builds nothing (run `make` and `make lib` first).
+
+`make lib` builds:
+- **C:** `libherradura_ffi.so` plus the headers (the C library itself is header-only);
+  `make install` also writes a `herradurakex.pc` for `pkg-config`.
+- **Java:** `herradurakex.jar`.
+- **Python:** the pip package's wheel, where `setuptools` is installed. Install it with
+  `pip`.
+- **Arduino:** `Herradura32.zip`, for `arduino-cli lib install --zip-path`.
+
+Go programs import the module by path, so Go has no library to install.
+
+`make install` puts the four CLIs in `$PREFIX/bin` as `herradura_c`, `herradura_go`,
+`herradura_py` and `herradura_java`. In a checkout, `bin/herradura_py` and
+`bin/herradura_java` run the Python and Java CLIs in place. The per-language scripts below
+still work on their own: the Makefile runs them.
 
 ## Docker quickstart
 

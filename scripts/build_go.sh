@@ -21,8 +21,11 @@ CLI_BIN="bin/herradura_go"
 mkdir -p bin   # every build output goes under bin/ and nowhere else (TODO #472)
 
 # ── dependency check ──────────────────────────────────────────────────────────
-if ! command -v go &>/dev/null; then
-    echo "ERROR: go not found."
+GO="${GO:-go}"
+# TODO #482: each tool comes from the environment when set (make and ./configure
+# pass the ones they found), else the name this script always used.
+if ! command -v "${GO}" &>/dev/null; then
+    echo "ERROR: ${GO} not found."
     echo "  Install: sudo apt-get install -y golang-go"
     echo "  Or download: https://go.dev/dl/"
     exit 1
@@ -31,18 +34,18 @@ fi
 echo "=== HerraduraKEx v${VERSION} — Go build ==="
 
 echo "  Compiling suite..."
-(cd "${GO_MOD_DIR}" && go build -o "../../${SUITE_BIN}" "$(basename "${SUITE_SRC}")")
+(cd "${GO_MOD_DIR}" && "${GO}" build -o "../../${SUITE_BIN}" "$(basename "${SUITE_SRC}")")
 echo "    -> ${SUITE_BIN}"
 
 echo "  Compiling tests..."
-(cd "${TESTS_DIR}" && go build -o "../../${TESTS_BIN}" herradura_tests.go)
+(cd "${TESTS_DIR}" && "${GO}" build -o "../../${TESTS_BIN}" herradura_tests.go)
 echo "    -> ${TESTS_BIN}"
 
 echo "  Compiling CLI..."
 # The CLI is the package src/go/cli (TODO #469, #472): herradura_cli.go, the shell
 # (herradura_shell.go) and its terminal layer, one herradura_tty_*.go set per
 # platform, chosen by the //go:build tags in those files.
-(cd "${GO_MOD_DIR}" && go build -o "../../${CLI_BIN}" ./cli)
+(cd "${GO_MOD_DIR}" && "${GO}" build -o "../../${CLI_BIN}" ./cli)
 echo "    -> ${CLI_BIN}"
 
 echo ""

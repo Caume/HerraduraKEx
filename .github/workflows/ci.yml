@@ -1516,3 +1516,64 @@ jobs:
             -e HERRADURA_SMOKE_ROUNDS=2 \
             -e HERRADURA_SMOKE_TIME=0.05 \
             herradurakex:ci
+
+  make-build:
+    # TODO #482: ./configure, the Makefile, make lib, install and uninstall, on
+    # the three Linux families the Makefile supports.  tests/build/test_make.sh
+    # works in a scratch copy of the tree, so the checkout stays as checked out
+    # (the layout check after it holds that).  Ubuntu also runs BSD make (bmake)
+    # and the two cross targets; the containers build what their distribution
+    # packages, and configure turns the rest off with a reason the test reads.
+    name: Makefile + configure + install (${{ matrix.os }})
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu
+            image: ''
+          - os: debian
+            image: debian:stable
+          - os: fedora
+            image: fedora:latest
+    steps:
+      # The containers install git BEFORE the checkout: without it the checkout
+      # is a tarball with no .git, and the test copies the tree with git ls-files.
+      - name: Install dependencies (Ubuntu)
+        if: matrix.os == 'ubuntu'
+        timeout-minutes: 20
+        run: |
+          sudo apt-get $APT_RETRY update
+          sudo apt-get $APT_RETRY install -y --no-install-recommends build-essential \
+            golang-go default-jdk-headless python3 python3-setuptools pkg-config bmake \
+            nasm gcc-arm-linux-gnueabi libc6-dev-armel-cross
+
+      - name: Install dependencies (Debian)
+        if: matrix.os == 'debian'
+        timeout-minutes: 20
+        run: |
+          apt-get $APT_RETRY update
+          apt-get $APT_RETRY install -y --no-install-recommends gcc libc6-dev make \
+            golang-go default-jdk-headless python3 python3-setuptools pkg-config git \
+            ca-certificates tar findutils
+
+      - name: Install dependencies (Fedora)
+        if: matrix.os == 'fedora'
+        timeout-minutes: 20
+        run: |
+          dnf -y --setopt=retries=5 --setopt=timeout=60 install gcc make golang \
+            java-devel python3 python3-setuptools pkgconf-pkg-config git \
+            tar findutils
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Trust the checkout (containers run as root)
+        if: matrix.os != 'ubuntu'
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: configure, make all, make lib, install, uninstall, clean
+        run: bash tests/build/test_make.sh
+
+      - name: The test left the checkout untouched
+        run: python3 tools/check_layout.py --after-build

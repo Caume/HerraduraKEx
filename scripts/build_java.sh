@@ -14,5 +14,5 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."   # the repo root: scripts/ is one level 
 
 OUT="bin/java"
 mkdir -p "${OUT}"   # every build output goes under bin/ and nowhere else (TODO #472)
-javac -d "${OUT}" src/java/herradurakex/*.java
+"${JAVAC:-javac}" -d "${OUT}" src/java/herradurakex/*.java   # TODO #482: JAVAC overridable
 echo "Compiled src/java/herradurakex/*.java -> ${OUT}/herradurakex/*.class"

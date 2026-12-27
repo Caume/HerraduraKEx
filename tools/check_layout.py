@@ -26,6 +26,13 @@ Static rules, over `git ls-files` and the build scripts:
       scratch directory under /tmp), after expanding the script's own variables and
       a function's parameters through its call sites.
 
+  (g) TODO #482: every file the Makefile's recipes and ./configure write (a `-o`,
+      `mkdir -p`, `cp` destination, jar, redirect or zip target) is under bin/, a
+      scratch directory, or configure's own config.mk / config.skip;
+  (h) scripts/install.sh, which `make install` / `uninstall` run, writes and removes
+      only under "$DESTDIR": every destination it touches is "$out", and "$out" is
+      only ever "$DESTDIR$dest".
+
 `--after-build` adds the run-time half, for CI to call once a job has built:
 
   (f) the build left no untracked file outside bin/: .gitignore ignores /bin/* and
@@ -49,7 +56,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT_DIRS = {".claude", ".github", "KAT", "Mcp", "SecurityProofsCode", "benchmarks", "bin",
              "bindings", "docs", "scripts", "spec", "src", "tests", "tools"}
 ROOT_FILES = {".dockerignore", ".gitignore", "Dockerfile", "LICENSE", "LICENSE.gpl",
-              "LICENSE.mit", "llms.txt", "pyproject.toml"}          # plus any *.md
+              "LICENSE.mit", "llms.txt", "pyproject.toml",
+              "Makefile", "configure"}                              # plus any *.md (TODO #482)
 DOCS = {"README.md", "CLAUDE.md"}
 LANG_FILES = {
     "c": (".c", ".h"),
@@ -74,6 +82,8 @@ ENTRY_POINTS = [
     "bin/herradura_py", "bin/herradura_java",
 ]
 LAUNCHERS = {"bin/herradura_py", "bin/herradura_java"}
+MAKE_FILES = ["Makefile", "configure"]           # (g)
+INSTALL_SCRIPT = "scripts/install.sh"             # (h)
 BUILD_SCRIPTS = ["scripts/build_c.sh", "scripts/build_c_sanitize.sh", "scripts/build_go.sh",
                  "scripts/build_java.sh", "scripts/build_arm.sh", "scripts/build_asm_i386.sh",
                  "scripts/build_arduino.sh", "bindings/ffi/build.sh"]
@@ -90,7 +100,11 @@ def model():
     for s in BUILD_SCRIPTS:
         p = os.path.join(ROOT, s)
         scripts[s] = open(p, encoding="utf-8").read() if os.path.exists(p) else None
-    return {"files": files, "scripts": scripts}
+    extra = {}
+    for s in MAKE_FILES + [INSTALL_SCRIPT]:
+        p = os.path.join(ROOT, s)
+        extra[s] = open(p, encoding="utf-8").read() if os.path.exists(p) else None
+    return {"files": files, "scripts": scripts, "extra": extra}
 
 
 def check_tree(m):
@@ -198,6 +212,66 @@ def check_scripts(m):
     return errs
 
 
+# (g): what a Makefile recipe or configure line writes.
+WRITES = [re.compile(p) for p in (
+    r'(?:^|\s)-o\s+("[^"]*"|\S+)',          # a compiler output
+    r'\bmkdir\s+-p\s+("[^"]*"|\S+)',       # a directory made
+    r'(?<![-\w])cp\s+\S+\s+("[^"]*"|[^\s&;|]+)',   # a copy's destination (not java -cp)
+    r'\bcfe\s+(\S+)',                       # jar cfe JAR MAIN ...
+    r'(?<![0-9&>-])>\s*("[^"]*"|[^\s&;|)]+)',  # a redirect (not 2>&1, not ->)
+    r'\bZipFile\(sys\.argv\[1\].*\n?.*?(bin/\S+\.zip)',  # never reached by itself
+)]
+WRITE_OK = re.compile(r'^"?(bin(/|"|$)|/dev/null|/tmp/|\$\$?\{?t\b|"\$\$?\{?t\b|\$\$t/|config\.(mk|skip)$|&)')
+
+
+def make_writes(text):
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        for rx in WRITES[:5]:
+            for m in rx.finditer(line):
+                out.append((n, m.group(1)))
+    # The zip target is an argument on a later line of its recipe.
+    for m in re.finditer(r"ZipFile\(sys\.argv\[1\][\s\S]*?'\s*\\?\s*\n\s*(\S+)", text):
+        out.append((text[:m.start(1)].count("\n") + 1, m.group(1)))
+    return out
+
+
+def check_make(m):
+    errs = []
+    for s in MAKE_FILES:
+        text = m["extra"].get(s)
+        if text is None:
+            errs.append(f"(g) {s} is missing")
+            continue
+        found = make_writes(text)
+        if not found:
+            errs.append(f"(g) {s}: no write found -- the checker is stale, not the file")
+        for n, o in found:
+            if not WRITE_OK.match(o):
+                errs.append(f"(g) {s}:{n}: writes {o!r}, which is not under bin/ (TODO #482)")
+    text = m["extra"].get(INSTALL_SCRIPT)
+    if text is None:
+        errs.append(f"(h) {INSTALL_SCRIPT} is missing")
+        return errs
+    for n, line in enumerate(text.splitlines(), 1):
+        code = line.split("#", 1)[0] if not line.lstrip().startswith("#") else ""
+        am = re.search(r'\bout=(\S+)', code)
+        if am and am.group(1) != "$DESTDIR$dest":
+            errs.append(f"(h) {INSTALL_SCRIPT}:{n}: out={am.group(1)}; it may only be $DESTDIR$dest")
+        for dm in re.finditer(r'\b(?:cp\s+"?\S+"?|ln\s+-s\s+"?\S+"?|rm\s+-f|mv\s+-f\s+"?\S+"?|mkdir\s+-p|rmdir)\s+("[^"]*"|\S+)', code):
+            dest = dm.group(1).strip('"')
+            if not (dest.startswith("$out") or dest.startswith("${out")
+                    or dest.startswith("$DESTDIR$") or dest == "$c"):
+                errs.append(f"(h) {INSTALL_SCRIPT}:{n}: touches {dest!r}, outside $DESTDIR")
+        for rm in re.finditer(r'(?<![0-9&])>\s*("[^"]*"|\S+)', code):
+            dest = rm.group(1).strip('"')
+            if not (dest.startswith("$out") or dest.startswith("&") or dest == "/dev/null"):
+                errs.append(f"(h) {INSTALL_SCRIPT}:{n}: writes {dest!r}, outside $DESTDIR")
+    return errs
+
+
 def check_after_build():
     errs = []
     for f in git("ls-files", "--others", "--exclude-standard", "-z").split("\0"):
@@ -208,9 +282,16 @@ def check_after_build():
 
 
 def controls(real):
-    def alt(files=None, scripts=None):
+    def alt(files=None, scripts=None, extra=None):
         return {"files": files if files is not None else list(real["files"]),
-                "scripts": scripts if scripts is not None else dict(real["scripts"])}
+                "scripts": scripts if scripts is not None else dict(real["scripts"]),
+                "extra": extra if extra is not None else dict(real["extra"])}
+
+    def other(name, old, new):
+        d = dict(real["extra"])
+        assert d[name] and old in d[name], (name, old)
+        d[name] = d[name].replace(old, new, 1)
+        return d
 
     def script(name, old, new):
         d = dict(real["scripts"])
@@ -230,10 +311,16 @@ def controls(real):
         ("an output reached through a function parameter", "(e)",
          alt(scripts=script("scripts/build_arduino.sh", 'build_ino "${TESTS_INO}" "${TESTS_ELF}"',
                             'build_ino "${TESTS_INO}" "tests/suite/herradura_tests_avr.elf"'))),
+        ("a Makefile recipe copying outside bin/", "(g)",
+         alt(extra=other("Makefile", '"bin/lib/libherradura_ffi.so.$$v"', '"src/c/libherradura_ffi.so.$$v"'))),
+        ("configure writing outside its two files", "(g)",
+         alt(extra=other("configure", "} > config.mk", "} > src/config.mk"))),
+        ("install.sh writing past $DESTDIR", "(h)",
+         alt(extra=other("scripts/install.sh", "out=$DESTDIR$dest", "out=$dest"))),
     ]
     bad = []
     for what, tag, m in cases:
-        errs = check_tree(m) + check_scripts(m)
+        errs = check_tree(m) + check_scripts(m) + check_make(m)
         if not any(e.startswith(tag) for e in errs):
             bad.append(f"control did not fire: {what} (expected a {tag} failure)")
     return bad
@@ -253,7 +340,7 @@ def control_after_build():
 def main():
     after = "--after-build" in sys.argv[1:]
     real = model()
-    errs = check_tree(real) + check_scripts(real)
+    errs = check_tree(real) + check_scripts(real) + check_make(real)
     bad = controls(real)
     if after:
         bad += control_after_build()
@@ -267,7 +354,8 @@ def main():
     print(f"OK: {len(real['files'])} tracked files in the layout, {len(ENTRY_POINTS)} entry "
           f"points present, {n_out} build outputs in {len(BUILD_SCRIPTS)} scripts all under bin/"
           + ("; the build left nothing untracked outside bin/" if after else "")
-          + f"; {7 + after} controls fired")
+          + f"; the Makefile, configure and install.sh write only under bin/ and $DESTDIR"
+          + f"; {10 + after} controls fired")
     return 0
 
 

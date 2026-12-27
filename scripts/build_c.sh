@@ -24,9 +24,13 @@ CODEC_BIN="bin/codec_selftest_c"
 
 mkdir -p bin   # every build output goes under bin/ and nowhere else (TODO #472)
 
+CC="${CC:-gcc}"
+# TODO #482: each tool comes from the environment when set (make and ./configure
+# pass the ones they found), else the name this script always used.
+
 # ── dependency check ──────────────────────────────────────────────────────────
-if ! command -v gcc &>/dev/null; then
-    echo "ERROR: gcc not found."
+if ! command -v "${CC}" &>/dev/null; then
+    echo "ERROR: ${CC} not found."
     echo "  Install: sudo apt-get install -y gcc"
     exit 1
 fi
@@ -34,19 +38,19 @@ fi
 echo "=== HerraduraKEx v${VERSION} — C build ==="
 
 echo "  Compiling suite..."
-gcc -O2 -o "${SUITE_BIN}" "${SUITE_SRC}"
+"${CC}" -O2 -o "${SUITE_BIN}" "${SUITE_SRC}"
 echo "    -> ${SUITE_BIN}"
 
 echo "  Compiling tests..."
-gcc -O2 -o "${TESTS_BIN}" "${TESTS_SRC}"
+"${CC}" -O2 -o "${TESTS_BIN}" "${TESTS_SRC}"
 echo "    -> ${TESTS_BIN}"
 
 echo "  Compiling CLI..."
-gcc -O2 -o "${CLI_BIN}" "${CLI_SRC}"
+"${CC}" -O2 -o "${CLI_BIN}" "${CLI_SRC}"
 echo "    -> ${CLI_BIN}"
 
 echo "  Compiling codec self-test (TODO #401)..."
-gcc -O2 -o "${CODEC_BIN}" "${CODEC_SRC}"
+"${CC}" -O2 -o "${CODEC_BIN}" "${CODEC_SRC}"
 echo "    -> ${CODEC_BIN}"
 
 echo ""
