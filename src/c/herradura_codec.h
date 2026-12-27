@@ -667,7 +667,13 @@ static int pem_read_file(const char *path, char *label_out,
 static FILE *hkx_fopen_out(const char *path, const char *mode)
 {
 #ifdef _WIN32
-    return fopen(path, mode);
+    /* TODO #484: always binary, or the C runtime writes every \n as \r\n and a
+     * PEM or DER artifact stops matching the other CLIs' bytes.  The 0600 mode and
+     * the link refusal have no equivalent here yet (TODO #486): the Windows
+     * build is experimental until they do. */
+    char m[8];
+    snprintf(m, sizeof m, "%s%s", mode, strchr(mode, 'b') ? "" : "b");
+    return fopen(path, m);
 #else
 #ifdef O_NOFOLLOW
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);

@@ -286,7 +286,7 @@ int main(void)
     BitArray sf_seed_saved = BA_INIT, sf_K_enc_saved = BA_INIT;
     uint8_t  sf_syn_saved[SDF_SYNBYTES];
 
-    urnd = fopen("/dev/urandom", "rb");
+    urnd = hkx_urandom_open();
     if (!urnd) {
         fputs("ERROR: cannot open /dev/urandom\n", stderr);
         return 1;

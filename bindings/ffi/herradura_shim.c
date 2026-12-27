@@ -7,7 +7,8 @@
  * be dlopen'd or linked against directly. This file gives each function a
  * fixed-width byte-buffer signature (32-byte KEYBYTES arrays) and external
  * linkage so it can cross an FFI boundary. Randomness is read from
- * /dev/urandom internally; callers never pass a FILE*.
+ * the system CSPRNG internally (hkx_urandom_open: /dev/urandom, or rand_s on
+ * Windows); callers never pass a FILE*.
  *
  * Scope: the classical v1.4.0 quartet only (HKEX-GF/HSKE/HPKS/HPKE). NL/PQC
  * and Stern-F protocols are out of scope for TODO #137 — see TODO.md.
@@ -18,13 +19,19 @@
 #include "../../src/c/herradura.h"
 #include "herradura_shim.h"
 
+/* A Windows DLL exports only what dllexport marks (TODO #484); visibility
+ * does nothing there. */
+#ifdef _WIN32
+#define HFFI_EXPORT __declspec(dllexport)
+#else
 #define HFFI_EXPORT __attribute__((visibility("default")))
+#endif
 
 static FILE *hffi_urandom(void)
 {
     static __thread FILE *f = NULL;
     if (!f) {
-        f = fopen("/dev/urandom", "rb");
+        f = hkx_urandom_open();
         if (!f) {
             fputs("herradura_shim: could not open /dev/urandom\n", stderr);
         }

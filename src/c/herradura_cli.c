@@ -1086,7 +1086,7 @@ static void encrypt_pem_text_to_file(const char *pem_text, const char *passphras
     size_t pt_len = strlen(pem_text);
     uint8_t salt[PBKDF2_SALT_BYTES], keyb[32], tag[32];
     BitArray key = BA_INIT, nonce = BA_INIT;
-    FILE *urnd = fopen("/dev/urandom", "rb");
+    FILE *urnd = hkx_urandom_open();
     if (!urnd) die("cannot open /dev/urandom");
     if (fread(salt, 1, PBKDF2_SALT_BYTES, urnd) != (size_t)PBKDF2_SALT_BYTES)
         die("cannot read /dev/urandom");
@@ -2236,7 +2236,7 @@ static void cmd_genpkey(int argc, char **argv)
     const char *bits_arg = get_arg(argc, argv, "--bits");
     const int pbits = resolve_key_params(algo, bits_arg, get_arg(argc, argv, "--level"));
 
-    FILE *urnd = fopen("/dev/urandom", "rb");
+    FILE *urnd = hkx_urandom_open();
     if (!urnd) die("cannot open /dev/urandom");
 
     /* Classical GF key: (priv, pub=g^priv, n) */
@@ -3287,7 +3287,7 @@ static void cmd_kex(int argc, char **argv)
     } else if (kdf && strcmp(kdf, "hfscx-256") != 0)
         dief("kex: unsupported --kdf value: %s (choices: none, hfscx-256, sp800227)", kdf);
 
-    FILE *urnd = fopen("/dev/urandom", "rb");
+    FILE *urnd = hkx_urandom_open();
     if (!urnd) die("cannot open /dev/urandom");
 
     /* ── HKEX-GF ─── */
@@ -4575,7 +4575,7 @@ static void cmd_enc(int argc, char **argv)
         BitArray K = BA_INIT, N_nonce = BA_INIT;
         load_sym_key(&K, key_path, dplex_v3 ? "enc hske-duplex3" : "enc hske-duplex");
         const char *ad = get_arg(argc, argv, "--ad");
-        FILE *urnd = fopen("/dev/urandom", "rb");
+        FILE *urnd = hkx_urandom_open();
         if (!urnd) die("cannot open /dev/urandom");
         ba_rand(&N_nonce, urnd);
         fclose(urnd);
@@ -4675,7 +4675,7 @@ static void cmd_enc(int argc, char **argv)
             BitArray N_nonce = BA_INIT;
             ba_zero_w(&N_nonce, aead ? KEYBITS : (int)key_nbits);
             {
-                FILE *urnd = fopen("/dev/urandom", "rb");
+                FILE *urnd = hkx_urandom_open();
                 if (!urnd) die("cannot open /dev/urandom");
                 ba_rand(&N_nonce, urnd);
                 fclose(urnd);
@@ -4748,7 +4748,7 @@ static void cmd_enc(int argc, char **argv)
                    holds the key to 256 bits. */
                 BitArray N_nonce = BA_INIT;
                 uint8_t ct_buf[KEYBYTES], tag[32];
-                FILE *urnd = fopen("/dev/urandom", "rb");
+                FILE *urnd = hkx_urandom_open();
                 if (!urnd) die("cannot open /dev/urandom");
                 ba_rand(&N_nonce, urnd);
                 fclose(urnd);
@@ -4802,7 +4802,7 @@ static void cmd_enc(int argc, char **argv)
             die("enc: public key is the GF(2^n)* identity/zero element "
                 "(rejected: degenerate key)");
 
-        FILE *urnd = fopen("/dev/urandom", "rb");
+        FILE *urnd = hkx_urandom_open();
         if (!urnd) die("cannot open /dev/urandom");
         /* r is ours to choose, so for hpke-nl resample past the ~2^-96 short-arc
          * weak-key class (TODO #168, #354) rather than failing an honest encryption. */
@@ -4848,7 +4848,7 @@ static void cmd_enc(int argc, char **argv)
         }
         pem_key_free(&pub_k);
 
-        FILE *urnd = fopen("/dev/urandom", "rb");
+        FILE *urnd = hkx_urandom_open();
         if (!urnd) die("cannot open /dev/urandom");
         uint8_t seed_bytes[KEYBYTES];
         if (fread(seed_bytes, 1, KEYBYTES, urnd) != KEYBYTES) die("urandom read failed");
@@ -4889,7 +4889,7 @@ static void cmd_enc(int argc, char **argv)
         der_right_align(pk, RNL_KEM_SEEDBYTES, pub_k.vals[0], pub_k.vlens[0]);
         der_right_align(pk + RNL_KEM_SEEDBYTES, RNL_KEM_UBYTES, pub_k.vals[1], pub_k.vlens[1]);
         pem_key_free(&pub_k);
-        FILE *urnd = fopen("/dev/urandom", "rb");
+        FILE *urnd = hkx_urandom_open();
         if (!urnd) die("cannot open /dev/urandom");
         rnl_kem_encap(ctb, K, pk, urnd);
         fclose(urnd);
@@ -5484,7 +5484,7 @@ static void cmd_threshold_commit(int argc, char **argv)
     BitArray priv = BA_INIT, pub = BA_INIT;
     load_hpks_priv_for_threshold(key_path, &priv, &pub);  /* nbits always 256 */
 
-    FILE *urnd = fopen("/dev/urandom", "rb");
+    FILE *urnd = hkx_urandom_open();
     if (!urnd) die("cannot open /dev/urandom");
     BitArray k_1 = BA_INIT, k_2 = BA_INIT, R_1 = BA_INIT, R_2 = BA_INIT;
     ba_rand(&k_1, urnd);
@@ -6027,7 +6027,7 @@ static void cmd_sign(int argc, char **argv)
 
     /* nl-zkboo uses raw binary PEM — handle before pem_key_load. */
     if (strcmp(algo, "nl-zkboo") == 0) {
-        FILE *urnd2 = fopen("/dev/urandom", "rb");
+        FILE *urnd2 = hkx_urandom_open();
         if (!urnd2) die("cannot open /dev/urandom");
         size_t kblen;
         uint8_t *kbody = zkp_raw_pem_read(key_path, PEM_ZKP_NL_PRIV, &kblen);
@@ -6060,7 +6060,7 @@ static void cmd_sign(int argc, char **argv)
 
     /* nl-zkbpp: ZKB++ compact encoding of the same ZKP-NL statement */
     if (strcmp(algo, "nl-zkbpp") == 0) {
-        FILE *urnd2 = fopen("/dev/urandom", "rb");
+        FILE *urnd2 = hkx_urandom_open();
         if (!urnd2) die("cannot open /dev/urandom");
         size_t kblen;
         uint8_t *kbody = zkp_raw_pem_read(key_path, PEM_ZKP_NL_PRIV, &kblen);
@@ -6092,7 +6092,7 @@ static void cmd_sign(int argc, char **argv)
     PemKey priv_k;
     pem_key_load(&priv_k, key_path);
 
-    FILE *urnd = fopen("/dev/urandom", "rb");
+    FILE *urnd = hkx_urandom_open();
     if (!urnd) die("cannot open /dev/urandom");
 
     if (strcmp(algo, "hpks") == 0 || strcmp(algo, "hpks-nl") == 0) {
@@ -6664,7 +6664,7 @@ static void cmd_encfile(int argc, char **argv)
     uint8_t *plaintext = read_binary_file(in_path, &plaintext_len);
 
     /* Generate nonce */
-    FILE *urnd = fopen("/dev/urandom", "rb");
+    FILE *urnd = hkx_urandom_open();
     if (!urnd) die("cannot open /dev/urandom");
     uint8_t nonce_bytes[32];
     if (fread(nonce_bytes, 1, 32, urnd) != 32) die("urandom read failed");
@@ -6935,7 +6935,7 @@ static void cmd_oprf_blind(int argc, char **argv)
     if (!gf_width_ok(n))
         dievf("oprf-blind: --bits must be 32, 64, 128 or 256, got %d", n);
 
-    FILE *urnd = fopen("/dev/urandom", "rb");
+    FILE *urnd = hkx_urandom_open();
     if (!urnd) die("cannot open /dev/urandom");
 
     size_t in_len;
@@ -7095,7 +7095,7 @@ static void cmd_pake_register(int argc, char **argv)
     oprf_item(&oprf_k, &kpem, 0);   /* TODO #385: at the key's width */
     pem_key_free(&kpem);
 
-    FILE *urnd = fopen("/dev/urandom", "rb");
+    FILE *urnd = hkx_urandom_open();
     if (!urnd) die("cannot open /dev/urandom");
 
     HpakeRecord rec;
@@ -7136,7 +7136,7 @@ static void cmd_pake_demo(int argc, char **argv)
     pem_key_free(&kpem);
 
     const char *pw = pw_arg ? pw_arg : "demo-password";
-    FILE *urnd = fopen("/dev/urandom", "rb");
+    FILE *urnd = hkx_urandom_open();
     if (!urnd) die("cannot open /dev/urandom");
 
     HpakeRecord rec;
@@ -7362,7 +7362,7 @@ static void cmd_cred_issue(int argc, char **argv)
         stern_l_field(le, &issuer_k, 0, issuer_n);
         stern_l_field(lseed, &issuer_k, 1, issuer_n);
         pem_key_free(&issuer_k);
-        FILE *urnd = fopen("/dev/urandom", "rb");
+        FILE *urnd = hkx_urandom_open();
         if (!urnd) die("cannot open /dev/urandom");
         stern_l_sig_alloc(&lsig, issuer_n,
                           rounds_arg(argc, argv, "--rounds", "cred-issue", SDF_PRODUCTION_ROUNDS));
@@ -7377,7 +7377,7 @@ static void cmd_cred_issue(int argc, char **argv)
     ba_from_ra_n(&issuer_seed_ba, issuer_k.vals[1], issuer_k.vlens[1], issuer_n);
     pem_key_free(&issuer_k);
 
-    FILE *urnd = fopen("/dev/urandom", "rb");
+    FILE *urnd = hkx_urandom_open();
     if (!urnd) die("cannot open /dev/urandom");
 
     /* --rounds selects the credential signature's Fiat-Shamir round count,
@@ -7423,7 +7423,7 @@ static void cmd_cred_prove(int argc, char **argv)
     const uint8_t *msg     = msg_arg ? (const uint8_t *)msg_arg : (const uint8_t *)"";
     size_t          msg_len = msg_arg ? strlen(msg_arg) : 0;
 
-    FILE *urnd = fopen("/dev/urandom", "rb");
+    FILE *urnd = hkx_urandom_open();
     if (!urnd) die("cannot open /dev/urandom");
 
     HcredProof proof;
@@ -7612,6 +7612,9 @@ static void usage_to(FILE *out, int code)
     fputs("Usage: herradura_c <command> [options]\n"
           "       herradura_c shell   (or no arguments, on a terminal: the interactive shell)\n"
           "\n", out);
+#ifdef _WIN32
+    fputs("NOTE: experimental Windows build: keys and secrets are not yet written owner-only, and a link is not refused (TODO #486)\n\n", out);   /* TODO #484 */
+#endif
     fputs(HKX_HELP_SYNOPSIS, out);
     fputs(
 "\n"
@@ -7771,6 +7774,12 @@ static int hkx_oneshot(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
+    /* TODO #484: stdin and stdout carry binary artifacts (`--in -`, `--out -`);
+     * in the C runtime's default text mode they would turn \n into \r\n. */
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
     /* TODO #468: a bare call starts the shell only when stdin AND stdout are
      * terminals.  Otherwise it prints the usage on stderr and exits 2, as the
      * Python CLI does (it printed on stdout and exited 0 before v24.1.0).

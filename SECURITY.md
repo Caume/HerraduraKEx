@@ -150,6 +150,39 @@ memory until the session ends; end the session to release it.  A session run und
 debugger, or one whose memory is swapped to an unencrypted disk, is outside this
 document's threat model.
 
+## Windows builds (experimental)
+
+`make windows` cross-builds Windows executables from Linux with mingw-w64
+(TODO #484); there is no native Windows build.  These builds are
+**experimental**, and `herradura_c.exe --help` and `herradura_go.exe --help`
+say so.  What holds on Windows, and what does not yet:
+
+- **Randomness holds.**  The C build reads the system CSPRNG (`rand_s`, the C
+  runtime's interface to RtlGenRandom) through the same `FILE *` handle every C
+  draw already uses, and fails closed on a short read, as on Linux.  Go, Python
+  and Java use their own CSPRNG on every platform.
+- **Artifacts are byte-exact.**  The C CLI writes every file and stdout in
+  binary mode, so no `\n` becomes `\r\n`; CI checks the `.exe` against pinned
+  `KAT/pem` artifacts under wine.
+- **The C and Go executables refuse a typed secret.**  They have no echo-off
+  prompt on Windows, so a passphrase or password flag without a value is
+  refused there, as it is off a terminal on Linux; give it as `--FLAG-file`.
+  The Python and Java CLIs prompt with echo off, as on Linux (`getpass`,
+  `Console.readPassword`).
+- **Files are not yet written owner-only, and links are not refused.**  On
+  Linux every CLI creates keys and secrets 0600 and refuses to write through a
+  symbolic link as the last path component (TODO #395, #417).  NTFS has
+  ACLs instead of modes, and both symbolic links and junctions: a file a
+  Windows build writes takes the ACL its directory passes down, and a link in
+  its place is followed.  The strict readers of the one-time state (`.idx`,
+  the threshold nonce; TODO #419, #461) check for a regular file, but on
+  Windows that check follows a link.  TODO #486 holds the design that closes
+  this: an owner-only DACL set at creation, the last component opened as a
+  reparse point and refused if it is one, and the readers judging the opened
+  handle.  Until it is done, keep keys made by a Windows build in a directory
+  only you can read, and treat the build as a way to try the suite, not to
+  hold long-term keys.
+
 ## Side-Channel Posture
 
 Timing and other physical side channels are audited **only in the C implementation**, and

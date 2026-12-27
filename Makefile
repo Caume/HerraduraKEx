@@ -6,6 +6,10 @@
 #   make c go py java asm s arduino     one language (i386 = asm, arm = s)
 #   make lib             the libraries: lib-c lib-go lib-py lib-java lib-arduino
 #   make check           each built harness, at small caps
+#   make windows         Windows executables, cross-built with mingw-w64 into
+#                        bin/windows/ (TODO #484; EXPERIMENTAL, TODO #486);
+#                        not part of `make all`
+#   make dist-windows    zips bin/windows/ for copying to Windows
 #   make install         copies what make / make lib built (builds nothing);
 #   make uninstall       PREFIX (/usr/local), BINDIR, LIBDIR, INCLUDEDIR,
 #                        DATADIR, DESTDIR as in GNU makefiles
@@ -41,6 +45,7 @@ AVR_CC ?= avr-gcc
 AVR_CXX ?= avr-g++
 AVR_SIZE ?= avr-size
 ARDUINO_HW ?=
+MINGW_CC ?= x86_64-w64-mingw32-gcc
 BASH ?= bash
 SH ?= /bin/sh
 ENABLED ?= c go py java asm s arduino
@@ -135,6 +140,24 @@ lib-arduino:
 	 for d, _, fs in sorted(os.walk(os.path.join(root, "Herradura32"))) for f in sorted(fs)]; z.close()' \
 	bin/arduino/Herradura32.zip && echo "  -> bin/arduino/Herradura32.zip"
 
+# ── Windows, cross-built (TODO #484) ─────────────────────────────────────────
+# Only from Linux tools (a Linux VM on Windows included): scripts/build_windows.sh
+# is the one definition of the build, and writes only under bin/windows/.  The
+# Java launcher needs the jar, so a Java toolchain builds it first.
+windows:
+	@case " $(ENABLED) " in *" java "*) $(MAKE) lib-java ;; esac
+	MINGW_CC="$(MINGW_CC)" GO="$(GO)" $(BASH) scripts/build_windows.sh
+
+dist-windows:
+	@test -f bin/windows/herradura_c.exe || { echo "make dist-windows: run make windows first" >&2; exit 1; }
+	@v="$(VERSION)"; [ -n "$$v" ] || v=$$($(VERSION_CMD)); mkdir -p bin/dist && \
+	o=bin/dist/herradurakex-$$v-windows-x86_64.zip && \
+	$(PYTHON) -c 'import os, sys, zipfile; out, top = sys.argv[1], sys.argv[2]; \
+	z = zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED); \
+	[z.write(os.path.join(d, f), os.path.join(top, os.path.relpath(os.path.join(d, f), "bin/windows"))) \
+	 for d, _, fs in sorted(os.walk("bin/windows")) for f in sorted(fs)]; z.close()' \
+	"$$o" "herradurakex-$$v-windows-x86_64" && echo "  -> $$o"
+
 # ── check, install ──────────────────────────────────────────────────────────
 check:
 	@for l in $(ENABLED); do \
@@ -170,4 +193,5 @@ distclean: clean
 	rm -f config.mk config.skip
 
 .PHONY: all build-enabled c go py java asm i386 s arm arduino lib lib-c lib-go \
-	lib-java lib-py lib-arduino check install uninstall clean distclean
+	lib-java lib-py lib-arduino windows dist-windows check install uninstall \
+	clean distclean

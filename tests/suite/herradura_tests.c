@@ -4671,7 +4671,7 @@ static void test_accumulator_correctness(void)
 /* [26] Masked HSKE (78.H) GF(2)-linearity masking correctness */
 static void test_masked_hske(void)
 {
-    FILE *urnd = fopen("/dev/urandom", "rb");
+    FILE *urnd = hkx_urandom_open();
     int n, ok_rt = 0, ok_lin = 0, N;
     printf("[26] Masked HSKE (78.H) — GF(2)-linearity masking  [NEW]\n");
     N = TEST_ROUNDS(200);
@@ -4767,7 +4767,7 @@ static void test_hske_nl_aead(void)
         0x48,0x14,0x3d,0x2c,0x15,0x87,0xe6,0x42,0xcc,0x25,0xf7,0x92,
         0x48,0xde,0xe1,0x17,0x5a,0xf3,0x3a,0xf6
     };
-    FILE *urnd = fopen("/dev/urandom", "rb");
+    FILE *urnd = hkx_urandom_open();
     BitArray key = BA_INIT, nonce = BA_INIT, bad_key = BA_INIT, bad_nonce = BA_INIT;
     uint8_t ct[128], tag[32], rec[128], pt[128], ad[17], bad[128];
     uint8_t ct3[128], tag3[32];
@@ -5671,7 +5671,7 @@ int main(int argc, char *argv[])
         }
     }
 
-    urnd_fp = fopen("/dev/urandom", "rb");
+    urnd_fp = hkx_urandom_open();
     if (!urnd_fp) {
         fputs("ERROR: cannot open /dev/urandom\n", stderr);
         return 1;

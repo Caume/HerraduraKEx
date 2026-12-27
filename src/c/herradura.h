@@ -48,11 +48,57 @@
  * There, the wipe calls memset through a volatile function pointer, which the
  * compiler cannot prove is memset and so cannot drop as a dead store (the
  * OPENSSL_cleanse technique).  CI's macos job builds and runs it; defining
- * HKX_PORTABLE_BZERO forces the same path on any other system, to test it there. */
-#if defined(__APPLE__) || defined(HKX_PORTABLE_BZERO)
+ * HKX_PORTABLE_BZERO forces the same path on any other system, to test it there.
+ * Windows (mingw-w64, TODO #484) has no explicit_bzero either and takes the same
+ * path, which keeps <windows.h> and its macros out of this header. */
+#if defined(__APPLE__) || defined(_WIN32) || defined(HKX_PORTABLE_BZERO)
 static void *(*const volatile hkx_memset_v)(void *, int, size_t) = memset;
 static inline void hkx_explicit_bzero(void *p, size_t n) { hkx_memset_v(p, 0, n); }
 #  define explicit_bzero hkx_explicit_bzero
+#endif
+
+/* The system CSPRNG as a FILE * (TODO #484).  Every C draw is an fread from a
+ * handle this returns, so each port of the suite keeps one entropy path.  On
+ * POSIX it is /dev/urandom.  Windows has no such device: there the handle is the
+ * read end of a pipe that a thread fills from rand_s, the C runtime's interface
+ * to RtlGenRandom (the system CSPRNG), using only C-runtime calls so that
+ * <windows.h> stays out of this header.  If rand_s ever fails, the thread
+ * closes the pipe: the reader sees a short read, which every caller already
+ * treats as fatal, so no draw proceeds on partial entropy.  The pipe is not
+ * inherited by child processes. */
+#ifdef _WIN32
+#  include <io.h>
+#  include <fcntl.h>
+#  include <process.h>
+int __cdecl rand_s(unsigned int *r);
+static void __cdecl hkx_rng_pump(void *arg)
+{
+    int fd = (int)(intptr_t)arg;
+    unsigned int w[256];
+    for (;;) {
+        size_t i;
+        for (i = 0; i < sizeof w / sizeof w[0]; i++)
+            if (rand_s(&w[i]) != 0) break;
+        if (i != sizeof w / sizeof w[0]) break;
+        if (_write(fd, w, (unsigned)sizeof w) != (int)sizeof w) break;
+    }
+    explicit_bzero(w, sizeof w);
+    _close(fd);
+}
+static FILE *hkx_urandom_open(void)
+{
+    int fds[2];
+    if (_pipe(fds, 65536, _O_BINARY | _O_NOINHERIT) != 0) return NULL;
+    if (_beginthread(hkx_rng_pump, 0, (void *)(intptr_t)fds[1]) == (uintptr_t)-1) {
+        _close(fds[0]); _close(fds[1]);
+        return NULL;
+    }
+    FILE *f = _fdopen(fds[0], "rb");
+    if (!f) _close(fds[0]);          /* the pump's next write fails; it exits */
+    return f;
+}
+#else
+static FILE *hkx_urandom_open(void) { return fopen("/dev/urandom", "rb"); }
 #endif
 
 /* ─────────────────────────────────────────────────────────────────────────────

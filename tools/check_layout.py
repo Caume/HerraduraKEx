@@ -86,7 +86,7 @@ MAKE_FILES = ["Makefile", "configure"]           # (g)
 INSTALL_SCRIPT = "scripts/install.sh"             # (h)
 BUILD_SCRIPTS = ["scripts/build_c.sh", "scripts/build_c_sanitize.sh", "scripts/build_go.sh",
                  "scripts/build_java.sh", "scripts/build_arm.sh", "scripts/build_asm_i386.sh",
-                 "scripts/build_arduino.sh", "bindings/ffi/build.sh"]
+                 "scripts/build_arduino.sh", "bindings/ffi/build.sh", "scripts/build_windows.sh"]
 
 
 def git(*args):
