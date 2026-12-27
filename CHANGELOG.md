@@ -21,7 +21,10 @@ All notable changes to the Herradura Cryptographic Suite are documented here.
   (`.so.V` elsewhere).  `make install` sets its install name to the installed path,
   never the `DESTDIR` one, and re-signs it ad hoc, since changing the name breaks the
   linker's signature and Apple silicon refuses to load an unsigned library.  A program
-  linked against it runs with no `DYLD_LIBRARY_PATH`.
+  linked against it runs with no `DYLD_LIBRARY_PATH`.  The library is linked with
+  `-headerpad_max_install_names`: without it the header has no room for a longer
+  name, and `install_name_tool` refused CI's temporary `PREFIX`.  A failed install
+  also removes its temporary file now, instead of leaving it beside the target.
 - **configure:**
   - looks in Homebrew's `/opt/homebrew` and `/usr/local`, even when they aren't on
     `PATH`, and prints `brew install` hints;

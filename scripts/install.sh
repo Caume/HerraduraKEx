@@ -131,7 +131,7 @@ case $mode in
                     gen-py)   launcher_py > "$out.tmp.$$" && chmod 755 "$out.tmp.$$" && mv -f "$out.tmp.$$" "$out" ;;
                     gen-java) launcher_java > "$out.tmp.$$" && chmod 755 "$out.tmp.$$" && mv -f "$out.tmp.$$" "$out" ;;
                     gen-pc)   pc > "$out.tmp.$$" && chmod 644 "$out.tmp.$$" && mv -f "$out.tmp.$$" "$out" ;;
-                esac || { echo "install: cannot write $out" >&2; exit 1; }
+                esac || { rm -f "$out.tmp.$$"; echo "install: cannot write $out" >&2; exit 1; }
                 echo "  install $dest"
                 n=$((n + 1))
             done
