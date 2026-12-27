@@ -130,7 +130,7 @@ JAVAC=$(find_tool JAVAC javac)
 JAR=$(find_tool JAR jar)
 JAVA=$(find_tool JAVA java)
 if [ -z "$JAVAC" ] || [ -z "$JAR" ] || [ -z "$JAVA" ]; then
-    off java "a JDK (javac, jar, java) not found; $(hint default-jdk-headless java-21-openjdk-devel)"
+    off java "a JDK (javac, jar, java) not found; $(hint default-jdk-headless java-devel)"
 else ON="$ON java"; fi
 
 NASM=$(find_tool NASM nasm)

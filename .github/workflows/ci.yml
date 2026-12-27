@@ -1563,7 +1563,7 @@ jobs:
         timeout-minutes: 20
         run: |
           dnf -y --setopt=retries=5 --setopt=timeout=60 install gcc make golang \
-            java-21-openjdk-devel python3 python3-setuptools pkgconf-pkg-config git \
+            java-devel python3 python3-setuptools pkgconf-pkg-config git \
             tar findutils
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
