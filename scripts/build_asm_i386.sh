@@ -36,8 +36,11 @@ TESTS_OBJ="/tmp/herr_tests32.o"
 TESTS_BIN="bin/herradura_tests_i386"
 
 # ── dependency checks ─────────────────────────────────────────────────────────
-if ! command -v nasm &>/dev/null; then
-    echo "ERROR: nasm not found."
+NASM="${NASM:-nasm}"
+# TODO #482: each tool comes from the environment when set (make and ./configure
+# pass the ones they found), else the name this script always used.
+if ! command -v "${NASM}" &>/dev/null; then
+    echo "ERROR: ${NASM} not found."
     echo "  Install: sudo apt-get install -y nasm"
     exit 1
 fi
@@ -64,7 +67,8 @@ find_i386_linker() {
     return 1
 }
 
-if ! LD=$(find_i386_linker); then
+if [ -n "${I386_LD:-}" ]; then LD="${I386_LD}"   # TODO #482: configure found it
+elif ! LD=$(find_i386_linker); then
     echo "ERROR: no linker with elf_i386 emulation found."
     echo "  x86_64 host : sudo apt-get install -y binutils"
     echo "  ARM64 host  : sudo apt-get install -y binutils-x86-64-linux-gnu"
@@ -96,14 +100,14 @@ mkdir -p "${DEMO_BIN_DIR}"   # every build output goes under bin/ (TODO #472)
 echo "  Assembling ${#DEMO_SRCS[@]} demos..."
 for SRC in "${DEMO_SRCS[@]}"; do
     BIN="${DEMO_BIN_DIR}/$(basename "${SRC}" .asm)_i386"
-    nasm -f elf32 -i "${DEMO_DIR}/" "${SRC}" -o "${DEMO_OBJ}"
+    "${NASM}" -f elf32 -i "${DEMO_DIR}/" "${SRC}" -o "${DEMO_OBJ}"
     ${LD} -m elf_i386 -o "${BIN}" "${DEMO_OBJ}"
     echo "    -> ${BIN}"
 done
 rm -f "${DEMO_OBJ}"
 
 echo "  Assembling tests..."
-nasm -f elf32 "${TESTS_SRC}" -o "${TESTS_OBJ}"
+"${NASM}" -f elf32 "${TESTS_SRC}" -o "${TESTS_OBJ}"
 ${LD} -m elf_i386 -o "${TESTS_BIN}" "${TESTS_OBJ}"
 rm -f "${TESTS_OBJ}"
 echo "    -> ${TESTS_BIN}"

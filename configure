@@ -1,0 +1,208 @@
+#!/bin/sh
+# configure -- find the toolchains this machine has and write config.mk for the
+# Makefile (TODO #482).  Hand-written POSIX sh, not autoconf: the project has no
+# third-party dependency, and this must not add one.
+#
+#   ./configure [--prefix=DIR] [--bindir=DIR] [--libdir=DIR] [--includedir=DIR]
+#               [--datadir=DIR] [--enable-LANG] [--disable-LANG]
+#   LANG: c go py java asm s arduino
+#
+# Each tool is found with `command -v`, and the usual variables override it:
+# CC, GO, JAVAC, JAR, JAVA, PYTHON, NASM, I386_LD, ARM_CC, AVR_CC, AVR_CXX,
+# AVR_SIZE.  A language whose tools are missing is turned off, with the reason
+# and the install command for this distribution (read from /etc/os-release);
+# --enable-LANG makes that an error instead.  configure never installs anything.
+#
+# Writes config.mk (read by the Makefile) and config.skip (one line per language
+# turned off, which `make all` prints).  Both are removed by `make distclean`.
+
+set -u
+cd "$(dirname "$0")" || exit 1
+
+LANGS="c go py java asm s arduino"
+prefix=/usr/local
+bindir= libdir= includedir= datadir=
+want_on= want_off=
+
+usage() {
+    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+    exit "${1:-0}"
+}
+
+is_lang() {
+    case " $LANGS " in *" $1 "*) return 0 ;; esac
+    return 1
+}
+
+for arg in "$@"; do
+    case $arg in
+        --prefix=*)     prefix=${arg#*=} ;;
+        --bindir=*)     bindir=${arg#*=} ;;
+        --libdir=*)     libdir=${arg#*=} ;;
+        --includedir=*) includedir=${arg#*=} ;;
+        --datadir=*)    datadir=${arg#*=} ;;
+        --enable-*)     l=${arg#--enable-}; is_lang "$l" || { echo "configure: unknown language: $l" >&2; exit 2; }
+                        want_on="$want_on $l" ;;
+        --disable-*)    l=${arg#--disable-}; is_lang "$l" || { echo "configure: unknown language: $l" >&2; exit 2; }
+                        want_off="$want_off $l" ;;
+        -h|--help)      usage 0 ;;
+        *)              echo "configure: unknown option: $arg" >&2; usage 2 >&2 ;;
+    esac
+done
+case $prefix in /*) ;; *) echo "configure: --prefix must be an absolute path: $prefix" >&2; exit 2 ;; esac
+bindir_given=$bindir libdir_given=$libdir includedir_given=$includedir datadir_given=$datadir
+: "${bindir:=$prefix/bin}" "${libdir:=$prefix/lib}" "${includedir:=$prefix/include}" "${datadir:=$prefix/share}"
+
+VERSION=$(sed -n '1s/.*(v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)).*/\1/p' README.md)
+[ -n "$VERSION" ] || { echo "configure: no version on README.md's title line" >&2; exit 1; }
+
+# ── the distribution, for install hints ──────────────────────────────────────
+family=
+if [ -r /etc/os-release ]; then
+    ids=$(. /etc/os-release 2>/dev/null; echo "${ID:-} ${ID_LIKE:-}")
+    case " $ids " in
+        *" debian "*|*" ubuntu "*)                       family=apt ;;
+        *" rhel "*|*" fedora "*|*" centos "*|*" rocky "*|*" almalinux "*) family=dnf ;;
+    esac
+fi
+
+# hint DEBIAN_PACKAGES RHEL_PACKAGES: the install command for this machine.  An
+# empty RHEL list means that distribution does not package the tool.
+hint() {
+    case $family in
+        apt) echo "sudo apt-get install -y $1" ;;
+        dnf) if [ -n "$2" ]; then echo "sudo dnf install -y $2"
+             else echo "not packaged here; set the tool's variable to one you built"; fi ;;
+        *)   echo "install it (Debian/Ubuntu: $1${2:+; RHEL/Fedora: $2})" ;;
+    esac
+}
+
+# find VAR DEFAULT...: VAR's value if set, else the first DEFAULT on PATH.
+# Prints the tool's path (or the name given in VAR); empty when none is found.
+find_tool() {
+    var=$1; shift
+    eval "val=\${$var:-}"
+    if [ -n "$val" ]; then
+        command -v "$val" 2>/dev/null || true
+        return
+    fi
+    for t in "$@"; do
+        p=$(command -v "$t" 2>/dev/null) && { echo "$p"; return; }
+    done
+}
+
+# version_ge A B: A >= B, both dotted numbers.
+version_ge() {
+    [ "$(printf '%s\n%s\n' "$2" "$1" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$2" ]
+}
+
+ON= SKIP=
+off() {   # off LANG REASON
+    SKIP="$SKIP$1: $2
+"
+}
+
+# ── each language ────────────────────────────────────────────────────────────
+CC=$(find_tool CC cc gcc clang)
+if [ -z "$CC" ]; then off c "no C compiler (cc, gcc or clang; or set CC); $(hint gcc gcc)"
+else ON="$ON c"; fi
+
+GO=$(find_tool GO go)
+GO_MIN=$(sed -n 's/^go \([0-9][0-9.]*\).*/\1/p' src/go/go.mod)
+if [ -z "$GO" ]; then off go "go not found; $(hint golang-go golang)"
+else
+    gv=$("$GO" env GOVERSION 2>/dev/null | sed 's/^go//; s/[^0-9.].*//')
+    if [ -z "$gv" ] || ! version_ge "$gv" "$GO_MIN"; then off go "Go ${gv:-?} is older than go.mod's $GO_MIN; $(hint golang-go golang)"
+    else ON="$ON go"; fi
+fi
+
+PYTHON=$(find_tool PYTHON python3)
+HAVE_SETUPTOOLS=no
+if [ -z "$PYTHON" ]; then off py "python3 not found; $(hint python3 python3)"
+elif ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 8))' 2>/dev/null; then
+    off py "$PYTHON is older than pyproject.toml's 3.8; $(hint python3 python3)"
+else
+    ON="$ON py"
+    "$PYTHON" -c 'import setuptools.build_meta' 2>/dev/null && HAVE_SETUPTOOLS=yes
+fi
+
+JAVAC=$(find_tool JAVAC javac)
+JAR=$(find_tool JAR jar)
+JAVA=$(find_tool JAVA java)
+if [ -z "$JAVAC" ] || [ -z "$JAR" ] || [ -z "$JAVA" ]; then
+    off java "a JDK (javac, jar, java) not found; $(hint default-jdk-headless java-21-openjdk-devel)"
+else ON="$ON java"; fi
+
+NASM=$(find_tool NASM nasm)
+# The linker must have the elf_i386 emulation; the host's own ld does only on
+# x86 (the search build_asm_i386.sh makes).  I386_LD, when set, is the only one tried.
+ld_in=${I386_LD:-}
+I386_LD=
+for ld in ${ld_in:-x86_64-linux-gnu-ld i686-linux-gnu-ld ld}; do
+    p=$(command -v "$ld" 2>/dev/null) || continue
+    if "$p" --help 2>&1 | grep -q elf_i386; then I386_LD=$p; break; fi
+done
+if [ -z "$NASM" ]; then off asm "nasm not found; $(hint nasm nasm)"
+elif [ -z "$I386_LD" ]; then off asm "no ld with the elf_i386 emulation; $(hint binutils-x86-64-linux-gnu binutils-x86_64-linux-gnu)"
+else ON="$ON asm"; fi
+
+ARM_CC=$(find_tool ARM_CC arm-linux-gnueabi-gcc)
+if [ -z "$ARM_CC" ]; then off s "arm-linux-gnueabi-gcc not found; $(hint 'gcc-arm-linux-gnueabi libc6-dev-armel-cross' '')"
+else ON="$ON s"; fi
+
+AVR_CC=$(find_tool AVR_CC avr-gcc)
+AVR_CXX=$(find_tool AVR_CXX avr-g++)
+AVR_SIZE=$(find_tool AVR_SIZE avr-size)
+ARDUINO_CORE=/usr/share/arduino/hardware/arduino/avr/cores/arduino   # what build_arduino.sh reads
+if [ -z "$AVR_CC" ] || [ -z "$AVR_CXX" ] || [ -z "$AVR_SIZE" ]; then
+    off arduino "avr-gcc, avr-g++ or avr-size not found; $(hint 'gcc-avr avr-libc' 'avr-gcc avr-gcc-c++ avr-libc')"
+elif [ ! -f "$ARDUINO_CORE/Arduino.h" ]; then
+    off arduino "the Arduino core headers are not in $ARDUINO_CORE; $(hint arduino-core '')"
+else ON="$ON arduino"; fi
+
+# ── --enable / --disable ─────────────────────────────────────────────────────
+for l in $want_off; do
+    case " $ON " in *" $l "*) ON=$(echo " $ON " | sed "s/ $l / /; s/^ *//; s/ *$//"); off "$l" "--disable-$l" ;; esac
+done
+rc=0
+for l in $want_on; do
+    case " $ON " in *" $l "*) ;; *) echo "configure: --enable-$l, but: $(printf '%s' "$SKIP" | sed -n "s/^$l: //p" | head -n 1)" >&2; rc=1 ;; esac
+done
+[ "$rc" = 0 ] || exit 1
+ENABLED=
+for l in $LANGS; do case " $ON " in *" $l "*) ENABLED="$ENABLED $l" ;; esac; done
+ENABLED=${ENABLED# }
+
+# ── write ────────────────────────────────────────────────────────────────────
+{
+    echo "# Written by ./configure $* -- do not edit; re-run ./configure (TODO #482)."
+    echo "VERSION = $VERSION"
+    echo "PREFIX = $prefix"
+    # Only the directories given: the others follow PREFIX, so
+    # `make install PREFIX=...` moves them all, as GNU makefiles do.
+    [ -n "$bindir_given" ] && echo "BINDIR = $bindir"
+    [ -n "$libdir_given" ] && echo "LIBDIR = $libdir"
+    [ -n "$includedir_given" ] && echo "INCLUDEDIR = $includedir"
+    [ -n "$datadir_given" ] && echo "DATADIR = $datadir"
+    echo "ENABLED = $ENABLED"
+    echo "HAVE_SETUPTOOLS = $HAVE_SETUPTOOLS"
+    for v in CC GO PYTHON JAVAC JAR JAVA NASM I386_LD ARM_CC AVR_CC AVR_CXX AVR_SIZE; do
+        eval "val=\$$v"
+        [ -n "$val" ] && echo "$v = $val"
+    done
+} > config.mk
+printf '%s' "$SKIP" > config.skip
+
+echo "HerraduraKEx $VERSION, installing under $prefix"
+for l in $LANGS; do
+    case " $ENABLED " in
+        *" $l "*) case $l in
+                      c) t=$CC ;; go) t=$GO ;; py) t=$PYTHON ;; java) t=$JAVAC ;;
+                      asm) t="$NASM + $I386_LD" ;; s) t=$ARM_CC ;; arduino) t=$AVR_CC ;;
+                  esac
+                  printf '  %-8s yes  %s\n' "$l" "$t" ;;
+        *)        printf '  %-8s no   %s\n' "$l" "$(printf '%s' "$SKIP" | sed -n "s/^$l: //p" | head -n 1)" ;;
+    esac
+done
+printf '  %-8s %s\n' "wheel" "$( [ "$HAVE_SETUPTOOLS" = yes ] && echo 'yes  (setuptools found)' || echo 'no   (no setuptools: make lib skips the Python wheel)')"
+echo "Wrote config.mk.  Next: make, then make install (PREFIX=$prefix)."

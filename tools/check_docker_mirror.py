@@ -84,6 +84,12 @@ CLAUDEMD = ROOT / "CLAUDE.md"
 # checked in both directions: naming a job that IS covered is an error, and a
 # job that is neither covered nor named here is an error.
 EXEMPT = {
+    "make-build": (
+        "TODO #482: ./configure, the Makefile and make install / uninstall, on "
+        "Ubuntu, Debian and Fedora.  It tests the build and install tooling, not a "
+        "language target; the image builds with the per-language scripts the "
+        "Makefile itself runs, so it would only repeat that build."
+    ),
     "native-java": (
         "The image installs no JDK.  Adding default-jdk-headless roughly doubles "
         "it for a port whose own tests/cli scripts are Java-vs-Python interop, which "

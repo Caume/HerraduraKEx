@@ -19,3 +19,7 @@ __pycache__/
 /bin/*
 !/bin/herradura_py
 !/bin/herradura_java
+
+# ./configure's output (TODO #482): this machine's toolchains, not source.
+/config.mk
+/config.skip

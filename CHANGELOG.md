@@ -2,6 +2,70 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.1.0] - 2026-12-26
+
+### Added — TODO #482: `./configure`, a portable Makefile, `make install` / `uninstall`
+
+Every target had its own build script, each hard-wiring its compiler and failing when it
+was missing.  Nothing built "whatever this machine can build", nothing installed, and the
+libraries had no common build step.  Now, on Linux (Ubuntu, Debian, RHEL/Fedora) and
+compatible Unix systems:
+
+- **`./configure`:** a short hand-written POSIX `sh` script, not autoconf, so no new build
+  dependency.
+  - It finds each tool with `command -v`, honouring `CC`, `GO`, `JAVAC`, `JAR`, `JAVA`,
+    `PYTHON`, `NASM`, `I386_LD`, `ARM_CC`, `AVR_CC`, `AVR_CXX` and `AVR_SIZE`.
+  - It checks Go against `go.mod`'s minimum and Python against `pyproject.toml`'s.
+  - It takes `--prefix`, `--bindir` and the other directories, and `--enable-`/`--disable-`
+    each language.
+  - It writes `config.mk` (gitignored) and prints a summary.  A missing tool turns its
+    language off, with the reason and this distribution's `apt-get` or `dnf` package
+    (from `/etc/os-release`).  It never installs anything.
+- **`Makefile`:** POSIX make, plus the `-include` and `?=` that GNU make, BSD make and
+  POSIX.1-2024 share.
+  - `make c`, `go`, `py`, `java`, `asm` (`i386`), `s` (`arm`) and `arduino`; `make all` (the
+    default) builds every enabled language and lists what it skipped.
+  - `make lib`: the C FFI library as `bin/lib/libherradura_ffi.so.X.Y.Z`,
+    `bin/java/herradurakex.jar`, the Python wheel (where setuptools is installed) and
+    `bin/arduino/Herradura32.zip`.  For Go it compiles and vets the package, since Go
+    programs import the module by path.
+  - `make check`, `clean` and `distclean`.
+- **One build definition:** each language target runs that language's existing script,
+  which keeps its checks (the assembly output gates, Arduino's SRAM floor).  The scripts
+  now take their tool from the environment and default to the one they always used, so a
+  build without `make` is unchanged.
+- **`make install` / `make uninstall`:** GNU conventions (`PREFIX`, `BINDIR`, `LIBDIR`,
+  `INCLUDEDIR`, `DATADIR`, `DESTDIR`), through `scripts/install.sh`, whose one list both
+  read.  It installs:
+  - the four CLIs, with the Python and Java launchers rewritten to the installed files;
+  - the Python sources;
+  - the jar;
+  - the C headers, the library and a `herradurakex.pc` written for the installed paths.
+
+  Install builds nothing, so `sudo make install` cannot leave root-owned files in `bin/`,
+  and it stops at the first file it cannot write.  Uninstall removes exactly what install
+  wrote (and the bytecode Python wrote beside it), and the project's own directories,
+  never shared ones.
+
+**Checks:**
+- `tools/check_layout.py` gains (g), which holds every write in the Makefile and
+  `configure` to `bin/` or `configure`'s own two files, and (h), which holds
+  `install.sh` to `$DESTDIR`.  Each has a control that must fire.
+- The new `tests/build/test_make.sh` works in a scratch copy of the tree.  It runs
+  configure (and its missing-tool path), `make all` (which must write nothing outside
+  `bin/`) and `make lib`.  Then it installs to a real prefix and has every installed CLI
+  sign and verify across languages from outside the tree, and builds a C program against
+  the installed library with `pkg-config`'s flags.  Last come uninstall, `DESTDIR`
+  staging, `bmake`, and `clean`/`distclean`.  Its controls: a failing compiler, an
+  unwritable prefix, and a planted leftover file.  It passes 40/0 here (`bmake` is n/a on
+  this machine), and runs in the new `make-build` CI job on Ubuntu (with `bmake` and the
+  NASM and ARM targets), Debian and Fedora.
+- The test builds Go with `GOFLAGS=-buildvcs=false`: a scratch copy is no git checkout,
+  and Go takes any `.git` above it as one.  To build from an unpacked tarball with a
+  stray `.git` above it, set the same.
+
+macOS (#483) and Windows through a Linux VM (#484) are planned separately.
+
 ## [25.0.5] - 2026-12-26
 
 ### Fixed — TODO #480: a killed shell or secret prompt gives the terminal back

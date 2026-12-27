@@ -130,6 +130,15 @@ and how to install each, are in `SecurityProofsCode/CLAUDE.md`.
 
 Use the build scripts when building everything; they apply the correct flags, output names, and dependency checks.
 
+`./configure && make` (TODO #482) wraps them: `make <lang>` runs that language's script
+(the ONE definition of its build: its gate checks live there), passing the tool
+`./configure` found (`CC`, `GO`, `JAVAC`, `NASM`/`I386_LD`, `ARM_CC`, `AVR_CC`, ...; each
+script defaults to its old tool).  `make lib`, `install` and `uninstall` are new logic:
+`scripts/install.sh` holds the ONE list of installed files both read, and installs only
+what was built.  `tools/check_layout.py` (g)/(h) hold the Makefile and `configure` to
+writing under `bin/`, and `install.sh` to `$DESTDIR`; `tests/build/test_make.sh` is the
+round trip (CI job `make-build`: Ubuntu with GNU make and `bmake`, Debian, Fedora).
+
 ```bash
 ./scripts/build_c.sh          # compiles suite, tests, bin/herradura_c and the codec
                       # self-test bin/codec_selftest_c (TODO #401)
