@@ -312,7 +312,7 @@ def controls(real):
          alt(scripts=script("scripts/build_arduino.sh", 'build_ino "${TESTS_INO}" "${TESTS_ELF}"',
                             'build_ino "${TESTS_INO}" "tests/suite/herradura_tests_avr.elf"'))),
         ("a Makefile recipe copying outside bin/", "(g)",
-         alt(extra=other("Makefile", '"bin/lib/libherradura_ffi.so.$$v"', '"src/c/libherradura_ffi.so.$$v"'))),
+         alt(extra=other("Makefile", 'cp "bin/$$s" "bin/lib/$$o"', 'cp "bin/$$s" "src/c/$$o"'))),
         ("configure writing outside its two files", "(g)",
          alt(extra=other("configure", "} > config.mk", "} > src/config.mk"))),
         ("install.sh writing past $DESTDIR", "(h)",

@@ -137,7 +137,11 @@ script defaults to its old tool).  `make lib`, `install` and `uninstall` are new
 `scripts/install.sh` holds the ONE list of installed files both read, and installs only
 what was built.  `tools/check_layout.py` (g)/(h) hold the Makefile and `configure` to
 writing under `bin/`, and `install.sh` to `$DESTDIR`; `tests/build/test_make.sh` is the
-round trip (CI job `make-build`: Ubuntu with GNU make and `bmake`, Debian, Fedora).
+round trip (CI job `make-build`: Ubuntu with GNU make and `bmake`, Debian, Fedora; and
+`make-build-macos`, TODO #483).  On macOS: keep the Makefile to what make 3.81 takes;
+the library is `libherradura_ffi.V.dylib`, whose install_name `install.sh` sets to the
+installed path (then re-signs it); `herradura.h` maps `explicit_bzero`, which macOS
+lacks, to a volatile-pointer memset.  A new C wipe uses `explicit_bzero` as before.
 
 ```bash
 ./scripts/build_c.sh          # compiles suite, tests, bin/herradura_c and the codec

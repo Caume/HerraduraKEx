@@ -2,6 +2,67 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.2.0] - 2026-12-26
+
+### Added — TODO #483: the Makefile on macOS
+
+`./configure && make && make install` now works on macOS too, with the system's GNU make
+3.81 and Apple clang, and a new CI job runs #482's round trip on a `macos-latest` runner.
+
+- **The C code compiles on macOS.**  It calls `explicit_bzero` to wipe secrets, about
+  130 times, and macOS has no such function, so no C target built there.  `herradura.h`
+  now maps it, on macOS only, to `memset` called through a volatile function pointer,
+  which the compiler cannot drop as a dead store (the `OPENSSL_cleanse` technique).
+  Linux and the BSDs still use their own `explicit_bzero`.  `-DHKX_PORTABLE_BZERO`
+  forces the fallback elsewhere; with it, the C CLI and harness build with gcc and
+  clang on Linux, the harness passes, and the CLI's signature verifies with the
+  normal build.
+- **The library:** `make lib` builds `bin/lib/libherradura_ffi.V.dylib` on macOS
+  (`.so.V` elsewhere).  `make install` sets its install name to the installed path,
+  never the `DESTDIR` one, and re-signs it ad hoc, since changing the name breaks the
+  linker's signature and Apple silicon refuses to load an unsigned library.  A program
+  linked against it runs with no `DYLD_LIBRARY_PATH`.  The library is linked with
+  `-headerpad_max_install_names`: without it the header has no room for a longer
+  name, and `install_name_tool` refused CI's temporary `PREFIX`.  A failed install
+  also removes its temporary file now, instead of leaving it beside the target.
+- **configure:**
+  - looks in Homebrew's `/opt/homebrew` and `/usr/local`, even when they aren't on
+    `PATH`, and prints `brew install` hints;
+  - finds the JDK through `/usr/libexec/java_home`, then Homebrew's keg-only openjdk;
+  - turns a tool off if it doesn't run, which catches macOS's `/usr/bin/javac` and
+    `/usr/bin/cc` placeholders that only work once a JDK or Apple's Command Line Tools
+    are installed;
+  - turns the i386 and ARM demos off on macOS, with the reason: the i386 demos make
+    Linux system calls and macOS runs no 32-bit code, and the ARM demos need qemu's
+    Linux user mode;
+  - takes `ARDUINO_HW`, the Arduino AVR hardware tree, which `scripts/build_arduino.sh`
+    now also reads.  Homebrew packages no Arduino core, so on macOS it names an
+    Arduino IDE's copy.
+- **The CLI tests stay Linux-only in CI.**  90 of the 106 `tests/cli` scripts use only
+  portable tools.  14 need GNU `timeout`, `sha256sum` or `stat -c`:
+  `lib_malformed.sh`, `test_canonical_encoding_matrix.sh`, `test_der_items_matrix.sh`,
+  `test_empty_secrets.sh`, `test_file_modes.sh`, `test_key_label_matrix.sh`,
+  `test_numeric_flags.sh`, `test_ots_state.sh`, `test_output_symlink.sh`,
+  `test_param_bounds.sh`, `test_passphrase_envelope.sh`, `test_peer_value_matrix.sh`,
+  `test_signal_restore.sh` and `test_twk_tweak_range.sh`.  On macOS those take
+  Homebrew's `coreutils` with its `gnubin` first on `PATH`; that is documented rather
+  than porting 14 scripts that nothing would run.  `test_secret_files.sh` and
+  `test_shell.sh` read `/proc`, so they are Linux-only.
+- **Tests:** `tests/build/test_make.sh` checks on macOS that the library's install
+  name is its installed path, and runs the C program without `DYLD_LIBRARY_PATH`.  A
+  new `HKX_REQUIRE_LANGS` makes a language configure didn't find a failure, not an
+  `n/a`; every `make-build` runner now sets it, so a runner that loses a toolchain fails.
+  The unwritable-`PREFIX` control now puts `PREFIX` under a regular file instead of
+  `/proc`, which macOS lacks; that fails for root too, as in the containers.
+  The new `make-build-macos` job installs Go and `pkgconf` from Homebrew, runs the round
+  trip, then `make check`.  `tools/check_docker_mirror.py` lists it as exempt.
+
+I could not run macOS here.  On Linux, I checked the macOS paths with a stand-in
+`uname` reporting Darwin and stand-in `install_name_tool` and `codesign`: configure
+turns the i386 and ARM demos off with their reasons and refuses `--enable-s`.
+`install.sh` sets the install name to the `PREFIX` path while staging in `DESTDIR`,
+re-signs, and uninstalls everything.  The macOS CI job is the first real run.
+
 ## [25.1.0] - 2026-12-26
 
 ### Added — TODO #482: `./configure`, a portable Makefile, `make install` / `uninstall`

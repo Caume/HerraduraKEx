@@ -1,4 +1,4 @@
-# Herradura Cryptographic Suite (v25.1.0)
+# Herradura Cryptographic Suite (v25.2.0)
 
 [![CI](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml/badge.svg)](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml)
 
@@ -160,6 +160,25 @@ Go programs import the module by path, so Go has no library to install.
 `herradura_py` and `herradura_java`. In a checkout, `bin/herradura_py` and
 `bin/herradura_java` run the Python and Java CLIs in place. The per-language scripts below
 still work on their own: the Makefile runs them.
+
+### macOS
+
+The same commands work on macOS, with the system's `make` and Apple clang (install the
+Command Line Tools with `xcode-select --install`). Go and Python come from Homebrew
+(`brew install go python`), and Java from any installed JDK (`brew install openjdk` also
+works). `./configure` looks in `/opt/homebrew` and `/usr/local` even when they are not
+on `PATH`, and prints `brew install` hints for what it doesn't find.
+
+- **Library:** `make lib` builds `libherradura_ffi.dylib`. `make install` sets its
+  install name to the installed path, so a program linked against it runs without
+  `DYLD_LIBRARY_PATH`.
+- **Not on macOS:** the i386 and ARM demos run only on Linux, so `./configure` turns
+  them off and says why. Arduino builds with Homebrew's `osx-cross/avr/avr-gcc`, given
+  `ARDUINO_HW=` an Arduino IDE's `hardware/arduino/avr` directory.
+- **The CLI tests:** most of `tests/cli/` runs as is. Fourteen scripts need GNU
+  `timeout`, `sha256sum` or `stat -c`, which come from `brew install coreutils` with
+  its `gnubin` directory first on `PATH`. Two (`test_secret_files.sh`, `test_shell.sh`)
+  also read `/proc`, so they run on Linux only. CI runs `tests/cli/` on Linux only.
 
 ## Docker quickstart
 

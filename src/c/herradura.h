@@ -44,6 +44,17 @@
 #  include <stdatomic.h>
 #endif
 
+/* explicit_bzero is in glibc, musl and the BSDs, but not in macOS (TODO #483).
+ * There, the wipe calls memset through a volatile function pointer, which the
+ * compiler cannot prove is memset and so cannot drop as a dead store (the
+ * OPENSSL_cleanse technique).  CI's macos job builds and runs it; defining
+ * HKX_PORTABLE_BZERO forces the same path on any other system, to test it there. */
+#if defined(__APPLE__) || defined(HKX_PORTABLE_BZERO)
+static void *(*const volatile hkx_memset_v)(void *, int, size_t) = memset;
+static inline void hkx_explicit_bzero(void *p, size_t n) { hkx_memset_v(p, 0, n); }
+#  define explicit_bzero hkx_explicit_bzero
+#endif
+
 /* ─────────────────────────────────────────────────────────────────────────────
  * Key-size parameters
  * ───────────────────────────────────────────────────────────────────────────── */

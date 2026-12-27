@@ -1533,10 +1533,13 @@ jobs:
         include:
           - os: ubuntu
             image: ''
+            require: c go py java asm s
           - os: debian
             image: debian:stable
+            require: c go py java
           - os: fedora
             image: fedora:latest
+            require: c go py java
     steps:
       # The containers install git BEFORE the checkout: without it the checkout
       # is a tarball with no .git, and the test copies the tree with git ls-files.
@@ -1573,7 +1576,44 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: configure, make all, make lib, install, uninstall, clean
+        env:
+          HKX_REQUIRE_LANGS: ${{ matrix.require }}
         run: bash tests/build/test_make.sh
+
+      - name: The test left the checkout untouched
+        run: python3 tools/check_layout.py --after-build
+
+  make-build-macos:
+    # TODO #483: the same round trip on macOS, with the system's GNU make 3.81
+    # and Apple clang.  It builds C (with the explicit_bzero fallback herradura.h
+    # uses there), Go, Python and Java, installs libherradura_ffi.V.dylib with
+    # its install_name, and runs a C program against it with no
+    # DYLD_LIBRARY_PATH.  The i386 and ARM demos cannot run on macOS; configure
+    # turns them off with the reason.  The JDK is the runner's own, found through
+    # /usr/libexec/java_home; Go comes from Homebrew.
+    name: Makefile + configure + install (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Install dependencies (Homebrew)
+        timeout-minutes: 20
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+          HOMEBREW_CURL_RETRIES: 5
+        run: brew install go pkgconf
+
+      - name: The system make is what runs
+        run: make --version | head -n 1
+
+      - name: configure, make all, make lib, install, uninstall, clean
+        env:
+          HKX_REQUIRE_LANGS: c go py java
+        run: bash tests/build/test_make.sh
+
+      - name: The harnesses pass on macOS (make check)
+        run: ./configure && make c go java && make check
 
       - name: The test left the checkout untouched
         run: python3 tools/check_layout.py --after-build

@@ -30,8 +30,11 @@ TESTS_ELF="bin/herradura_tests_avr.elf"
 
 MCU="atmega2560"
 F_CPU="16000000UL"
-ARDUINO_CORE="/usr/share/arduino/hardware/arduino/avr/cores/arduino"
-ARDUINO_VARIANT="/usr/share/arduino/hardware/arduino/avr/variants/mega"
+# ARDUINO_HW: the Arduino AVR hardware tree (Debian's arduino-core by default;
+# on macOS, an Arduino IDE's hardware/arduino/avr; TODO #483).
+ARDUINO_HW="${ARDUINO_HW:-/usr/share/arduino/hardware/arduino/avr}"
+ARDUINO_CORE="${ARDUINO_HW}/cores/arduino"
+ARDUINO_VARIANT="${ARDUINO_HW}/variants/mega"
 BUILD_DIR="/tmp/herr_avr_build"
 
 AVR_FLAGS="-O2 -mmcu=${MCU} -DF_CPU=${F_CPU} -I${ARDUINO_CORE} -I${ARDUINO_VARIANT} -I${DEMO_LIB}"

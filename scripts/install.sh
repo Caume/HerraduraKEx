@@ -20,11 +20,17 @@ done
 PYDIR=$LIBDIR/herradurakex/python
 JARDIR=$DATADIR/java
 HDRDIR=$INCLUDEDIR/herradurakex
-SO=libherradura_ffi.so
+# The FFI shim's name: libherradura_ffi.so.V + a .so link on Linux and the other
+# ELF systems, libherradura_ffi.V.dylib + a .dylib link on macOS (TODO #483).
+case $(uname -s) in
+    Darwin) SO=libherradura_ffi.dylib; SOV=libherradura_ffi.$VERSION.dylib; LIBTYPE=dylib ;;
+    *)      SO=libherradura_ffi.so;    SOV=$SO.$VERSION;                    LIBTYPE=bin ;;
+esac
 
 # The installed files, one per line: TYPE SOURCE DEST.  TYPE is bin (0755),
-# file (0644), link (a symlink DEST -> SOURCE), gen-py / gen-java (a launcher
-# written here).  The Python sources are the top-level src/python/*.py.
+# file (0644), dylib (0755, its install_name set to DEST so a consumer finds it
+# without DYLD_LIBRARY_PATH), link (a symlink DEST -> SOURCE), gen-py / gen-java
+# (a launcher written here).  The Python sources are the top-level src/python/*.py.
 entries() {
     echo "bin bin/herradura_c $BINDIR/herradura_c"
     echo "bin bin/herradura_go $BINDIR/herradura_go"
@@ -38,8 +44,8 @@ entries() {
         echo "file src/c/$h $HDRDIR/$h"
     done
     echo "file bindings/ffi/herradura_shim.h $HDRDIR/herradura_shim.h"
-    echo "bin bin/lib/$SO.$VERSION $LIBDIR/$SO.$VERSION"
-    echo "link $SO.$VERSION $LIBDIR/$SO"
+    echo "$LIBTYPE bin/lib/$SOV $LIBDIR/$SOV"
+    echo "link $SOV $LIBDIR/$SO"
     echo "gen-pc - $LIBDIR/pkgconfig/herradurakex.pc"
 }
 
@@ -55,10 +61,20 @@ present() {
     case $1 in
         gen-py)   [ -f src/python/herradura_cli.py ] ;;
         gen-java) [ -f bin/java/herradurakex.jar ] ;;
-        gen-pc)   [ -f "bin/lib/$SO.$VERSION" ] ;;
-        link)     [ -f "bin/lib/$SO.$VERSION" ] ;;
+        gen-pc)   [ -f "bin/lib/$SOV" ] ;;
+        link)     [ -f "bin/lib/$SOV" ] ;;
         *)        [ -f "$2" ] ;;
     esac
+}
+
+# set_id FILE DEST: set a macOS library's install_name to DEST (the installed
+# path, never the DESTDIR one).  The change invalidates the linker's ad-hoc
+# signature, which Apple silicon refuses to load, so FILE is signed again.
+set_id() {
+    command -v install_name_tool > /dev/null 2>&1 ||
+        { echo "install: install_name_tool not found (xcode-select --install)" >&2; return 1; }
+    install_name_tool -id "$2" "$1" || return 1
+    if command -v codesign > /dev/null 2>&1; then codesign -f -s - "$1" 2>/dev/null || return 1; fi
 }
 
 launcher_py() {
@@ -110,11 +126,12 @@ case $mode in
                 case $type in
                     bin)      cp "$src" "$out.tmp.$$" && chmod 755 "$out.tmp.$$" && mv -f "$out.tmp.$$" "$out" ;;
                     file)     cp "$src" "$out.tmp.$$" && chmod 644 "$out.tmp.$$" && mv -f "$out.tmp.$$" "$out" ;;
+                    dylib)    cp "$src" "$out.tmp.$$" && chmod 755 "$out.tmp.$$" && set_id "$out.tmp.$$" "$dest" && mv -f "$out.tmp.$$" "$out" ;;
                     link)     rm -f "$out" && ln -s "$src" "$out" ;;
                     gen-py)   launcher_py > "$out.tmp.$$" && chmod 755 "$out.tmp.$$" && mv -f "$out.tmp.$$" "$out" ;;
                     gen-java) launcher_java > "$out.tmp.$$" && chmod 755 "$out.tmp.$$" && mv -f "$out.tmp.$$" "$out" ;;
                     gen-pc)   pc > "$out.tmp.$$" && chmod 644 "$out.tmp.$$" && mv -f "$out.tmp.$$" "$out" ;;
-                esac || { echo "install: cannot write $out" >&2; exit 1; }
+                esac || { rm -f "$out.tmp.$$"; echo "install: cannot write $out" >&2; exit 1; }
                 echo "  install $dest"
                 n=$((n + 1))
             done
