@@ -15,8 +15,8 @@
 # that language's scripts/build_*.sh, the one definition of its build: the
 # scripts carry checks the build must keep (the assembly output gates, TODO
 # #234/#350; Arduino's SRAM floor).  This file adds configure, lib, check and
-# install around them.  POSIX make, plus -include and ?=, which GNU make, BSD
-# make and POSIX.1-2024 all take; no GNU-only function.
+# install around them.  POSIX make, plus -include and ?=, which GNU make (3.81,
+# macOS's, included), BSD make and POSIX.1-2024 all take; no GNU-only function.
 
 .POSIX:
 
@@ -40,6 +40,7 @@ ARM_CC ?= arm-linux-gnueabi-gcc
 AVR_CC ?= avr-gcc
 AVR_CXX ?= avr-g++
 AVR_SIZE ?= avr-size
+ARDUINO_HW ?=
 BASH ?= bash
 SH ?= /bin/sh
 ENABLED ?= c go py java asm s arduino
@@ -80,7 +81,7 @@ s arm:
 	ARM_CC="$(ARM_CC)" $(BASH) scripts/build_arm.sh
 
 arduino:
-	AVR_CC="$(AVR_CC)" AVR_CXX="$(AVR_CXX)" AVR_SIZE="$(AVR_SIZE)" $(BASH) scripts/build_arduino.sh
+	AVR_CC="$(AVR_CC)" AVR_CXX="$(AVR_CXX)" AVR_SIZE="$(AVR_SIZE)" ARDUINO_HW="$(ARDUINO_HW)" $(BASH) scripts/build_arduino.sh
 
 # ── the libraries ───────────────────────────────────────────────────────────
 lib:
@@ -95,12 +96,15 @@ lib:
 	else echo "make lib: skipped the Arduino library zip (no python3)"; fi
 
 # C: the header-only library is installed as is; its FFI shim is the one
-# compiled library (bindings/ffi/build.sh), copied with its version.
+# compiled library (bindings/ffi/build.sh), copied with its version:
+# libherradura_ffi.so.V on Linux, libherradura_ffi.V.dylib on macOS (TODO #483).
 lib-c:
 	CC="$(CC)" $(BASH) bindings/ffi/build.sh
 	@v="$(VERSION)"; [ -n "$$v" ] || v=$$($(VERSION_CMD)); mkdir -p bin/lib && \
-	cp bin/libherradura_ffi.so "bin/lib/libherradura_ffi.so.$$v" && \
-	echo "  -> bin/lib/libherradura_ffi.so.$$v"
+	case $$(uname -s) in \
+	    Darwin) s=libherradura_ffi.dylib; o=libherradura_ffi.$$v.dylib ;; \
+	    *)      s=libherradura_ffi.so;    o=libherradura_ffi.so.$$v ;; \
+	esac && cp "bin/$$s" "bin/lib/$$o" && echo "  -> bin/lib/$$o"
 
 # Go: a library is taken by module path, so there is nothing to install; this
 # compiles and vets the package.

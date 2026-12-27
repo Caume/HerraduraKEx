@@ -90,6 +90,11 @@ EXEMPT = {
         "language target; the image builds with the per-language scripts the "
         "Makefile itself runs, so it would only repeat that build."
     ),
+    "make-build-macos": (
+        "TODO #483: the same Makefile round trip on a macOS runner.  The image is "
+        "Linux by construction, so it cannot run what this job exists to test: "
+        "macOS's make 3.81, Apple clang, the .dylib and its install_name."
+    ),
     "native-java": (
         "The image installs no JDK.  Adding default-jdk-headless roughly doubles "
         "it for a port whose own tests/cli scripts are Java-vs-Python interop, which "

@@ -18,6 +18,9 @@
 #     launchers name PREFIX, never the staging directory.
 #   - make clean leaves only the two tracked launchers in bin/.
 #   - BSD make (bmake), when present, builds, installs and uninstalls the C target.
+#   - macOS (TODO #483): the library is libherradura_ffi.V.dylib, and its
+#     install_name is its installed path, so a program runs with no
+#     DYLD_LIBRARY_PATH.  HKX_REQUIRE_LANGS lists the languages that must be on.
 # Controls, each required to fail: `make c CC=false`; an install whose PREFIX
 # cannot be written; a file left behind is seen (one is planted and must be
 # reported before it is removed).
@@ -53,6 +56,11 @@ ENABLED=$(sed -n 's/^ENABLED = //p' config.mk)
 echo "  enabled: $ENABLED"
 case " $ENABLED " in *" c "*) ;; *) fail "the C target is enabled (this test needs a C compiler)" ;; esac
 on() { case " $ENABLED " in *" $1 "*) return 0 ;; esac; return 1; }
+# HKX_REQUIRE_LANGS (CI sets it per runner, TODO #483): languages configure must
+# find here, so a toolchain the runner lost turns into a failure, not an n/a.
+for l in ${HKX_REQUIRE_LANGS:-}; do
+    on "$l"; check $? "configure enabled $l, which this runner must have${ENABLED:+ (enabled: $ENABLED)}"
+done
 
 GO=/nonexistent/go ./configure --prefix="$PFX" > "$TMP/configure_nogo.log" 2>&1
 grep -q '^go: go not found' config.skip
@@ -90,7 +98,9 @@ stray=$(find . -newer "$TMP/marker" -type f ! -path './bin/*' ! -name config.mk 
 "$MAKE" lib > "$TMP/lib.log" 2>&1
 logcheck $? "make lib builds the libraries" "$TMP/lib.log"
 V=$(sed -n 's/^VERSION = //p' config.mk)
-[ -f "bin/lib/libherradura_ffi.so.$V" ]; check $? "make lib built bin/lib/libherradura_ffi.so.$V"
+# The FFI shim's versioned name: .so.V on Linux, .V.dylib on macOS (TODO #483).
+case $(uname -s) in Darwin) SOV=libherradura_ffi.$V.dylib ;; *) SOV=libherradura_ffi.so.$V ;; esac
+[ -f "bin/lib/$SOV" ]; check $? "make lib built bin/lib/$SOV"
 [ -f bin/arduino/Herradura32.zip ] && python3 -c 'import sys, zipfile; n = zipfile.ZipFile(sys.argv[1]).namelist(); sys.exit(not any(x.endswith("library.properties") for x in n))' bin/arduino/Herradura32.zip
 check $? "make lib built the Arduino library zip, with its library.properties"
 if on java; then [ -f bin/java/herradurakex.jar ]; check $? "make lib built bin/java/herradurakex.jar"; fi
@@ -143,7 +153,15 @@ if command -v pkg-config > /dev/null 2>&1; then
 else
     flags="-I$PFX/include/herradurakex -L$PFX/lib -lherradura_ffi"; echo "  (no pkg-config: its flags by hand)"
 fi
-cc -o ffi ffi.c $flags > "$TMP/ffi.log" 2>&1 && LD_LIBRARY_PATH="$PFX/lib" ./ffi | grep -q 'agree OK'
+if [ "$(uname -s)" = Darwin ]; then
+    # macOS: the installed library's install_name is its installed path, so the
+    # program finds it with no DYLD_LIBRARY_PATH (which SIP strips anyway).
+    otool -D "$PFX/lib/$SOV" | tail -n 1 | grep -qx "$PFX/lib/$SOV"
+    check $? "the installed dylib's install_name is its installed path"
+    cc -o ffi ffi.c $flags > "$TMP/ffi.log" 2>&1 && env -u DYLD_LIBRARY_PATH ./ffi | grep -q 'agree OK'
+else
+    cc -o ffi ffi.c $flags > "$TMP/ffi.log" 2>&1 && LD_LIBRARY_PATH="$PFX/lib" ./ffi | grep -q 'agree OK'
+fi
 check $? "a C program builds against the installed header and library, and runs"
 cd "$SRC" || exit 1
 
@@ -176,7 +194,10 @@ check $? "a staged launcher names PREFIX, not the staging directory"
 # ── controls ───────────────────────────────────────────────────────────────
 "$MAKE" c CC=false > /dev/null 2>&1
 [ $? -ne 0 ]; check $? "control: make c with a compiler that fails, fails"
-"$MAKE" install PREFIX=/proc/herradura-make-test BINDIR=/proc/herradura-make-test/bin > "$TMP/badpfx.log" 2>&1
+# A PREFIX under a regular file: mkdir fails there even for root (the Debian
+# and Fedora containers run as root) and on every system (/proc is Linux-only).
+: > "$TMP/notadir"
+"$MAKE" install PREFIX="$TMP/notadir/p" > "$TMP/badpfx.log" 2>&1
 [ $? -ne 0 ]; check $? "control: an install whose PREFIX cannot be written fails"
 
 # ── bmake ──────────────────────────────────────────────────────────────────

@@ -6057,6 +6057,11 @@ DECL_PATTERNS = {
 # it instead of quietly covering the next thing that matches.
 CENSUS_EXEMPT = {
     "c": [
+        (r"^hkx_explicit_bzero$",
+         "explicit_bzero for macOS, which lacks it (TODO #483): memset through a "
+         "volatile function pointer, compiled only on __APPLE__ or with "
+         "HKX_PORTABLE_BZERO.  A platform shim for the C wipe, not a protocol step; "
+         "Go, Python and Java have no such call to stand in for"),
         (r"^(ring_(xmalloc|n_ok|ind_bit|ind_canonical|syn|apply_perm)|stern_perm_from_key|stern_syndr_be)$",
          "HPKS-Ring's byte-level helpers in herradura.h (TODO #415): allocation, "
          "the width check, indicator-bit access, H_i x, one block's permutation, "

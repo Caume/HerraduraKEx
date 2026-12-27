@@ -8,31 +8,6 @@
 
 New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
-### #483: The Makefile on macOS (plan)
-
-Follows #482; plans the changes, does none of them yet.
-- **Make:** macOS ships GNU make 3.81 (2006) and `bmake`-compatible BSD tools.  #482's
-  POSIX-only rules must hold on 3.81; CI builds with the system make.
-- **Toolchain:** `cc` is Apple clang.  Go, a JDK and Python come from Homebrew, under
-  `/opt/homebrew` (Apple silicon) or `/usr/local` (Intel); configure looks there and uses
-  `/usr/libexec/java_home` for the JDK.
-- **Library:** `libherradura_ffi.dylib` (`bindings/ffi/build.sh` already switches on
-  Darwin) with an `install_name` of `$(LIBDIR)/libherradura_ffi.X.dylib`, so a consumer
-  finds it without `DYLD_LIBRARY_PATH`.
-- **Targets that cannot run:** the i386 demos make Linux system calls, and macOS has run no
-  32-bit code since 10.15.  The ARM demos need `qemu-arm` user mode, which macOS lacks.
-  Both are off in configure, with the reason.  Arduino works through Homebrew's `avr-gcc`
-  and `simavr`, if present.
-- **Tests and tools:** `tests/cli` uses GNU `stat -c`, `sed -i` and `mktemp` forms that BSD
-  tools reject.  List each script that needs a portable form, or GNU coreutils as a
-  documented test dependency.  Decide which is less churn.
-- **CI:** one `macos-latest` job: `./configure && make all lib check`, plus the install
-  round trip from #482.
-
-**Version:** MINOR, when done.
-
-Status: **OPEN**
-
 ### #484: Windows, through a Linux VM only (plan)
 
 Follows #482; plans the changes, does none of them yet.  **Scope:** building on Windows

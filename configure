@@ -9,9 +9,10 @@
 #
 # Each tool is found with `command -v`, and the usual variables override it:
 # CC, GO, JAVAC, JAR, JAVA, PYTHON, NASM, I386_LD, ARM_CC, AVR_CC, AVR_CXX,
-# AVR_SIZE.  A language whose tools are missing is turned off, with the reason
-# and the install command for this distribution (read from /etc/os-release);
-# --enable-LANG makes that an error instead.  configure never installs anything.
+# AVR_SIZE, ARDUINO_HW.  A language whose tools are missing is turned off, with
+# the reason and the install command for this system (read from /etc/os-release;
+# Homebrew on macOS, TODO #483); --enable-LANG makes that an error instead.
+# configure never installs anything.
 #
 # Writes config.mk (read by the Makefile) and config.skip (one line per language
 # turned off, which `make all` prints).  Both are removed by `make distclean`.
@@ -25,7 +26,7 @@ bindir= libdir= includedir= datadir=
 want_on= want_off=
 
 usage() {
-    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
     exit "${1:-0}"
 }
 
@@ -57,8 +58,19 @@ VERSION=$(sed -n '1s/.*(v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)).*/\1/p' READ
 [ -n "$VERSION" ] || { echo "configure: no version on README.md's title line" >&2; exit 1; }
 
 # ── the distribution, for install hints ──────────────────────────────────────
+OS=$(uname -s)
 family=
-if [ -r /etc/os-release ]; then
+if [ "$OS" = Darwin ]; then
+    # macOS (TODO #483): Go, a JDK and Python come from Homebrew, under
+    # /opt/homebrew on Apple silicon and /usr/local on Intel; look there even
+    # when the shell's PATH does not.  Homebrew's openjdk is keg-only.
+    family=brew
+    for d in /opt/homebrew/bin /usr/local/bin /opt/homebrew/opt/openjdk/bin /usr/local/opt/openjdk/bin; do
+        [ -d "$d" ] || continue
+        case ":$PATH:" in *":$d:"*) ;; *) PATH=$PATH:$d ;; esac
+    done
+    export PATH
+elif [ -r /etc/os-release ]; then
     ids=$(. /etc/os-release 2>/dev/null; echo "${ID:-} ${ID_LIKE:-}")
     case " $ids " in
         *" debian "*|*" ubuntu "*)                       family=apt ;;
@@ -66,14 +78,16 @@ if [ -r /etc/os-release ]; then
     esac
 fi
 
-# hint DEBIAN_PACKAGES RHEL_PACKAGES: the install command for this machine.  An
-# empty RHEL list means that distribution does not package the tool.
+# hint DEBIAN_PACKAGES RHEL_PACKAGES [BREW_PACKAGES]: the install command for
+# this machine.  An empty list means that system does not package the tool.
 hint() {
     case $family in
-        apt) echo "sudo apt-get install -y $1" ;;
-        dnf) if [ -n "$2" ]; then echo "sudo dnf install -y $2"
-             else echo "not packaged here; set the tool's variable to one you built"; fi ;;
-        *)   echo "install it (Debian/Ubuntu: $1${2:+; RHEL/Fedora: $2})" ;;
+        apt)  echo "sudo apt-get install -y $1" ;;
+        dnf)  if [ -n "$2" ]; then echo "sudo dnf install -y $2"
+              else echo "not packaged here; set the tool's variable to one you built"; fi ;;
+        brew) if [ -n "${3:-}" ]; then echo "brew install $3"
+              else echo "not in Homebrew; set the tool's variable to one you built"; fi ;;
+        *)    echo "install it (Debian/Ubuntu: $1${2:+; RHEL/Fedora: $2})" ;;
     esac
 }
 
@@ -105,32 +119,48 @@ off() {   # off LANG REASON
 # ── each language ────────────────────────────────────────────────────────────
 CC=$(find_tool CC cc gcc clang)
 if [ -z "$CC" ]; then off c "no C compiler (cc, gcc or clang; or set CC); $(hint gcc gcc)"
+elif [ "$family" = brew ] && ! "$CC" --version > /dev/null 2>&1; then
+    # macOS's /usr/bin/cc is a stub until the Command Line Tools are installed.
+    off c "$CC does not run; install Apple's Command Line Tools: xcode-select --install"
 else ON="$ON c"; fi
 
 GO=$(find_tool GO go)
 GO_MIN=$(sed -n 's/^go \([0-9][0-9.]*\).*/\1/p' src/go/go.mod)
-if [ -z "$GO" ]; then off go "go not found; $(hint golang-go golang)"
+if [ -z "$GO" ]; then off go "go not found; $(hint golang-go golang go)"
 else
     gv=$("$GO" env GOVERSION 2>/dev/null | sed 's/^go//; s/[^0-9.].*//')
-    if [ -z "$gv" ] || ! version_ge "$gv" "$GO_MIN"; then off go "Go ${gv:-?} is older than go.mod's $GO_MIN; $(hint golang-go golang)"
+    if [ -z "$gv" ] || ! version_ge "$gv" "$GO_MIN"; then off go "Go ${gv:-?} is older than go.mod's $GO_MIN; $(hint golang-go golang go)"
     else ON="$ON go"; fi
 fi
 
 PYTHON=$(find_tool PYTHON python3)
 HAVE_SETUPTOOLS=no
-if [ -z "$PYTHON" ]; then off py "python3 not found; $(hint python3 python3)"
+if [ -z "$PYTHON" ]; then off py "python3 not found; $(hint python3 python3 python)"
 elif ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 8))' 2>/dev/null; then
-    off py "$PYTHON is older than pyproject.toml's 3.8; $(hint python3 python3)"
+    off py "$PYTHON is older than pyproject.toml's 3.8, or does not run; $(hint python3 python3 python)"
 else
     ON="$ON py"
     "$PYTHON" -c 'import setuptools.build_meta' 2>/dev/null && HAVE_SETUPTOOLS=yes
 fi
 
+# macOS: /usr/bin/javac and java are stubs that run only once a JDK is
+# installed.  /usr/libexec/java_home names a registered JDK; Homebrew's openjdk
+# is keg-only and unregistered, so its directory is tried next.
+if [ "$family" = brew ] && [ -z "${JAVAC:-}" ]; then
+    jh=
+    [ -x /usr/libexec/java_home ] && jh=$(/usr/libexec/java_home 2>/dev/null)/bin
+    for d in $jh /opt/homebrew/opt/openjdk/bin /usr/local/opt/openjdk/bin; do
+        [ -x "$d/javac" ] || continue
+        JAVAC=$d/javac; JAR=${JAR:-$d/jar}; JAVA=${JAVA:-$d/java}; break
+    done
+fi
 JAVAC=$(find_tool JAVAC javac)
 JAR=$(find_tool JAR jar)
 JAVA=$(find_tool JAVA java)
 if [ -z "$JAVAC" ] || [ -z "$JAR" ] || [ -z "$JAVA" ]; then
-    off java "a JDK (javac, jar, java) not found; $(hint default-jdk-headless java-devel)"
+    off java "a JDK (javac, jar, java) not found; $(hint default-jdk-headless java-devel openjdk)"
+elif ! "$JAVAC" -version > /dev/null 2>&1; then
+    off java "$JAVAC does not run (no JDK behind it); $(hint default-jdk-headless java-devel openjdk)"
 else ON="$ON java"; fi
 
 NASM=$(find_tool NASM nasm)
@@ -142,22 +172,38 @@ for ld in ${ld_in:-x86_64-linux-gnu-ld i686-linux-gnu-ld ld}; do
     p=$(command -v "$ld" 2>/dev/null) || continue
     if "$p" --help 2>&1 | grep -q elf_i386; then I386_LD=$p; break; fi
 done
-if [ -z "$NASM" ]; then off asm "nasm not found; $(hint nasm nasm)"
+if [ "$OS" = Darwin ]; then
+    # TODO #483: the i386 demos are Linux system-call programs, and macOS has run
+    # no 32-bit code since 10.15, so they could be built but never run here.
+    off asm "the i386 demos make Linux system calls, and macOS runs no 32-bit code; build them on Linux"
+elif [ -z "$NASM" ]; then off asm "nasm not found; $(hint nasm nasm)"
 elif [ -z "$I386_LD" ]; then off asm "no ld with the elf_i386 emulation; $(hint binutils-x86-64-linux-gnu binutils-x86_64-linux-gnu)"
 else ON="$ON asm"; fi
 
 ARM_CC=$(find_tool ARM_CC arm-linux-gnueabi-gcc)
-if [ -z "$ARM_CC" ]; then off s "arm-linux-gnueabi-gcc not found; $(hint 'gcc-arm-linux-gnueabi libc6-dev-armel-cross' '')"
+if [ "$OS" = Darwin ]; then
+    # The ARM demos run under qemu-arm's Linux user mode, which macOS has no port of.
+    ARM_CC=
+    off s "the ARM demos run under qemu-arm's Linux user mode, which macOS lacks; build them on Linux"
+elif [ -z "$ARM_CC" ]; then off s "arm-linux-gnueabi-gcc not found; $(hint 'gcc-arm-linux-gnueabi libc6-dev-armel-cross' '')"
 else ON="$ON s"; fi
 
 AVR_CC=$(find_tool AVR_CC avr-gcc)
 AVR_CXX=$(find_tool AVR_CXX avr-g++)
 AVR_SIZE=$(find_tool AVR_SIZE avr-size)
-ARDUINO_CORE=/usr/share/arduino/hardware/arduino/avr/cores/arduino   # what build_arduino.sh reads
+# The Arduino AVR hardware tree build_arduino.sh reads: Debian's arduino-core by
+# default; ARDUINO_HW names another (an Arduino IDE's hardware/arduino/avr, the
+# only source on macOS, where Homebrew packages no core).
+ARDUINO_HW=${ARDUINO_HW:-}
+ARDUINO_CORE=${ARDUINO_HW:-/usr/share/arduino/hardware/arduino/avr}/cores/arduino
 if [ -z "$AVR_CC" ] || [ -z "$AVR_CXX" ] || [ -z "$AVR_SIZE" ]; then
-    off arduino "avr-gcc, avr-g++ or avr-size not found; $(hint 'gcc-avr avr-libc' 'avr-gcc avr-gcc-c++ avr-libc')"
+    off arduino "avr-gcc, avr-g++ or avr-size not found; $(hint 'gcc-avr avr-libc' 'avr-gcc avr-gcc-c++ avr-libc' osx-cross/avr/avr-gcc)"
 elif [ ! -f "$ARDUINO_CORE/Arduino.h" ]; then
-    off arduino "the Arduino core headers are not in $ARDUINO_CORE; $(hint arduino-core '')"
+    if [ "$family" = brew ]; then
+        off arduino "the Arduino core headers are not in $ARDUINO_CORE; set ARDUINO_HW to an Arduino IDE's hardware/arduino/avr"
+    else
+        off arduino "the Arduino core headers are not in $ARDUINO_CORE; $(hint arduino-core '')"
+    fi
 else ON="$ON arduino"; fi
 
 # ── --enable / --disable ─────────────────────────────────────────────────────
@@ -186,7 +232,7 @@ ENABLED=${ENABLED# }
     [ -n "$datadir_given" ] && echo "DATADIR = $datadir"
     echo "ENABLED = $ENABLED"
     echo "HAVE_SETUPTOOLS = $HAVE_SETUPTOOLS"
-    for v in CC GO PYTHON JAVAC JAR JAVA NASM I386_LD ARM_CC AVR_CC AVR_CXX AVR_SIZE; do
+    for v in CC GO PYTHON JAVAC JAR JAVA NASM I386_LD ARM_CC AVR_CC AVR_CXX AVR_SIZE ARDUINO_HW; do
         eval "val=\$$v"
         [ -n "$val" ] && echo "$v = $val"
     done
