@@ -52,7 +52,7 @@ jobs:
     name: C (build + tests + tests/cli)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install dependencies
         timeout-minutes: 20
@@ -151,7 +151,7 @@ jobs:
     name: Go (build + tests + tests/cli)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install dependencies
         timeout-minutes: 20
@@ -248,7 +248,7 @@ jobs:
       matrix:
         shard: [1, 2]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install dependencies
         timeout-minutes: 20
@@ -263,7 +263,7 @@ jobs:
     name: Python (tests/cli + checks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install dependencies
         timeout-minutes: 20
@@ -478,7 +478,7 @@ jobs:
     name: C / Go / Python cross-CLI interop
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # default-jdk-headless is for test_threshold_interop.sh,
       # test_v3_family.sh (TODO #260) and test_zkp_hybrid_family.sh
@@ -805,7 +805,7 @@ jobs:
     name: Java (build + demo + tests/cli interop)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install dependencies
         timeout-minutes: 20
@@ -872,7 +872,7 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install dependencies
         timeout-minutes: 20
@@ -906,7 +906,7 @@ jobs:
     needs: [native-c, native-go, native-java]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install dependencies
         timeout-minutes: 20
@@ -1085,7 +1085,7 @@ jobs:
     name: ARM Thumb-2 / NASM i386 (build + tests)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install dependencies
         timeout-minutes: 20
@@ -1129,11 +1129,11 @@ jobs:
     name: KaTeX math rendering validation (TODO #179)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version: '20'
+          node-version: '24'
 
       - name: Install katex
         timeout-minutes: 20
@@ -1155,7 +1155,7 @@ jobs:
     name: Arduino / AVR (build + simavr tests)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install dependencies
         timeout-minutes: 20
@@ -1175,7 +1175,7 @@ jobs:
       # TODO #427: scripts/build_arduino.sh uses raw avr-g++ and -I; this builds every
       # demo the way the Arduino IDE does, as a sketch over the Herradura32
       # library (tools/check_arduino_cli.sh, with a control that fires).
-      - uses: arduino/setup-arduino-cli@81d310742121c928ea9c8bbd407b4217b432ae02  # v2.0.0
+      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db  # v2.1.0
         with:
           version: 1.2.2
 
@@ -1201,7 +1201,7 @@ jobs:
     name: Fuzz smoke test (TODO #187)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install dependencies
         timeout-minutes: 20
@@ -1222,7 +1222,7 @@ jobs:
     name: C sanitizers + valgrind (TODO #188)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install dependencies
         timeout-minutes: 20
@@ -1336,7 +1336,7 @@ jobs:
     # what catches a hang.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # highspy (the HiGHS LP solver, which pulls in numpy) backs
       # local_potential_certificate.py and local_certificate_n256.py (TODO
@@ -1449,7 +1449,7 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: The shards are a partition of every gate
         run: python3 SecurityProofsCode/run_findings_gates.py --verify-shards 6
@@ -1481,7 +1481,7 @@ jobs:
     #   ~75-90 min on an ARM SBC, which would make this the slowest job in the
     #   matrix and re-create #289's recorded runtime problem on purpose.
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install dependencies
         timeout-minutes: 20
@@ -1569,7 +1569,7 @@ jobs:
             java-devel python3 python3-setuptools pkgconf-pkg-config git \
             tar findutils
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Trust the checkout (containers run as root)
         if: matrix.os != 'ubuntu'
@@ -1594,7 +1594,7 @@ jobs:
     name: Makefile + configure + install (macOS)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install dependencies (Homebrew)
         timeout-minutes: 20
@@ -1630,7 +1630,7 @@ jobs:
     name: Windows cross-build (mingw-w64 + wine)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install dependencies
         timeout-minutes: 20

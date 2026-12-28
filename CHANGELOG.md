@@ -2,6 +2,36 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.3.1] - 2026-12-28
+
+### Changed — TODO #485: the GitHub Actions pins move to their Node 24 releases
+
+GitHub has deprecated Node.js 20 for actions and printed a warning on every job that
+ran one.  Four pins still declared `node20`; each now names its latest release, which
+declares `node24` (read from its `action.yml` at the pinned commit), still pinned by
+commit SHA:
+
+| Action | Was | Now |
+|---|---|---|
+| `actions/checkout` (20 uses) | v4.4.0 | v7.0.1 |
+| `actions/setup-node` (the KaTeX job) | v4.4.0 | v7.2.0 |
+| `arduino/setup-arduino-cli` | v2.0.0 | v2.1.0 |
+| `github/codeql-action/{init,analyze}` | v3.39.5 | v4.39.7 |
+
+None of the major releases' changes reach how this repo calls them: no job passes
+checkout an input; setup-node's caching changes apply only with `cache:` or a
+`packageManager` field, and the job passes only `node-version`; v7 of checkout refuses
+a fork's PR under `pull_request_target`/`workflow_run`, triggers this repo does not use;
+CodeQL v4 keeps the `languages`, `build-mode` and `category` inputs used here.
+
+The KaTeX job's own Node, `node-version`, also moves from 20 (end of life in April 2026)
+to 24.  `SecurityProofsCode/validate_katex.js` passes every file under Node 24.24.0
+locally.
+
+**Tests:** `tools/check_action_pinning.py` passes (one pin per action across both
+workflows); both workflows parse.  The CI run on the PR is the real test: every job,
+with no Node 20 notice, and CodeQL's matrix still uploading.
+
 ## [25.3.0] - 2026-12-27
 
 ### Added — TODO #484: Windows executables, cross-built from Linux (experimental)
