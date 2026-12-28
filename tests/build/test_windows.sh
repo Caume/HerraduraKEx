@@ -92,8 +92,12 @@ if command -v "$OBJDUMP" > /dev/null 2>&1; then
     done
     # Into a file first: grep -q stopping early would SIGPIPE objdump (pipefail).
     "$OBJDUMP" -p "$B/herradura_ffi.dll" > "$TMP/dll.txt" 2>&1
-    grep -q '\] hffi_hkex_gf_pubkey$' "$TMP/dll.txt"
-    check $? "herradura_ffi.dll exports the FFI functions (hffi_hkex_gf_pubkey)"
+    # The name as a word in the export table's name list: binutils releases lay
+    # that line out differently (some print an ordinal and hint before it).
+    sed -n '/\[Ordinal\/Name Pointer\] Table/,/^$/p' "$TMP/dll.txt" > "$TMP/exports.txt"
+    grep -qw hffi_hkex_gf_pubkey "$TMP/exports.txt"
+    rc=$?; check $rc "herradura_ffi.dll exports the FFI functions (hffi_hkex_gf_pubkey)"
+    [ "$rc" = 0 ] || sed -n '1,15p' "$TMP/dll.txt" "$TMP/exports.txt" | sed 's/^/    | /'
 else echo "n/a: import tables ($OBJDUMP not found)"; fi
 for f in "$B"/*.cmd; do
     python3 -c 'import sys; b = open(sys.argv[1], "rb").read(); sys.exit(0 if b.count(b"\n") == b.count(b"\r\n") > 0 else 1)' "$f"
