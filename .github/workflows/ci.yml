@@ -1617,3 +1617,33 @@ jobs:
 
       - name: The test left the checkout untouched
         run: python3 tools/check_layout.py --after-build
+
+  windows-cross:
+    # TODO #484: the Windows executables, cross-built from Linux with mingw-w64
+    # (make windows), and RUN under wine on this x86-64 runner:
+    # tests/build/test_windows.sh checks the PE files and their imports, the
+    # CRLF launchers and the dist zip, then runs the codec self-test and the C
+    # harness, reproduces pinned KAT/pem artifacts byte for byte (file and
+    # stdout: no \n becomes \r\n), and round-trips HPKS signatures with the
+    # native Linux CLIs both ways.  HKX_REQUIRE_WINE makes a missing wine a
+    # failure, not an n/a.  The builds are experimental until TODO #486.
+    name: Windows cross-build (mingw-w64 + wine)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Install dependencies
+        timeout-minutes: 20
+        run: |
+          sudo apt-get $APT_RETRY update
+          sudo apt-get $APT_RETRY install -y --no-install-recommends \
+            gcc libc6-dev make gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
+            golang-go default-jdk-headless wine wine64
+
+      - name: make windows, make dist-windows, and the executables under wine
+        env:
+          HKX_REQUIRE_WINE: 1
+        run: bash tests/build/test_windows.sh
+
+      - name: The test left the checkout untouched
+        run: python3 tools/check_layout.py --after-build

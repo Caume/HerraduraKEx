@@ -242,8 +242,10 @@ _TEST_DRAW_PATTERNS = {
     # C's spellings were enumerated from source, not guessed: ba_rand, rand32,
     # rand64, rand128, bn_rand_n, rnl_rand_poly_n, rnl_rand_coeff and three
     # stern_rand_error_* variants.  Guessing twice is how [15] read as drawing
-    # nothing while bn_rand_n sat two lines under its header.
-    "c":      re.compile(r'\burnd_fp\b|\w*rand\w*\s*\(|\w*keygen\s*\('),
+    # nothing while bn_rand_n sat two lines under its header.  hkx_urandom_open
+    # (TODO #484) only OPENS the handle, as the fopen it replaced did, and is not
+    # a draw: a test that opens it before the next test's header must not count.
+    "c":      re.compile(r'\burnd_fp\b|\b(?!hkx_urandom_open\b)\w*rand\w*\s*\(|\w*keygen\s*\('),
     "go":     re.compile(r'\brandBA\s*\(|\bNewRandBitArray\s*\(|\bmrand\.|'
                          r'\brand\.Read\b|crypto/rand|\w*[Kk]eygen\s*\('),
     "python": re.compile(r'os\.urandom|BitArray\.random|random\.getrandbits|'
@@ -6062,6 +6064,11 @@ CENSUS_EXEMPT = {
          "volatile function pointer, compiled only on __APPLE__ or with "
          "HKX_PORTABLE_BZERO.  A platform shim for the C wipe, not a protocol step; "
          "Go, Python and Java have no such call to stand in for"),
+        (r"^hkx_(?:urandom_open|rng_pump)$",
+         "the C entropy handle (TODO #484): fopen(\"/dev/urandom\") on POSIX, and on "
+         "Windows a pipe a thread fills from rand_s.  Opening the system CSPRNG, "
+         "which Go (crypto/rand), Python (os.urandom) and Java (SecureRandom) each "
+         "do in their own runtime; no protocol step"),
         (r"^(ring_(xmalloc|n_ok|ind_bit|ind_canonical|syn|apply_perm)|stern_perm_from_key|stern_syndr_be)$",
          "HPKS-Ring's byte-level helpers in herradura.h (TODO #415): allocation, "
          "the width check, indicator-bit access, H_i x, one block's permutation, "

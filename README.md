@@ -1,4 +1,4 @@
-# Herradura Cryptographic Suite (v25.2.0)
+# Herradura Cryptographic Suite (v25.3.0)
 
 [![CI](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml/badge.svg)](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml)
 
@@ -179,6 +179,30 @@ on `PATH`, and prints `brew install` hints for what it doesn't find.
   `timeout`, `sha256sum` or `stat -c`, which come from `brew install coreutils` with
   its `gnubin` directory first on `PATH`. Two (`test_secret_files.sh`, `test_shell.sh`)
   also read `/proc`, so they run on Linux only. CI runs `tests/cli/` on Linux only.
+
+### Windows (experimental)
+
+Windows executables are built on Linux, or in a Linux VM on Windows (WSL2 or any
+Linux guest), with Linux tools: there is no native Windows build. With mingw-w64
+installed (`sudo apt-get install -y gcc-mingw-w64-x86-64`; on RHEL/Fedora
+`mingw64-gcc`), `./configure` reports `windows yes`, and:
+
+```sh
+make windows        # bin/windows/: the .exe files, the DLL and the launchers
+make dist-windows   # bin/dist/herradurakex-V-windows-x86_64.zip, to copy to Windows
+```
+
+- **What's built:** `herradura_c.exe` and the C suite, tests and codec self-test (static:
+  they need only `KERNEL32.dll` and `msvcrt.dll`); `herradura_go.exe` when Go is found;
+  `herradura_ffi.dll` with its import library; and `herradura_py.cmd` (runs the bundled
+  sources with `py -3`) and `herradura_java.cmd` (runs the jar; needs a JDK at build
+  time), the launchers of the Python and Java CLIs. `make windows` is not part of
+  `make all`.
+- **Not for Windows:** the i386 and ARM demos are Linux programs, the Arduino firmware
+  is the same file for any host, and the interactive shell is not available.
+- **Experimental:** on Windows no CLI yet writes keys owner-only or refuses to write
+  through a link, as all four do on Linux. SECURITY.md ("Windows builds") says what
+  does hold; TODO #486 is the fix. CI runs the executables under wine.
 
 ## Docker quickstart
 

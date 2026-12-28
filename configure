@@ -9,9 +9,10 @@
 #
 # Each tool is found with `command -v`, and the usual variables override it:
 # CC, GO, JAVAC, JAR, JAVA, PYTHON, NASM, I386_LD, ARM_CC, AVR_CC, AVR_CXX,
-# AVR_SIZE, ARDUINO_HW.  A language whose tools are missing is turned off, with
-# the reason and the install command for this system (read from /etc/os-release;
-# Homebrew on macOS, TODO #483); --enable-LANG makes that an error instead.
+# AVR_SIZE, ARDUINO_HW; MINGW_CC for make windows (TODO #484).  A language whose
+# tools are missing is turned off, with the reason and the install command for
+# this system (read from /etc/os-release; Homebrew on macOS, TODO #483);
+# --enable-LANG makes that an error instead.
 # configure never installs anything.
 #
 # Writes config.mk (read by the Makefile) and config.skip (one line per language
@@ -26,7 +27,7 @@ bindir= libdir= includedir= datadir=
 want_on= want_off=
 
 usage() {
-    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
     exit "${1:-0}"
 }
 
@@ -206,6 +207,18 @@ elif [ ! -f "$ARDUINO_CORE/Arduino.h" ]; then
     fi
 else ON="$ON arduino"; fi
 
+# The Windows cross-build (TODO #484) is not a language and not in `make all`:
+# configure only says whether `make windows` can run, and where to get mingw-w64.
+MINGW_CC=$(find_tool MINGW_CC x86_64-w64-mingw32-gcc)
+if [ "$OS" = Darwin ]; then
+    MINGW_CC=
+    WINDOWS_NOTE="no   build on Linux (a Linux VM on Windows included)"
+elif [ -n "$MINGW_CC" ]; then
+    WINDOWS_NOTE="yes  $MINGW_CC  (make windows; EXPERIMENTAL, TODO #486)"
+else
+    WINDOWS_NOTE="no   x86_64-w64-mingw32-gcc not found; $(hint gcc-mingw-w64-x86-64 mingw64-gcc)"
+fi
+
 # ── --enable / --disable ─────────────────────────────────────────────────────
 for l in $want_off; do
     case " $ON " in *" $l "*) ON=$(echo " $ON " | sed "s/ $l / /; s/^ *//; s/ *$//"); off "$l" "--disable-$l" ;; esac
@@ -232,7 +245,7 @@ ENABLED=${ENABLED# }
     [ -n "$datadir_given" ] && echo "DATADIR = $datadir"
     echo "ENABLED = $ENABLED"
     echo "HAVE_SETUPTOOLS = $HAVE_SETUPTOOLS"
-    for v in CC GO PYTHON JAVAC JAR JAVA NASM I386_LD ARM_CC AVR_CC AVR_CXX AVR_SIZE ARDUINO_HW; do
+    for v in CC GO PYTHON JAVAC JAR JAVA NASM I386_LD ARM_CC AVR_CC AVR_CXX AVR_SIZE ARDUINO_HW MINGW_CC; do
         eval "val=\$$v"
         [ -n "$val" ] && echo "$v = $val"
     done
@@ -250,5 +263,6 @@ for l in $LANGS; do
         *)        printf '  %-8s no   %s\n' "$l" "$(printf '%s' "$SKIP" | sed -n "s/^$l: //p" | head -n 1)" ;;
     esac
 done
+printf '  %-8s %s\n' "windows" "$WINDOWS_NOTE"
 printf '  %-8s %s\n' "wheel" "$( [ "$HAVE_SETUPTOOLS" = yes ] && echo 'yes  (setuptools found)' || echo 'no   (no setuptools: make lib skips the Python wheel)')"
 echo "Wrote config.mk.  Next: make, then make install (PREFIX=$prefix)."

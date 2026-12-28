@@ -39,6 +39,7 @@ import (
 	"math"
 	"math/big"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -6545,6 +6546,9 @@ func usage(w io.Writer) {
 	// One header form in the C, Go and Java CLIs, naming the program (TODO #472).
 	fmt.Fprint(w, "Usage: herradura_go <command> [options]\n")
 	fmt.Fprint(w, "       herradura_go shell   (or no arguments, on a terminal: the interactive shell)\n\n")
+	if runtime.GOOS == "windows" { // TODO #484
+		fmt.Fprint(w, "NOTE: experimental Windows build: keys and secrets are not yet written owner-only, and a link is not refused (TODO #486)\n\n")
+	}
 	fmt.Fprint(w, helpSynopsis)
 	fmt.Fprint(w, `
 Notes:

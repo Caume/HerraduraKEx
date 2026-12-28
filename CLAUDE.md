@@ -142,6 +142,12 @@ round trip (CI job `make-build`: Ubuntu with GNU make and `bmake`, Debian, Fedor
 the library is `libherradura_ffi.V.dylib`, whose install_name `install.sh` sets to the
 installed path (then re-signs it); `herradura.h` maps `explicit_bzero`, which macOS
 lacks, to a volatile-pointer memset.  A new C wipe uses `explicit_bzero` as before.
+Windows (TODO #484): `make windows` runs `scripts/build_windows.sh`, which cross-builds
+with mingw-w64 from Linux only into `bin/windows/` (CI job `windows-cross` runs the
+`.exe` under wine via `tests/build/test_windows.sh`).  Open C entropy with
+`hkx_urandom_open()`, never `fopen("/dev/urandom")`: on Windows it is a pipe fed from
+`rand_s`.  The Windows builds are experimental until TODO #486 gives the writers an
+owner-only ACL and link refusal there.
 
 ```bash
 ./scripts/build_c.sh          # compiles suite, tests, bin/herradura_c and the codec

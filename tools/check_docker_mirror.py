@@ -95,6 +95,11 @@ EXEMPT = {
         "Linux by construction, so it cannot run what this job exists to test: "
         "macOS's make 3.81, Apple clang, the .dylib and its install_name."
     ),
+    "windows-cross": (
+        "TODO #484: the Windows executables, cross-built with mingw-w64 and run "
+        "under wine.  The image is a Linux quickstart; it installs neither, and "
+        "the job tests a cross-build, not a target the image runs."
+    ),
     "native-java": (
         "The image installs no JDK.  Adding default-jdk-headless roughly doubles "
         "it for a port whose own tests/cli scripts are Java-vs-Python interop, which "

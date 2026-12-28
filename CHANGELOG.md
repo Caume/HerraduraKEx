@@ -2,6 +2,72 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.3.0] - 2026-12-27
+
+### Added — TODO #484: Windows executables, cross-built from Linux (experimental)
+
+`make windows` builds Windows (x86-64) executables on Linux, or in a Linux VM on Windows,
+with Linux tools only (mingw-w64, and Go's own cross-compiler): there is no native
+Windows build.  Everything goes into `bin/windows/`, so the Linux build in `bin/` is left
+alone, and `make dist-windows` zips it for copying to Windows.  The builds are
+**experimental**; their `--help` says so.
+
+- **What's built** (`scripts/build_windows.sh`, the one definition of the build):
+  - `herradura_c.exe` and the C suite, harness and codec self-test, linked statically,
+    so they need only `KERNEL32.dll` and `msvcrt.dll`;
+  - `herradura_ffi.dll` with its import library; the shim now marks its functions
+    `__declspec(dllexport)` on Windows, where symbol visibility exports nothing;
+  - `herradura_go.exe`, when Go is found;
+  - `herradura_py.cmd` (the bundled sources, run with `py -3`) and `herradura_java.cmd`
+    (the jar `make lib-java` builds), with CRLF line ends.
+- **Not built for Windows:** the i386 and ARM demos (Linux programs) and the Arduino
+  firmware (the same file for any host); the interactive shell was already
+  unavailable there.
+- **configure** probes for `x86_64-w64-mingw32-gcc` (or `MINGW_CC`) and reports
+  `windows yes`, or the package to install (`gcc-mingw-w64-x86-64`, `mingw64-gcc`).
+  `make windows` is not part of `make all`.
+
+Three changes to the C code make the executables work, and leave Linux and macOS as
+they were:
+- **Randomness.**  Every C draw is an `fread` from a `/dev/urandom` handle, which
+  Windows lacks: a Windows build would have refused to make any key or signature.  All
+  25 opens now go through `hkx_urandom_open()` in `herradura.h`.  On POSIX it is still
+  `fopen("/dev/urandom")`.  On Windows it returns the read end of a pipe that a thread
+  fills from `rand_s`, the C runtime's interface to the system CSPRNG (RtlGenRandom),
+  using only C-runtime calls so that `<windows.h>` stays out of the header.  If `rand_s`
+  fails, the thread closes the pipe, and every caller already stops on the short read.
+- **Binary I/O.**  The one writer opens every file in binary mode on Windows, and
+  `main` puts stdin and stdout in binary mode, so no `\n` becomes `\r\n` in an artifact.
+- **`explicit_bzero`**, which Windows lacks as macOS does, takes #483's volatile-pointer
+  `memset`.
+
+**Security, stated in SECURITY.md ("Windows builds"):** on Windows no CLI yet creates
+keys owner-only or refuses to write through a link, as all four do on Linux.  A new
+file takes its directory's ACL, and a symbolic link or junction in its place is
+followed.  TODO #486 holds the design that closes this: an owner-only DACL set at
+creation, the last component opened as a reparse point and refused if it is one, and
+readers that judge the opened handle.  It needs a real Windows runner to test, since
+wine enforces no ACLs.  Until it lands, the builds stay experimental.
+
+**Tests:** `tests/build/test_windows.sh`, in a scratch copy, and the new CI job
+`windows-cross` (Ubuntu with mingw-w64 and wine; `HKX_REQUIRE_WINE=1`).
+- **Without wine:** every output exists under `bin/windows/` and nothing is written
+  outside `bin/`; the `.exe` and `.dll` files are x86-64 PE images importing only
+  `KERNEL32.dll` and `msvcrt.dll`; the DLL exports the FFI functions; the launchers
+  have CRLF ends; the zip holds every file under one directory.  Control: a failing
+  cross-compiler fails `make windows`.
+- **Under wine:**
+  - the codec self-test and the C harness pass, and `--help` says "experimental";
+  - for the C and Go `.exe`, byte for byte against pinned `KAT/pem` artifacts:
+    `pkey --pubout` reproduces `n64_alice_pub.pem`, and `dec` of `rkem_ct.pem` writes
+    `message_rkem.bin`, to a file and to stdout;
+  - two `genpkey` runs give two different keys;
+  - HPKS signatures verify between the `.exe` and the native Linux CLIs, both ways,
+    after which the `.exe` refuses the native signature over another message.
+
+Also filed: **TODO #485**, moving the four action pins that still target Node.js 20
+(checkout, setup-node, setup-arduino-cli, codeql-action) to their Node 24 releases.
+
 ## [25.2.0] - 2026-12-26
 
 ### Added — TODO #483: the Makefile on macOS
