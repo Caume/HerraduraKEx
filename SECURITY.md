@@ -120,8 +120,14 @@ or many cores tests guesses orders of magnitude faster than the figures above.
 explicitly (200000 or more).**  The count travels in the envelope, so a reader honours
 whatever the writer chose, up to 100,000,000: the compiled CLIs' 20000 is a few seconds
 for them to read and about 30 s for the pure-Python CLI.  Before v22.2.6 every CLI's
-default was 1000.  An existing envelope keeps the count it was written with, and no
-subcommand re-encrypts a key, so raising it means generating a new key.
+default was 1000.  An existing envelope keeps the count it was written with.  To raise
+it, or to put a passphrase on a key generated in the clear, `pkey --encrypt` (TODO #487)
+seals an existing cleartext key in the same envelope: `pkey --decrypt` it, then
+`pkey --encrypt --kdf-iterations N` the result.  That needs the cleartext key in a
+FILE (`pkey --encrypt` refuses `--in -`), so do it on a filesystem that is not backed up
+and not shared, such as a tmpfs, and remove the cleartext afterwards: the CLIs cannot
+erase a file's old blocks from a disk.  `pkey --encrypt` refuses an `--out` that is the
+same file as `--in`, by any path, so a failed write never destroys the only copy.
 
 ### Typing a secret, and the interactive shell
 

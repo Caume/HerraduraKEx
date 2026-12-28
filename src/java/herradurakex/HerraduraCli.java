@@ -742,11 +742,62 @@ public final class HerraduraCli {
     // pkey
     // -----------------------------------------------------------------
 
+    /** TODO #487: seal an existing cleartext private key in the envelope
+     * genpkey --passphrase writes: the file's own bytes, so pkey --decrypt
+     * returns it unchanged.  The refusals read the same in all four CLIs. */
+    private static void pkeyEncrypt(String in, String out, String passphrase, int iters)
+            throws IOException {
+        if ("-".equals(in)) throw new CliError("pkey --encrypt: --in must name a file");
+        if (passphrase == null) throw new CliError("pkey --encrypt: --passphrase required");
+        if (passphrase.isEmpty()) throw new CliError("pkey --encrypt: --passphrase must not be empty");
+        String lbl = Codec.pemUnwrap(readString(in)).label;
+        if (lbl.endsWith(" PUBLIC KEY")) {
+            throw new CliError("pkey: '" + lbl + "' is a public key (pkey reads a private key)");
+        }
+        if (lbl.equals(Codec.PEM_ENC_PRIV)) {
+            throw new CliError("pkey --encrypt: " + in + " is already a passphrase-encrypted private key");
+        }
+        if (!"-".equals(out)) {
+            // By identity, so a second path or a hard link to the key is caught.
+            Path pi = Paths.get(in), po = Paths.get(out);
+            if (Files.exists(po) && Files.isSameFile(pi, po)) {
+                throw new CliError("pkey --encrypt: --out names the same file as --in");
+            }
+        }
+        // The key must decode, and yield its public key, as pkey --pubout would.
+        Map<String, String> check = new java.util.HashMap<>();
+        check.put("in", in);
+        check.put("pubout", "true");
+        pkeyCheckOnly = true;
+        try {
+            cmdPkey(check);
+        } finally {
+            pkeyCheckOnly = false;
+        }
+        byte[] raw = readBytes(in);
+        String text = new String(raw, java.nio.charset.StandardCharsets.US_ASCII);
+        Arrays.fill(raw, (byte) 0);
+        writeString(out, encryptPemText(text, passphrase, iters));
+    }
+
     private static void cmdPkey(Map<String, String> opt) throws IOException {
         String in = req(opt, "in", "pkey");
         String out = opt.getOrDefault("out", "-");
 
-        resolveSecret(opt, "pkey", "passphrase", opt.get("passphrase-file"), "-".equals(in));
+        resolveSecret(opt, "pkey", "passphrase", opt.get("passphrase-file"), "-".equals(in),
+                      opt.containsKey("encrypt"));
+        if (opt.containsKey("kdf-iterations") && !opt.containsKey("encrypt")) {
+            throw new CliError("pkey: --kdf-iterations requires --encrypt");
+        }
+        if (opt.containsKey("encrypt")) {
+            if (opt.containsKey("decrypt") || opt.containsKey("pubout") || opt.containsKey("text")) {
+                throw new CliError("pkey --encrypt: give it alone, without --decrypt, --pubout or --text");
+            }
+            int iters = numArg(opt, "kdf-iterations", 1, PBKDF2_ITER_MAX,
+                               PBKDF2_ITER_DEFAULT, "pkey");
+            pkeyEncrypt(in, out, opt.get("passphrase"), iters);
+            return;
+        }
         // TODO #268: --decrypt reverses genpkey --passphrase, recovering the
         // PEM byte-for-byte so it can be fed to any other subcommand
         // unmodified.  Its own mode, not a modifier of --pubout/--text.
@@ -758,7 +809,7 @@ public final class HerraduraCli {
             return;
         }
         if (opt.containsKey("passphrase")) {
-            throw new CliError("pkey: --passphrase is only meaningful with --decrypt");
+            throw new CliError("pkey: --passphrase is only meaningful with --decrypt or --encrypt");
         }
 
         String pemIn = readString(in);
@@ -779,6 +830,10 @@ public final class HerraduraCli {
         // TODO #374: an OPRF server key has --text but no public half; it fell
         // through to "unrecognized private-key label".
         if (block.label.equals(Codec.PEM_OPRF_PRIV)) {
+            if (pkeyCheckOnly) {
+                Codec.decodeOprfPrivKey(pemIn);   // validates it; no public half
+                return;
+            }
             if (opt.containsKey("pubout")) {
                 throw new CliError("pkey --pubout: oprf has no public key");
             }
@@ -3095,6 +3150,13 @@ public final class HerraduraCli {
      */
     private static void resolveSecret(Map<String, String> opt, String cmd, String name,
                                       String path, boolean stdinTaken) {
+        resolveSecret(opt, cmd, name, path, stdinTaken, false);
+    }
+
+    /** setting: the caller SETS this secret (pkey --encrypt, TODO #487), so a
+     * prompt asks twice even where CONFIRM_SECRET does not say so. */
+    private static void resolveSecret(Map<String, String> opt, String cmd, String name,
+                                      String path, boolean stdinTaken, boolean setting) {
         String fileFlag = name + "-file";
         // TODO #471: --NAME without a value prompts for it, twice where the
         // secret is being set.
@@ -3103,7 +3165,7 @@ public final class HerraduraCli {
                 throw new CliError(cmd + ": give only one of --" + name + " or --" + fileFlag);
             }
             opt.put(name, promptSecret(cmd, "--" + name,
-                Arrays.asList(ShellTable.CONFIRM_SECRET).contains(cmd)));
+                Arrays.asList(ShellTable.CONFIRM_SECRET).contains(cmd) || setting));
             return;
         }
         if (path == null) return;
@@ -3320,7 +3382,12 @@ public final class HerraduraCli {
     private static String encPassphrase = null;
     private static int encIterations = PBKDF2_ITER_DEFAULT;
 
+    /** TODO #487: pkey --encrypt runs pkey --pubout to refuse a key --pubout
+     * would refuse; nothing is written while this is set. */
+    private static boolean pkeyCheckOnly = false;
+
     private static void writeString(String path, String data) throws IOException {
+        if (pkeyCheckOnly) return;
         if (encPassphrase != null) {
             String pass = encPassphrase;
             encPassphrase = null;          // the envelope's own write must not recurse

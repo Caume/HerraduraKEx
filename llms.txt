@@ -258,6 +258,12 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
   pkey --decrypt (--passphrase P | --passphrase-file F) --in FILE [--out FILE]
     --decrypt accepts --passphrase '' so envelopes written under '' before TODO #376
     stay readable.
+  pkey --encrypt (--passphrase P | --passphrase-file F) [--kdf-iterations N] --in FILE [--out FILE]
+    TODO #487: seals an existing cleartext private key in the envelope genpkey
+    --passphrase writes (same default count); pkey --decrypt returns the input byte for
+    byte.  Refuses: with --decrypt/--pubout/--text, no or empty passphrase, a public or
+    already-encrypted key, a key --pubout would refuse, --in -, and an --out that is the
+    same file as --in (by identity, so a hard link counts).
   kex --algo {hkex-gf,hkex-rnl,hybrid-rnl-stern} [--our FILE] --their FILE --out FILE
       [--kdf {none,hfscx-256,sp800227}] [--their-kem FILE] [--our-kem FILE]
     hkex-rnl is two-round: responder replies first, initiator completes with the response PEM.

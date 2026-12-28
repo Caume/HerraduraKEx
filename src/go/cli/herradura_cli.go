@@ -341,7 +341,14 @@ func readFile(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
+// pkeyCheckOnly: pkey --encrypt (TODO #487) runs pkey --pubout to refuse a key
+// --pubout would refuse, and nothing is written while it is set.
+var pkeyCheckOnly bool
+
 func writeString(path, s string) error {
+	if pkeyCheckOnly {
+		return nil
+	}
 	if path == "-" {
 		_, err := fmt.Fprint(os.Stdout, s)
 		return err
@@ -1233,7 +1240,9 @@ const secretFileMax = 1024
 // at most one trailing line ending removed; it must be one line of valid UTF-8
 // with no NUL and at most secretFileMax bytes, so all four CLIs hash the same
 // bytes.  stdinTaken refuses `-` when another input already reads stdin.
-func resolveSecret(fs *flag.FlagSet, cmd, name string, path *string, stdinTaken bool) {
+// setting: the caller SETS this secret (pkey --encrypt, TODO #487), so a
+// prompt asks twice even where confirmSecret does not say so.
+func resolveSecret(fs *flag.FlagSet, cmd, name string, path *string, stdinTaken bool, setting ...bool) {
 	fileFlag := name + "-file"
 	fail := func(msg string) {
 		fmt.Fprintf(os.Stderr, "%s: %s\n", cmd, msg)
@@ -1245,7 +1254,8 @@ func resolveSecret(fs *flag.FlagSet, cmd, name string, path *string, stdinTaken 
 		if isSet(fs, fileFlag) {
 			fail(fmt.Sprintf("give only one of --%s or --%s", name, fileFlag))
 		}
-		_ = fs.Set(name, promptSecret(cmd, name, confirmSecret[cmd]))
+		confirm := confirmSecret[cmd] || (len(setting) > 0 && setting[0])
+		_ = fs.Set(name, promptSecret(cmd, name, confirm))
 		return
 	}
 	if !isSet(fs, fileFlag) {
@@ -2166,6 +2176,61 @@ func printParamLines(algo string, width int) {
 	}
 }
 
+// pkeyEncrypt (TODO #487) seals an existing cleartext private key in the
+// envelope genpkey --passphrase writes: the file's own bytes, so pkey --decrypt
+// returns it unchanged.  The refusals read the same in all four CLIs.
+func pkeyEncrypt(in, out string, passphrase *string, iters int) {
+	fail := func(msg string) {
+		fmt.Fprintln(os.Stderr, msg)
+		hkxExit(1)
+	}
+	if in == "-" {
+		fail("pkey --encrypt: --in must name a file")
+	}
+	if passphrase == nil {
+		fail("pkey --encrypt: --passphrase required")
+	}
+	if *passphrase == "" {
+		fail("pkey --encrypt: --passphrase must not be empty")
+	}
+	lbl, lerr := peekPEMLabel(in)
+	if lerr != nil {
+		die("pkey", lerr)
+	}
+	if strings.HasSuffix(lbl, " PUBLIC KEY") {
+		fail(fmt.Sprintf("pkey: '%s' is a public key (pkey reads a private key)", lbl))
+	}
+	if lbl == lblEncPriv {
+		fail(fmt.Sprintf("pkey --encrypt: %s is already a passphrase-encrypted private key", in))
+	}
+	if out != "-" {
+		// By identity, so a second path or a hard link to the key is caught.
+		si, e1 := os.Stat(in)
+		so, e2 := os.Stat(out)
+		if e1 == nil && e2 == nil && os.SameFile(si, so) {
+			fail("pkey --encrypt: --out names the same file as --in")
+		}
+	}
+	// The key must decode, and yield its public key, as pkey --pubout would.
+	pkeyCheckOnly = true
+	cmdPkey([]string{"--in", in, "--pubout"})
+	pkeyCheckOnly = false
+	data, err := readFile(in)
+	if err != nil {
+		die("pkey", err)
+	}
+	pem, err := encryptPEMText(string(data), *passphrase, iters)
+	for i := range data {
+		data[i] = 0
+	}
+	if err != nil {
+		die("pkey --encrypt", err)
+	}
+	if werr := writeString(out, pem); werr != nil {
+		die("pkey", werr)
+	}
+}
+
 func cmdPkey(args []string) {
 	fs := flag.NewFlagSet("pkey", flag.ContinueOnError)
 	in     := fs.String("in", "", "Input private key file")
@@ -2173,14 +2238,33 @@ func cmdPkey(args []string) {
 	text   := fs.Bool("text", false, "Print key fields")
 	out    := fs.String("out", "-", "Output path")
 	decrypt := fs.Bool("decrypt", false, "Decrypt a --passphrase-protected private key PEM (TODO #268)")
-	passphrase := fs.String("passphrase", "", "Passphrase for --decrypt")
-	passphraseFile := fs.String("passphrase-file", "", "Read the --decrypt passphrase from FILE (- = stdin) (TODO #396)")
+	encrypt := fs.Bool("encrypt", false, "Encrypt a cleartext private key PEM under --passphrase, as genpkey --passphrase writes it (TODO #487)")
+	passphrase := fs.String("passphrase", "", "Passphrase for --decrypt or --encrypt")
+	passphraseFile := fs.String("passphrase-file", "", "Read the passphrase from FILE (- = stdin) (TODO #396)")
+	kdfIterationsS := fs.String("kdf-iterations", strconv.Itoa(pbkdf2IterDefault), "PBKDF2-HFSCX256 iterations for --encrypt (1 to 100000000)")
 	parseArgs(fs, args)
-	resolveSecret(fs, "pkey", "passphrase", passphraseFile, *in == "-")
+	resolveSecret(fs, "pkey", "passphrase", passphraseFile, *in == "-", *encrypt)
 
 	if *in == "" {
 		fmt.Fprintln(os.Stderr, "pkey: --in required")
 		hkxExit(1)
+	}
+	if isSet(fs, "kdf-iterations") && !*encrypt {
+		fmt.Fprintln(os.Stderr, "pkey: --kdf-iterations requires --encrypt")
+		hkxExit(1)
+	}
+	if *encrypt {
+		if *decrypt || *pubout || *text {
+			fmt.Fprintln(os.Stderr, "pkey --encrypt: give it alone, without --decrypt, --pubout or --text")
+			hkxExit(1)
+		}
+		iters := numFlag(fs, "kdf-iterations", kdfIterationsS, 1, pbkdf2IterMax, pbkdf2IterDefault)
+		var pass *string
+		if isSet(fs, "passphrase") {
+			pass = passphrase
+		}
+		pkeyEncrypt(*in, *out, pass, iters)
+		return
 	}
 	// TODO #268: --decrypt reverses genpkey --passphrase, recovering the PEM
 	// byte-for-byte so it can be fed to any other subcommand unmodified.  It is
@@ -2203,7 +2287,7 @@ func cmdPkey(args []string) {
 		return
 	}
 	if isSet(fs, "passphrase") {
-		fmt.Fprintln(os.Stderr, "pkey: --passphrase is only meaningful with --decrypt")
+		fmt.Fprintln(os.Stderr, "pkey: --passphrase is only meaningful with --decrypt or --encrypt")
 		hkxExit(1)
 	}
 	if !*pubout && !*text {
@@ -2368,6 +2452,12 @@ func cmdPkey(args []string) {
 			pem, err = encodeRkemPub(pk)
 
 		default:
+			if pkeyCheckOnly && algo == "oprf" {
+				// decoded as --text decodes it; it has no public half
+				on := gfWidth(wireInt(ints[1], "n", lblOprfPriv), lblOprfPriv)
+				fitBytes(ints[0], on/8, "OPRF key", "pkey")
+				return
+			}
 			// TODO #374: an OPRF server key has no public half; any other
 			// label reaching here wrote an empty file and exited 0.
 			fmt.Fprintf(os.Stderr, "pkey --pubout: %s has no public key\n", algo)
@@ -8385,8 +8475,8 @@ required):
   oprf-unblind         --eval --out --state
   pake-demo            --key --password --password-file
   pake-register        --key --out --password --password-file
-  pkey                 --decrypt --in --out --passphrase --passphrase-file
-                       --pubout --text
+  pkey                 --decrypt --encrypt --in --kdf-iterations --out
+                       --passphrase --passphrase-file --pubout --text
   rand                 --bytes --hex --out --personalization --reseed --seed
                        --state
   shell                (no flags)

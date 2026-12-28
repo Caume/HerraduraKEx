@@ -180,12 +180,16 @@ static uint8_t *read_binary_file(const char *path, size_t *len_out)
  * exists as a string in memory (TODO #268). */
 static const char *g_enc_passphrase = NULL;
 static uint32_t    g_enc_iterations = 0;
+/* TODO #487: pkey --encrypt derives the public key exactly as --pubout does,
+ * to refuse a key --pubout would refuse, and writes nothing while this is set. */
+static int         g_pkey_check = 0;
 static void encrypt_pem_text_to_file(const char *pem_text, const char *passphrase,
                                      uint32_t iterations, const char *out_path);
 
 static void write_pem_file(const char *path, const char *label,
                            const uint8_t *der, size_t der_len)
 {
+    if (g_pkey_check) return;
     if (g_enc_passphrase) {
         size_t llen = strlen(label);
         size_t bufsz = PEM_WRAP_LEN(der_len, llen);
@@ -2549,6 +2553,64 @@ static void print_param_lines(const char *algo, int width)
     }
 }
 
+static void pkey_show(const char *in_path, const char *out_path, int pubout, int text);
+
+/* TODO #487: do --in and --out name one file?  Compared by identity, so a
+ * second path or a hard link to the key is caught as well as the same name.
+ * A missing --out is not the same file. */
+static int pkey_same_file(const char *a, const char *b)
+{
+#ifdef _WIN32
+    /* mingw's stat has no inode; compare the full paths, case-insensitively. */
+    char fa[4096], fb[4096];
+    struct stat sb;
+    if (stat(b, &sb) != 0) return 0;
+    if (!_fullpath(fa, a, sizeof fa) || !_fullpath(fb, b, sizeof fb)) return 0;
+    return _stricmp(fa, fb) == 0;
+#else
+    struct stat sa, sb;
+    if (stat(a, &sa) != 0 || stat(b, &sb) != 0) return 0;
+    return sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+#endif
+}
+
+/* TODO #487: seal an existing cleartext private key in the envelope genpkey
+ * --passphrase writes: the file's own bytes, so pkey --decrypt returns it
+ * unchanged.  The refusals read the same in all four CLIs. */
+static void pkey_encrypt(const char *in_path, const char *out_path,
+                         const char *passphrase, uint32_t iters)
+{
+    if (strcmp(in_path, "-") == 0) die("pkey --encrypt: --in must name a file");
+    if (!passphrase) die("pkey --encrypt: --passphrase required");
+    if (!*passphrase) die("pkey --encrypt: --passphrase must not be empty");
+    char peek[80];
+    size_t pl;
+    zkp_pem_peek_label(in_path, peek);
+    pl = strlen(peek);
+    if (pl >= 11 && strcmp(peek + pl - 11, " PUBLIC KEY") == 0)
+        dief("pkey: '%s' is a public key (pkey reads a private key)", peek);
+    if (strcmp(peek, PEM_ENC_PRIV) == 0)
+        dief("pkey --encrypt: %s is already a passphrase-encrypted private key", in_path);
+    if (out_path && strcmp(out_path, "-") != 0 && pkey_same_file(in_path, out_path))
+        die("pkey --encrypt: --out names the same file as --in");
+    /* The key must decode, and yield its public key, as pkey --pubout would. */
+    g_pkey_check = 1;
+    pkey_show(in_path, NULL, 1, 0);
+    g_pkey_check = 0;
+    size_t raw_len;
+    uint8_t *raw = read_binary_file(in_path, &raw_len);
+    char *text = (char *)malloc(raw_len + 1);
+    if (!text) die("out of memory");
+    memcpy(text, raw, raw_len);
+    text[raw_len] = '\0';
+    memset(raw, 0, raw_len);
+    free(raw);
+    if (strlen(text) != raw_len) die("pkey --encrypt: the key file holds a NUL byte");
+    encrypt_pem_text_to_file(text, passphrase, iters, out_path ? out_path : "-");
+    memset(text, 0, raw_len);
+    free(text);
+}
+
 static void cmd_pkey(int argc, char **argv)
 {
     const char *in_path  = get_arg(argc, argv, "--in");
@@ -2556,11 +2618,22 @@ static void cmd_pkey(int argc, char **argv)
     int pubout = has_flag(argc, argv, "--pubout");
     int text   = has_flag(argc, argv, "--text");
     int decrypt = has_flag(argc, argv, "--decrypt");
+    int encrypt = has_flag(argc, argv, "--encrypt");
     if (!in_path) die("pkey: --in required");
     const char *passphrase = secret_arg("pkey", "--passphrase",
                                         get_arg(argc, argv, "--passphrase"),
                                         get_arg(argc, argv, "--passphrase-file"),
-                                        strcmp(in_path, "-") == 0, 0);
+                                        strcmp(in_path, "-") == 0, encrypt);
+    if (get_arg(argc, argv, "--kdf-iterations") && !encrypt)
+        die("pkey: --kdf-iterations requires --encrypt");
+    if (encrypt) {
+        if (decrypt || pubout || text)
+            die("pkey --encrypt: give it alone, without --decrypt, --pubout or --text");
+        uint32_t iters = (uint32_t)num_arg(argc, argv, "--kdf-iterations", "pkey",
+                                           1, PBKDF2_ITER_MAX, PBKDF2_ITER_DEFAULT);
+        pkey_encrypt(in_path, out_path, passphrase, iters);
+        return;
+    }
 
     /* TODO #268: --decrypt reverses genpkey --passphrase, recovering the PEM
      * byte-for-byte so it can be fed to any other subcommand unmodified.  It is
@@ -2581,8 +2654,14 @@ static void cmd_pkey(int argc, char **argv)
         free(plain);
         return;
     }
-    if (passphrase) die("pkey: --passphrase is only meaningful with --decrypt");
+    if (passphrase) die("pkey: --passphrase is only meaningful with --decrypt or --encrypt");
     if (!pubout && !text) die("pkey: specify --pubout or --text");
+    pkey_show(in_path, out_path, pubout, text);
+}
+
+/* pkey --pubout / --text, and (g_pkey_check set) pkey --encrypt's check. */
+static void pkey_show(const char *in_path, const char *out_path, int pubout, int text)
+{
 
     /* TODO #386: a public key is refused by label, in the same words in all
      * four CLIs. */
@@ -2629,7 +2708,8 @@ static void cmd_pkey(int argc, char **argv)
                 pub[2]=(uint8_t)(nl_n>>8);  pub[3]=(uint8_t)nl_n;
                 for (k=0;k<nb;k++) pub[4+k]    = (uint8_t)(B>>(8*(nb-1-k)));
                 for (k=0;k<nb;k++) pub[4+nb+k] = (uint8_t)(y>>(8*(nb-1-k)));
-                if (pem_write_file(out_path ? out_path : "-", PEM_ZKP_NL_PUB, pub, pub_len) != 0)
+                if (!g_pkey_check &&
+                    pem_write_file(out_path ? out_path : "-", PEM_ZKP_NL_PUB, pub, pub_len) != 0)
                     die("cannot write ZKP-NL public key");
                 free(pub);
             }
@@ -2690,7 +2770,8 @@ static void cmd_pkey(int argc, char **argv)
                 memcpy(pub+4+(size_t)n*2,    body+m_off, (size_t)n*3);
                 memcpy(pub+4+(size_t)n*5,    body+sh_off,(size_t)n/8);
                 memcpy(pub+4+(size_t)n*5+(size_t)n/8, body+sy_off, (size_t)n/16);
-                if (pem_write_file(out_path ? out_path : "-", PEM_HCRED_PUB, pub, pub_len) != 0)
+                if (!g_pkey_check &&
+                    pem_write_file(out_path ? out_path : "-", PEM_HCRED_PUB, pub, pub_len) != 0)
                     die("cannot write HCRED public key");
                 free(pub);
             }
@@ -2791,6 +2872,7 @@ static void cmd_pkey(int argc, char **argv)
     /* TODO #374: an OPRF server key has --text but no public half; it fell
      * through to "unrecognised PEM label" here. */
     if (strcmp(k.label, PEM_OPRF_PRIV) == 0) {
+        if (g_pkey_check) { pem_key_free(&k); return; }   /* decoded; no public half */
         if (!text) die("pkey --pubout: oprf has no public key");
         printf("%-10s: %s\n", "algorithm", "oprf");
         printf("%-10s: %d\n", "bits", gf_key_width(&k));   /* TODO #385: the key's own */

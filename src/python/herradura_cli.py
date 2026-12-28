@@ -3567,16 +3567,21 @@ def cmd_genpkey(args):
         iterations = (args.kdf_iterations if args.kdf_iterations is not None
                       else _PBKDF2_HFSCX256_ITER_DEMO)
         if args.kdf_iterations is None:
-            # TODO #464: a demo count must not be chosen in silence.
-            print(f"genpkey: warning: --kdf-iterations not given; this Python CLI uses "
-                  f"{_PBKDF2_HFSCX256_ITER_DEMO} PBKDF2 iterations (demo speed), which "
-                  f"an offline guesser tests quickly.  For a key that matters give "
-                  f"--kdf-iterations {_PBKDF2_HFSCX256_ITER_COMPILED} or more (the C, Go "
-                  f"and Java default), or encrypt it with one of those CLIs.",
-                  file=sys.stderr)
+            _warn_demo_iterations('genpkey')
         pem_out = _encrypt_pem(pem_out, passphrase, iterations)
 
     _write_file(args.out or '-', pem_out)
+
+
+def _warn_demo_iterations(cmd):
+    """TODO #464: a demo count must not be chosen in silence (genpkey, and
+    pkey --encrypt since TODO #487)."""
+    print(f"{cmd}: warning: --kdf-iterations not given; this Python CLI uses "
+          f"{_PBKDF2_HFSCX256_ITER_DEMO} PBKDF2 iterations (demo speed), which "
+          f"an offline guesser tests quickly.  For a key that matters give "
+          f"--kdf-iterations {_PBKDF2_HFSCX256_ITER_COMPILED} or more (the C, Go "
+          f"and Java default), or encrypt it with one of those CLIs.",
+          file=sys.stderr)
 
 
 # ---------------------------------------------------------------------------
@@ -3595,8 +3600,15 @@ def _param_text_lines(algo, width):
 
 def cmd_pkey(args):
     in_path = getattr(args, 'in')
+    encrypt = getattr(args, 'encrypt', False)
     passphrase = _secret_arg('pkey', 'passphrase', args.passphrase,
-                             args.passphrase_file, stdin_taken=(in_path == '-'))
+                             args.passphrase_file, stdin_taken=(in_path == '-'),
+                             confirm=encrypt)
+    if args.kdf_iterations is not None and not encrypt:
+        sys.exit("pkey: --kdf-iterations requires --encrypt")
+    if encrypt:
+        _pkey_encrypt(args, in_path, passphrase)
+        return
 
     if getattr(args, 'decrypt', False):
         # TODO #166: recover the original cleartext PEM (any algorithm) from a
@@ -3618,7 +3630,7 @@ def cmd_pkey(args):
         return
     # As in the other three CLIs (TODO #396 closed Python's gap).
     if passphrase is not None:
-        sys.exit("pkey: --passphrase is only meaningful with --decrypt")
+        sys.exit("pkey: --passphrase is only meaningful with --decrypt or --encrypt")
 
     # TODO #386: a public key is refused by label, in the same words in all
     # four CLIs (Python unpacked it as a private key and died in a traceback).
@@ -3627,7 +3639,13 @@ def cmd_pkey(args):
         sys.exit(f"pkey: '{_lbl}' is a public key (pkey reads a private key)")
 
     algo, ints = _decode_privkey(in_path)
+    _pkey_pubout_or_text(args, in_path, algo, ints)
 
+
+def _pkey_pubout_or_text(args, in_path, algo, ints, check_only=False):
+    """pkey --pubout / --text.  With *check_only* (pkey --encrypt, TODO #487)
+    the public key is derived exactly as --pubout derives it, so a key that
+    --pubout would refuse is refused, and nothing is written."""
     if args.pubout:
         if algo in _CLASSICAL_GF_ALGOS:
             priv_int, pub_int, nbits = ints
@@ -3664,10 +3682,13 @@ def cmd_pkey(args):
             pk, _sk = rnl_kem_keygen(sk[:32], sk[32:])
             pem_out = _encode_rkem_pubkey(pk)
         elif algo == 'oprf':
+            if check_only:
+                return                   # decoded above; it has no public half
             sys.exit("pkey --pubout: oprf has no public key")   # TODO #374
         else:
             sys.exit(f"Unknown algorithm: {algo!r}")
-        _write_file(args.out or '-', pem_out)
+        if not check_only:
+            _write_file(args.out or '-', pem_out)
 
     elif args.text:
         # TODO #386 / #387: one layout per algorithm, identical in all four
@@ -3759,6 +3780,43 @@ def cmd_pkey(args):
 # ---------------------------------------------------------------------------
 # Sub-command: kex
 # ---------------------------------------------------------------------------
+
+def _pkey_encrypt(args, in_path, passphrase):
+    """TODO #487: seal an existing cleartext private key in the envelope
+    genpkey --passphrase writes, byte for byte the same input, so
+    pkey --decrypt returns the file unchanged.  The refusals read the same in
+    all four CLIs."""
+    if args.decrypt or args.pubout or args.text:
+        sys.exit("pkey --encrypt: give it alone, without --decrypt, --pubout or --text")
+    if in_path == '-':
+        sys.exit("pkey --encrypt: --in must name a file")
+    if passphrase is None:
+        sys.exit("pkey --encrypt: --passphrase required")
+    if passphrase == '':
+        sys.exit("pkey --encrypt: --passphrase must not be empty")
+    lbl, _ = _read_pem(in_path)
+    if lbl.endswith(' PUBLIC KEY'):
+        sys.exit(f"pkey: '{lbl}' is a public key (pkey reads a private key)")
+    if lbl == _LABEL_ENC_PRIV:
+        sys.exit(f"pkey --encrypt: {in_path} is already a passphrase-encrypted private key")
+    out = args.out or '-'
+    if out != '-':
+        try:
+            same = os.path.samefile(in_path, out)
+        except OSError:
+            same = False                 # --out does not exist yet
+        if same:
+            sys.exit("pkey --encrypt: --out names the same file as --in")
+    # The key must decode, and yield its public key, as pkey --pubout would.
+    algo, ints = _decode_privkey(in_path)
+    args.pubout = True
+    _pkey_pubout_or_text(args, in_path, algo, ints, check_only=True)
+    iterations = (args.kdf_iterations if args.kdf_iterations is not None
+                  else _PBKDF2_HFSCX256_ITER_DEMO)
+    if args.kdf_iterations is None:
+        _warn_demo_iterations('pkey --encrypt')
+    _write_file(out, _encrypt_pem(_read_pem_text(in_path), passphrase, iterations))
+
 
 def cmd_kex(args):
     algo     = args.algo
@@ -5496,12 +5554,19 @@ def build_parser():
     pk.add_argument('--decrypt', action='store_true',
                     help='Decrypt a --passphrase-protected private key PEM (TODO #166) '
                          'back to cleartext; requires --passphrase.')
+    pk.add_argument('--encrypt', action='store_true',
+                    help='Encrypt a cleartext private key PEM under --passphrase, as '
+                         'genpkey --passphrase would have written it (TODO #487); '
+                         'pkey --decrypt returns the input unchanged.')
     pk.add_argument('--passphrase', default=None, nargs='?', const=_PROMPT,
-                    help='Passphrase for --decrypt; give it without a value to be '
-                         'prompted, echo off (TODO #467).')
+                    help='Passphrase for --decrypt or --encrypt; give it without a '
+                         'value to be prompted, echo off (twice for --encrypt).')
     pk.add_argument('--passphrase-file', default=None, dest='passphrase_file',
-                    help='Read the --decrypt passphrase from FILE (- = stdin) instead '
+                    help='Read the passphrase from FILE (- = stdin) instead '
                          'of the command line (TODO #396)')
+    pk.add_argument('--kdf-iterations', type=_dec_type('pkey', '--kdf-iterations', 1, _PBKDF2_HFSCX256_ITER_MAX), default=None,
+                    help=f'PBKDF2-HFSCX256 iteration count for --encrypt (default '
+                         f'{_PBKDF2_HFSCX256_ITER_DEMO}, with a warning, as genpkey).')
     pk.add_argument('--out', default='-')
 
     # kex

@@ -48,7 +48,7 @@ import (
 )
 
 // Held to the current release by spec/check_docs_consistency.py A5 (TODO #363).
-const shellVersionBanner = "Herradura Suite CLI v25.3.1"
+const shellVersionBanner = "Herradura Suite CLI v25.4.0"
 
 var shellVersion = strings.TrimPrefix(shellVersionBanner, "Herradura Suite CLI v")
 
@@ -190,7 +190,7 @@ var shellCmds = []shellCmd{
 	{"oprf-unblind", "OPRF client step 2: unblind server response to get PRF output (TODO #80)", []string{"--eval", "--out", "--state"}, []string{"--eval", "--out", "--state"}, []shellReq{{"--state", "OPRF CLIENT STATE PEM (from oprf-blind)"}, {"--eval", "OPRF EVALUATION PEM (from oprf-eval)"}}, []string{}},
 	{"pake-demo", "aPAKE: run full register+login demo (both sides) (TODO #80 Batch 4)", []string{"--key", "--password", "--password-file"}, []string{"--key", "--password", "--password-file"}, []shellReq{{"--key", "OPRF PRIVATE KEY PEM"}}, []string{}},
 	{"pake-register", "aPAKE: register user and output server record PEM (TODO #80 Batch 4)", []string{"--key", "--out", "--password", "--password-file"}, []string{"--key", "--out", "--password", "--password-file"}, []shellReq{{"--key", "OPRF PRIVATE KEY PEM (server OPRF key)"}}, []string{}},
-	{"pkey", "Display or extract a key", []string{"--decrypt", "--in", "--out", "--passphrase", "--passphrase-file", "--pubout", "--text"}, []string{"--in", "--out", "--passphrase", "--passphrase-file"}, []shellReq{{"--in", ""}}, []string{}},
+	{"pkey", "Display or extract a key", []string{"--decrypt", "--encrypt", "--in", "--kdf-iterations", "--out", "--passphrase", "--passphrase-file", "--pubout", "--text"}, []string{"--in", "--kdf-iterations", "--out", "--passphrase", "--passphrase-file"}, []shellReq{{"--in", ""}}, []string{}},
 	{"rand", "Generate deterministic bytes from an HDRBG seed/state", []string{"--bytes", "--hex", "--out", "--personalization", "--reseed", "--seed", "--state"}, []string{"--bytes", "--out", "--personalization", "--reseed", "--seed", "--state"}, []shellReq{}, []string{}},
 	{"sign", "Sign a message or generate a ZKP", []string{"--algo", "--digest", "--in", "--key", "--out", "--ring", "--rounds"}, []string{"--algo", "--digest", "--in", "--key", "--out", "--ring", "--rounds"}, []shellReq{{"--algo", ""}, {"--key", ""}, {"--in", ""}, {"--out", ""}}, []string{"hpks", "hpks-nl", "hpks-stern", "rnl-sigma", "nl-zkboo", "nl-zkbpp", "hpks-xmss", "hpks-wots", "hpks-ring"}},
 	{"threshold-aggregate", "HPKS-T phase 2 (coordinator): build aggregate PEM from commitments", []string{"--commit", "--commits", "--digest", "--in", "--out"}, []string{"--commit", "--commits", "--digest", "--in", "--out"}, []shellReq{{"--in", "Message file to sign"}, {"--out", "Output aggregate PEM (broadcast to all signers)"}}, []string{}},
