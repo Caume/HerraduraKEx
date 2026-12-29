@@ -1506,6 +1506,110 @@ def _read_file(path):
         return f.read()
 
 
+_WIN_REPARSE = object()   # _win_open's "the last component is a reparse point"
+
+
+def _win_open(path, write):
+    """TODO #486: open `path` on Windows as the Linux rules require, through
+    ctypes to the Win32 calls the C and Go CLIs make (no third-party module).
+    Windows has no mode bits, and NTFS has symbolic links and junctions:
+      - a NEW file (write) gets a protected DACL with one entry, full access for
+        the current user's SID (SDDL D:P(A;;FA;;;<SID>)), set by CreateFile
+        itself, so no other account can read it at any moment; an existing
+        file keeps its ACL, as an existing file keeps its mode on Linux;
+      - the last component is opened with FILE_FLAG_OPEN_REPARSE_POINT, so a
+        link or junction there is opened ITSELF, never followed, and the
+        handle is judged: a reparse point (or a directory) is refused before a
+        byte is truncated.  Parent components are followed, as on Linux.
+    Returns (fd, None, is_disk), or (None, _WIN_REPARSE or an OSError, False)."""
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes as W
+    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    adv = ctypes.WinDLL('advapi32', use_last_error=True)
+    HANDLE, INVALID = W.HANDLE, ctypes.c_void_p(-1).value
+    k32.CreateFileW.restype = HANDLE
+    k32.CreateFileW.argtypes = [W.LPCWSTR, W.DWORD, W.DWORD, ctypes.c_void_p, W.DWORD,
+                                W.DWORD, HANDLE]
+    k32.GetFileAttributesW.restype = W.DWORD
+    k32.GetFileAttributesW.argtypes = [W.LPCWSTR]
+    k32.GetFileType.restype = W.DWORD
+    k32.GetFileType.argtypes = [HANDLE]
+    k32.CloseHandle.argtypes = [HANDLE]
+    k32.SetEndOfFile.argtypes = [HANDLE]
+    k32.LocalFree.argtypes = [ctypes.c_void_p]
+    k32.GetCurrentProcess.restype = HANDLE
+
+    class BHFI(ctypes.Structure):
+        _fields_ = [('attrs', W.DWORD), ('t1', W.FILETIME), ('t2', W.FILETIME),
+                    ('t3', W.FILETIME), ('vol', W.DWORD), ('sz_hi', W.DWORD),
+                    ('sz_lo', W.DWORD), ('links', W.DWORD), ('idx_hi', W.DWORD),
+                    ('idx_lo', W.DWORD)]
+
+    class SA(ctypes.Structure):
+        _fields_ = [('n', W.DWORD), ('sd', ctypes.c_void_p), ('inherit', W.BOOL)]
+    k32.GetFileInformationByHandle.argtypes = [HANDLE, ctypes.POINTER(BHFI)]
+    REPARSE, DIRECTORY = 0x400, 0x10
+    INVALID_ATTRS = 0xFFFFFFFF
+
+    def is_reparse():
+        a = k32.GetFileAttributesW(path)
+        return a != INVALID_ATTRS and bool(a & REPARSE)
+
+    sa, sd = None, ctypes.c_void_p()
+    if write:
+        tok = HANDLE()
+        adv.OpenProcessToken.argtypes = [HANDLE, W.DWORD, ctypes.POINTER(HANDLE)]
+        adv.GetTokenInformation.argtypes = [HANDLE, ctypes.c_int, ctypes.c_void_p, W.DWORD,
+                                            ctypes.POINTER(W.DWORD)]
+        adv.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(W.LPWSTR)]
+        adv.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+            W.LPCWSTR, W.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+        ok = False
+        if adv.OpenProcessToken(k32.GetCurrentProcess(), 0x0008, ctypes.byref(tok)):
+            n = W.DWORD(0)
+            adv.GetTokenInformation(tok, 1, None, 0, ctypes.byref(n))   # 1 = TokenUser
+            buf = ctypes.create_string_buffer(n.value or 1)
+            sid_s = W.LPWSTR()
+            if (n.value and adv.GetTokenInformation(tok, 1, buf, n, ctypes.byref(n))
+                    and adv.ConvertSidToStringSidW(
+                        ctypes.c_void_p.from_buffer(buf).value, ctypes.byref(sid_s))):
+                sddl = 'D:P(A;;FA;;;%s)' % sid_s.value
+                k32.LocalFree(sid_s)
+                ok = bool(adv.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    sddl, 1, ctypes.byref(sd), None))
+            k32.CloseHandle(tok)
+        if not ok:
+            sys.exit(f"{path}: cannot build an owner-only ACL; refusing to write")
+        sa = SA(ctypes.sizeof(SA), sd.value, False)
+    # GENERIC_WRITE + OPEN_ALWAYS (nothing truncated until the handle is judged),
+    # or GENERIC_READ + OPEN_EXISTING; FILE_SHARE_READ | FILE_SHARE_WRITE;
+    # FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT.
+    h = k32.CreateFileW(path, 0x40000000 if write else 0x80000000, 0x3,
+                        ctypes.byref(sa) if sa else None, 4 if write else 3,
+                        0x80 | 0x00200000, None)
+    err = ctypes.get_last_error()
+    if sd:
+        k32.LocalFree(sd)
+    if h is None or h == INVALID:
+        if is_reparse():
+            return None, _WIN_REPARSE, False
+        return None, OSError(None, ctypes.FormatError(err), path, err), False
+    disk = k32.GetFileType(h) == 1                                 # FILE_TYPE_DISK
+    if disk:
+        bi = BHFI()
+        if (not k32.GetFileInformationByHandle(h, ctypes.byref(bi))
+                or bi.attrs & (REPARSE | DIRECTORY)):
+            k32.CloseHandle(h)
+            return None, _WIN_REPARSE, False
+        if write and not k32.SetEndOfFile(h):                      # O_TRUNC
+            err = ctypes.get_last_error()
+            k32.CloseHandle(h)
+            return None, OSError(None, ctypes.FormatError(err), path, err), False
+    fd = msvcrt.open_osfhandle(h, os.O_BINARY | (os.O_WRONLY if write else os.O_RDONLY))
+    return fd, None, disk
+
+
 def _open_out(path, mode):
     """Open an output file for writing, creating it 0600 (TODO #395).
 
@@ -1519,6 +1623,16 @@ def _open_out(path, mode):
     refuses it; a regular existing file is still overwritten.  For stdout use
     '-' (/dev/stdout is itself a link).
     """
+    if os.name == 'nt':   # TODO #486: the owner-only DACL, the reparse-point refusal
+        fd, err, _ = _win_open(path, True)
+        if err is _WIN_REPARSE:
+            sys.exit(f"{path}: is a symbolic link; refusing to write through it "
+                     "(use - for stdout)")
+        if err is not None:
+            raise err
+        # newline='': no \n -> \r\n in text mode, so a PEM or a state
+        # sidecar holds the bytes the other CLIs write (TODO #484).
+        return os.fdopen(fd, mode) if 'b' in mode else os.fdopen(fd, mode, newline='')
     flags = (os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, 'O_BINARY', 0)
              | getattr(os, 'O_NOFOLLOW', 0))
     try:
@@ -2377,6 +2491,28 @@ def _ots_require_key_file(cmd: str, path, flag: str):
                  "stdin, a pipe or a device")
 
 
+def _open_strict_in(path):
+    """The strict readers' open (the one-time state, the threshold nonce).
+    O_NOFOLLOW refuses a link at the open, O_NONBLOCK keeps a FIFO from hanging
+    it; the caller then judges the opened fd with fstat.  On Windows (TODO #486)
+    the last component is opened as a reparse point and the HANDLE is judged:
+    a link, a junction, a directory or anything but a disk file raises ELOOP,
+    read as "not a regular file"."""
+    if os.name == 'nt':
+        fd, err, disk = _win_open(path, False)
+        if err is _WIN_REPARSE or (err is None and not disk):
+            if fd is not None:
+                os.close(fd)
+            raise OSError(errno.ELOOP, 'not a regular file', path)
+        if err is not None:
+            if err.winerror in (2, 3):              # file / path not found
+                raise OSError(errno.ENOENT, 'missing', path)
+            raise err
+        return fd
+    return os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
+                   | getattr(os, 'O_NONBLOCK', 0))
+
+
 def _ots_state_read(key_path: str, maximum: int) -> int:
     """The ONE reader of a one-time-signature state sidecar, for WOTS (max 1)
     and XMSS (max 2^h).  TODO #419: it fails CLOSED -- the file must exist, be
@@ -2391,8 +2527,7 @@ def _ots_state_read(key_path: str, maximum: int) -> int:
     # CodeQL reported in the C CLI).  O_NOFOLLOW refuses a link at the open;
     # O_NONBLOCK keeps a FIFO from hanging the open before fstat refuses it.
     try:
-        fd = os.open(sp, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
-                     | getattr(os, 'O_NONBLOCK', 0))
+        fd = _open_strict_in(sp)
     except OSError as e:
         why = ('missing' if e.errno == errno.ENOENT else
                'not a regular file' if e.errno in (errno.ELOOP, errno.EMLINK) else
@@ -2455,8 +2590,7 @@ def _hpkst_nonce_read(path) -> str:
                  "when used); it cannot be stdin, a pipe or a device")
     why, b = None, b''
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
-                     | getattr(os, 'O_NONBLOCK', 0))
+        fd = _open_strict_in(path)
     except OSError as e:
         why = ('missing' if e.errno == errno.ENOENT else
                'not a regular file' if e.errno in (errno.ELOOP, errno.EMLINK) else

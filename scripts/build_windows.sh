@@ -6,15 +6,17 @@
 #
 #   herradura_c.exe, herradura_suite_c.exe, herradura_tests_c.exe,
 #   codec_selftest_c.exe       C, by mingw-w64 ($MINGW_CC), static: they need
-#                              only KERNEL32.dll and msvcrt.dll
+#                              only KERNEL32, msvcrt and ADVAPI32 (all
+#                              part of Windows)
 #   herradura_ffi.dll (+ libherradura_ffi.dll.a, its import library)
 #   herradura_go.exe           Go with GOOS=windows, when $GO is found
 #   herradura_py.cmd + python/ the Python CLI's sources and a launcher (py -3)
 #   herradura_java.cmd + herradurakex.jar   when bin/java/herradurakex.jar
 #                              exists (make lib-java)
 #
-# EXPERIMENTAL (TODO #486): on Windows no CLI yet writes keys and secrets
-# owner-only or refuses to write through a link, as all four do on Linux.
+# On Windows every CLI keeps the Linux file rules (TODO #486): a new key gets an
+# owner-only ACL, and a link or junction as an output is refused; CI's
+# windows-native job checks it on a real Windows host.
 # The i386/ARM demos (Linux system calls) and the Arduino firmware (the same file
 # for any host) are not built here; the interactive shell is not available on
 # Windows.
@@ -33,7 +35,7 @@ if ! command -v "${MINGW_CC}" &>/dev/null; then
     exit 1
 fi
 
-echo "=== HerraduraKEx v${VERSION} — Windows (x86-64) cross-build, EXPERIMENTAL ==="
+echo "=== HerraduraKEx v${VERSION} — Windows (x86-64) cross-build ==="
 mkdir -p "${OUT}"
 
 # -static: no mingw runtime DLL to ship (clock_gettime, the harness's timer, is
@@ -43,7 +45,7 @@ for t in "src/c/herradura_cli.c herradura_c" \
          "tests/suite/herradura_tests.c herradura_tests_c" \
          "src/c/codec_selftest.c codec_selftest_c"; do
     set -- $t
-    "${MINGW_CC}" -O2 -static -o "${OUT}/$2.exe" "$1" -lpthread
+    "${MINGW_CC}" -O2 -static -o "${OUT}/$2.exe" "$1" -lpthread -ladvapi32
     echo "    -> ${OUT}/$2.exe"
 done
 
@@ -66,7 +68,7 @@ cp src/python/*.py "${OUT}/python/"
 crlf > "${OUT}/herradura_py.cmd" <<'EOF'
 @echo off
 rem herradura_py.cmd -- the Python CLI on Windows (TODO #484), run from the
-rem sources in python\ beside this file by the py launcher.  EXPERIMENTAL (TODO #486).
+rem sources in python\ beside this file by the py launcher.
 py -3 "%~dp0python\herradura_cli.py" %*
 EOF
 echo "    -> ${OUT}/herradura_py.cmd + ${OUT}/python/"
@@ -76,7 +78,7 @@ if [ -f bin/java/herradurakex.jar ]; then
     crlf > "${OUT}/herradura_java.cmd" <<'EOF'
 @echo off
 rem herradura_java.cmd -- the Java CLI on Windows (TODO #484), from the jar
-rem beside this file.  EXPERIMENTAL (TODO #486).
+rem beside this file.
 java -jar "%~dp0herradurakex.jar" %*
 EOF
     echo "    -> ${OUT}/herradura_java.cmd + ${OUT}/herradurakex.jar"

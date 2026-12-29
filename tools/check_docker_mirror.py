@@ -100,6 +100,11 @@ EXEMPT = {
         "under wine.  The image is a Linux quickstart; it installs neither, and "
         "the job tests a cross-build, not a target the image runs."
     ),
+    "windows-native": (
+        "TODO #486: runs the cross-built Windows executables on a windows-latest "
+        "runner, for the NTFS ACLs and links wine does not enforce.  A Linux "
+        "image cannot host that test."
+    ),
     "native-java": (
         "The image installs no JDK.  Adding default-jdk-headless roughly doubles "
         "it for a port whose own tests/cli scripts are Java-vs-Python interop, which "

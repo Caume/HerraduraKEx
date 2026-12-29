@@ -39,7 +39,6 @@ import (
 	"math"
 	"math/big"
 	"os"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -386,7 +385,12 @@ func writeOutFile(path string, b []byte, durable bool) error {
 	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 		return errOutSymlink(path)
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0600)
+	// openOutFile: 0600 here, the owner-only DACL and the reparse-point
+	// refusal on Windows (TODO #486, herradura_file_windows.go).
+	f, err := openOutFile(path)
+	if err == errReparsePoint {
+		return errOutSymlink(path)
+	}
 	if err != nil {
 		return err
 	}
@@ -1572,11 +1576,14 @@ func openReadRegular(p string, limit int64) ([]byte, string) {
 		err error
 	}
 	ch := make(chan opened, 1)
-	go func() { f, err := os.Open(p); ch <- opened{f, err} }()
+	go func() { f, err := openInFile(p); ch <- opened{f, err} }() // TODO #486
 	var f *os.File
 	select {
 	case o := <-ch:
 		if o.err != nil {
+			if o.err == errReparsePoint {
+				return nil, "not a regular file"
+			}
 			if _, lerr := os.Lstat(p); lerr != nil {
 				return nil, "missing"
 			}
@@ -6636,9 +6643,6 @@ func usage(w io.Writer) {
 	// One header form in the C, Go and Java CLIs, naming the program (TODO #472).
 	fmt.Fprint(w, "Usage: herradura_go <command> [options]\n")
 	fmt.Fprint(w, "       herradura_go shell   (or no arguments, on a terminal: the interactive shell)\n\n")
-	if runtime.GOOS == "windows" { // TODO #484
-		fmt.Fprint(w, "NOTE: experimental Windows build: keys and secrets are not yet written owner-only, and a link is not refused (TODO #486)\n\n")
-	}
 	fmt.Fprint(w, helpSynopsis)
 	fmt.Fprint(w, `
 Notes:

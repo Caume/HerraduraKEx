@@ -3219,36 +3219,108 @@ public final class HerraduraCli {
 
     /** Every output file (TODO #395, #417).  A new file is created 0600; an
      * existing regular file is overwritten and keeps its mode, as O_CREAT does
-     * in the other three CLIs; on a filesystem without POSIX modes the file is
-     * created plainly.  The last path component must not be a symbolic link:
-     * following one truncated the link's target and left a private key in
+     * in the other three CLIs.  The last path component must not be a symbolic
+     * link: following one truncated the link's target and left a private key in
      * whatever mode that target had (a world-readable file stayed
      * world-readable).  NOFOLLOW_LINKS is O_NOFOLLOW.  {@code durable} forces
-     * the data to disk before returning (the one-time-signature sidecars). */
+     * the data to disk before returning (the one-time-signature sidecars).
+     *
+     * <p>TODO #486: on a filesystem with ACLs and no POSIX modes (NTFS), a NEW
+     * file is created with one ACL entry, full access for the current user,
+     * and that list is set again before a byte is written, which drops the
+     * entries the directory passed down (NIO cannot mark a DACL protected at
+     * creation, as the C, Go and Python CLIs do).  An existing file keeps its
+     * ACL.  A symbolic link or a junction in the last component's place is
+     * refused, with the Linux message. */
     static void writeOutFile(String path, byte[] data, boolean durable) throws IOException {
         Path p = Paths.get(path);
+        Set<String> views = p.getFileSystem().supportedFileAttributeViews();
+        boolean posix = views.contains("posix"), acl = !posix && views.contains("acl");
+        // One catch for the creation AND the open: on Windows, creating over a
+        // junction fails with AccessDeniedException, not FileAlreadyExists.
         try {
-            Files.createFile(p, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
-                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")));
-        } catch (java.nio.file.FileAlreadyExistsException | UnsupportedOperationException e) {
-            // existing entry (a link included -- refused below): keep its mode;
-            // no POSIX attributes: default creation below
-        }
-        try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(p,
-                java.nio.file.StandardOpenOption.CREATE,
-                java.nio.file.StandardOpenOption.WRITE,
-                java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
-                java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-            java.nio.ByteBuffer buf = java.nio.ByteBuffer.wrap(data);
-            while (buf.hasRemaining()) ch.write(buf);
-            if (durable) ch.force(true);
+            try {
+                if (posix) {
+                    Files.createFile(p, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                            java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")));
+                } else if (acl) {
+                    List<java.nio.file.attribute.AclEntry> only = ownerOnlyAcl(path);
+                    Files.createFile(p, aclAttribute(only));
+                    java.nio.file.attribute.AclFileAttributeView v = Files.getFileAttributeView(p,
+                            java.nio.file.attribute.AclFileAttributeView.class,
+                            java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                    v.setAcl(only);
+                }
+            } catch (java.nio.file.FileAlreadyExistsException | UnsupportedOperationException e) {
+                // existing entry (a link included -- refused below): keep its mode or
+                // ACL; no POSIX or ACL attributes: default creation below
+            }
+            try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(p,
+                    java.nio.file.StandardOpenOption.CREATE,
+                    java.nio.file.StandardOpenOption.WRITE,
+                    java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                java.nio.ByteBuffer buf = java.nio.ByteBuffer.wrap(data);
+                while (buf.hasRemaining()) ch.write(buf);
+                if (durable) ch.force(true);
+            }
         } catch (IOException e) {
-            if (Files.isSymbolicLink(p)) {
+            if (isLinkEntry(p, acl)) {
                 throw new CliError(path + ": is a symbolic link; refusing to write through it "
                     + "(use - for stdout)");
             }
             throw e;
         }
+    }
+
+    /** The name, not followed, is a symbolic link -- or, on Windows (TODO #486),
+     * any reparse point, a junction included: NIO calls a junction a directory,
+     * so the file's own FILE_ATTRIBUTE_REPARSE_POINT bit (0x400) is read, through
+     * the DOS view's "attributes". */
+    private static boolean isLinkEntry(Path p, boolean windowsAcl) {
+        try {
+            if (Files.isSymbolicLink(p)) return true;
+            if (!windowsAcl) return false;
+            Object a = Files.getAttribute(p, "dos:attributes", java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            return a instanceof Integer && (((Integer) a) & 0x400) != 0;
+        } catch (IOException | UnsupportedOperationException | IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /** TODO #486: one ALLOW entry, every permission (FILE_ALL_ACCESS), for the
+     * user running the CLI; fail closed when that user cannot be looked up. */
+    private static List<java.nio.file.attribute.AclEntry> ownerOnlyAcl(String path) {
+        java.nio.file.attribute.UserPrincipalLookupService look =
+            java.nio.file.FileSystems.getDefault().getUserPrincipalLookupService();
+        String user = System.getProperty("user.name"), dom = System.getenv("USERDOMAIN");
+        java.nio.file.attribute.UserPrincipal me = null;
+        for (String n : new String[] { dom == null ? null : dom + "\\" + user, user }) {
+            if (n == null || me != null) continue;
+            try {
+                me = look.lookupPrincipalByName(n);
+            } catch (IOException e) {
+                // try the next form
+            }
+        }
+        if (me == null) {
+            throw new CliError(path + ": cannot build an owner-only ACL; refusing to write");
+        }
+        List<java.nio.file.attribute.AclEntry> l = new ArrayList<>();
+        l.add(java.nio.file.attribute.AclEntry.newBuilder()
+            .setType(java.nio.file.attribute.AclEntryType.ALLOW)
+            .setPrincipal(me)
+            .setPermissions(java.util.EnumSet.allOf(java.nio.file.attribute.AclEntryPermission.class))
+            .build());
+        return l;
+    }
+
+    private static java.nio.file.attribute.FileAttribute<List<java.nio.file.attribute.AclEntry>>
+            aclAttribute(List<java.nio.file.attribute.AclEntry> acl) {
+        return new java.nio.file.attribute.FileAttribute<List<java.nio.file.attribute.AclEntry>>() {
+            public String name() { return "acl:acl"; }
+            public List<java.nio.file.attribute.AclEntry> value() { return acl; }
+        };
     }
 
     // -----------------------------------------------------------------

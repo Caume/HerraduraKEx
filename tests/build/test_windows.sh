@@ -6,13 +6,15 @@
 # What it holds, with mingw-w64 alone:
 #   - configure reports `make windows` as available, and make windows writes
 #     every Windows output under bin/windows/ and nothing outside it.
-#   - each .exe and the .dll are PE files for x86-64 that import only
-#     KERNEL32.dll and msvcrt.dll (nothing else to ship); the .cmd launchers
+#   - each .exe and the .dll are PE files for x86-64 that import only system
+#     DLLs: KERNEL32.dll and msvcrt.dll, and ADVAPI32.dll for the CLI's
+#     owner-only ACL (TODO #486; nothing else to ship); the .cmd launchers
 #     have CRLF line ends; the dist zip holds every file under one directory.
 # And, where wine is present (CI installs it; HKX_REQUIRE_WINE=1 makes it a
 # failure to lack it), the executables RUN:
 #   - the codec self-test and the C harness pass;
-#   - --help says the build is experimental (TODO #486);
+#   - --help no longer calls the build experimental (TODO #486; the file
+#     rules themselves are checked on a real Windows host, test_windows_acl.sh);
 #   - byte-exact against the pinned KAT/pem artifacts: pkey --pubout reproduces
 #     n64_alice_pub.pem, and dec of rkem_ct.pem writes message_rkem.bin, also
 #     through stdout -- so no \n became \r\n in a file or on stdout;
@@ -87,8 +89,8 @@ done
 if command -v "$OBJDUMP" > /dev/null 2>&1; then
     for f in "$B"/*_c.exe "$B"/herradura_ffi.dll; do
         extra=$("$OBJDUMP" -p "$f" | sed -n 's/^.*DLL Name: //p' | tr 'A-Z' 'a-z' \
-                | grep -vx -e kernel32.dll -e msvcrt.dll | tr '\n' ' ')
-        [ -z "$extra" ]; check $? "$(basename "$f") imports only KERNEL32.dll and msvcrt.dll${extra:+ (also: $extra)}"
+                | grep -vx -e kernel32.dll -e msvcrt.dll -e advapi32.dll | tr '\n' ' ')
+        [ -z "$extra" ]; check $? "$(basename "$f") imports only KERNEL32, msvcrt and ADVAPI32${extra:+ (also: $extra)}"
     done
     # Into a file first: grep -q stopping early would SIGPIPE objdump (pipefail).
     "$OBJDUMP" -p "$B/herradura_ffi.dll" > "$TMP/dll.txt" 2>&1
@@ -151,8 +153,9 @@ else
     exes="c"; [ "$HAVE_GO" = 1 ] && exes="c go"
     for x in $exes; do
         X="$E/herradura_$x.exe"
-        wrun "$X" --help > help.out 2>&1; grep -q 'experimental Windows build' help.out
-        check $? "$x.exe --help says the build is experimental"
+        wrun "$X" --help > help.out 2>&1
+        grep -q 'Usage: herradura_' help.out && ! grep -qi 'experimental' help.out
+        check $? "$x.exe --help prints the usage and no longer calls the build experimental"
         wrun "$X" pkey --in "$K/n64_alice_priv.pem" --pubout --out "${x}_pub.pem" > /dev/null
         cmp -s "${x}_pub.pem" "$K/n64_alice_pub.pem"
         check $? "$x.exe pkey --pubout reproduces KAT/pem/n64_alice_pub.pem byte for byte"

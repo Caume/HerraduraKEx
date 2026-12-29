@@ -1,4 +1,4 @@
-# Herradura Cryptographic Suite (v25.4.0)
+# Herradura Cryptographic Suite (v25.4.1)
 
 [![CI](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml/badge.svg)](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml)
 
@@ -180,7 +180,7 @@ on `PATH`, and prints `brew install` hints for what it doesn't find.
   its `gnubin` directory first on `PATH`. Two (`test_secret_files.sh`, `test_shell.sh`)
   also read `/proc`, so they run on Linux only. CI runs `tests/cli/` on Linux only.
 
-### Windows (experimental)
+### Windows
 
 Windows executables are built on Linux, or in a Linux VM on Windows (WSL2 or any
 Linux guest), with Linux tools: there is no native Windows build. With mingw-w64
@@ -193,16 +193,17 @@ make dist-windows   # bin/dist/herradurakex-V-windows-x86_64.zip, to copy to Win
 ```
 
 - **What's built:** `herradura_c.exe` and the C suite, tests and codec self-test (static:
-  they need only `KERNEL32.dll` and `msvcrt.dll`); `herradura_go.exe` when Go is found;
+  they need only system DLLs, `KERNEL32.dll`, `msvcrt.dll` and `ADVAPI32.dll`); `herradura_go.exe` when Go is found;
   `herradura_ffi.dll` with its import library; and `herradura_py.cmd` (runs the bundled
   sources with `py -3`) and `herradura_java.cmd` (runs the jar; needs a JDK at build
   time), the launchers of the Python and Java CLIs. `make windows` is not part of
   `make all`.
 - **Not for Windows:** the i386 and ARM demos are Linux programs, the Arduino firmware
   is the same file for any host, and the interactive shell is not available.
-- **Experimental:** on Windows no CLI yet writes keys owner-only or refuses to write
-  through a link, as all four do on Linux. SECURITY.md ("Windows builds") says what
-  does hold; TODO #486 is the fix. CI runs the executables under wine.
+- **The file rules hold:** on Windows every CLI creates a key or secret with an
+  owner-only ACL and refuses to write through a symbolic link or a junction, as all
+  four do on Linux (TODO #486); SECURITY.md ("Windows builds") has the details. CI runs
+  the executables under wine, and on a real Windows host for the ACLs and links.
 
 ## Docker quickstart
 

@@ -24,6 +24,19 @@
 #include <fcntl.h>   /* hkx_fopen_out: open(O_CREAT | O_NOFOLLOW, 0600), TODO #395/#417 */
 #include <unistd.h>
 #include <errno.h>
+#else
+/* TODO #486: the owner-only DACL and the reparse-point refusal (advapi32,
+ * kernel32).  Only the CLI includes this header, never the library. */
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <sddl.h>
+#include <io.h>
+#include <fcntl.h>
 #endif
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -664,16 +677,137 @@ static int pem_read_file(const char *path, char *label_out,
  * dangling link pointed.  O_NOFOLLOW refuses it; a regular existing file is
  * still overwritten.  Symlinked DIRECTORIES above the last component are still
  * followed, as everywhere.  For stdout use "-" (/dev/stdout is itself a link). */
+#ifdef _WIN32
+/* TODO #486: Windows has no mode bits, and NTFS has symbolic links and
+ * junctions.  The same two rules hold there through the Win32 calls:
+ *   - a NEW file gets a protected DACL with one entry, full access for the
+ *     current user's SID (SDDL D:P(A;;FA;;;<SID>)), set by CreateFile itself, so
+ *     no other account can read it at any moment; an existing file keeps its
+ *     ACL, as an existing file keeps its mode on Linux;
+ *   - the last component is opened with FILE_FLAG_OPEN_REPARSE_POINT, so a
+ *     link or junction there is opened ITSELF, never followed, and the handle
+ *     is judged: a reparse point is refused before a byte is truncated.
+ *     Parent components are followed, as on Linux.
+ * hkx_win_owner_sa fills *sa with that descriptor; LocalFree(sa->
+ * lpSecurityDescriptor) releases it.  Returns 0, or -1 when it cannot be built
+ * (then nothing is created: fail closed, never a file with the inherited ACL). */
+static int hkx_win_owner_sa(SECURITY_ATTRIBUTES *sa)
+{
+    HANDLE tok;
+    DWORD n = 0;
+    int ok = 0;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) return -1;
+    GetTokenInformation(tok, TokenUser, NULL, 0, &n);
+    TOKEN_USER *tu = n ? (TOKEN_USER *)malloc(n) : NULL;
+    LPWSTR sid = NULL;
+    if (tu && GetTokenInformation(tok, TokenUser, tu, n, &n) &&
+        ConvertSidToStringSidW(tu->User.Sid, &sid)) {
+        wchar_t sddl[256];
+        PSECURITY_DESCRIPTOR sd = NULL;
+        if (_snwprintf(sddl, 256, L"D:P(A;;FA;;;%ls)", sid) > 0 &&
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
+                                                                 &sd, NULL)) {
+            sa->nLength = sizeof *sa;
+            sa->lpSecurityDescriptor = sd;
+            sa->bInheritHandle = FALSE;
+            ok = 1;
+        }
+        LocalFree(sid);
+    }
+    free(tu);
+    CloseHandle(tok);
+    return ok ? 0 : -1;
+}
+
+/* Is the name, NOT followed, a reparse point (a symbolic link or a junction)?
+ * Only to word a refusal: what is refused was decided on the handle. */
+static int hkx_win_is_reparse(const char *path)
+{
+    DWORD a = GetFileAttributesA(path);
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+/* The handle's own attributes: a disk file that is no directory and no
+ * reparse point.  *disk is set for a disk file. */
+static int hkx_win_handle_plain(HANDLE h, int *disk)
+{
+    BY_HANDLE_FILE_INFORMATION bi;
+    *disk = GetFileType(h) == FILE_TYPE_DISK;
+    if (!*disk) return 1;
+    if (!GetFileInformationByHandle(h, &bi)) return 0;
+    return !(bi.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY));
+}
+
+/* TODO #486: open a file to READ for the strict readers (the one-time state,
+ * the threshold nonce): the last component not followed, and the OPENED handle
+ * judged -- a disk file, no directory, no reparse point -- so nothing can be
+ * swapped between the check and the read.  Returns the FILE * ("rb"), or NULL
+ * with *why set to the Linux readers' words. */
+static FILE *hkx_win_open_regular(const char *path, const char **why)
+{
+    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                           OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+        DWORD e = GetLastError();
+        if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND) *why = "missing";
+        else if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES &&
+                 (GetFileAttributesA(path) & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+            *why = "not a regular file";
+        else *why = "unreadable";
+        return NULL;
+    }
+    int disk;
+    if (!hkx_win_handle_plain(h, &disk) || !disk) {
+        CloseHandle(h);
+        *why = "not a regular file";
+        return NULL;
+    }
+    int fd = _open_osfhandle((intptr_t)h, _O_RDONLY | _O_BINARY);
+    if (fd < 0) { CloseHandle(h); *why = "unreadable"; return NULL; }
+    FILE *f = _fdopen(fd, "rb");
+    if (!f) { _close(fd); *why = "unreadable"; }
+    return f;
+}
+#endif
+
 static FILE *hkx_fopen_out(const char *path, const char *mode)
 {
 #ifdef _WIN32
     /* TODO #484: always binary, or the C runtime writes every \n as \r\n and a
-     * PEM or DER artifact stops matching the other CLIs' bytes.  The 0600 mode and
-     * the link refusal have no equivalent here yet (TODO #486): the Windows
-     * build is experimental until they do. */
+     * PEM or DER artifact stops matching the other CLIs' bytes.  TODO #486: the
+     * owner-only DACL at creation and the reparse-point refusal (see
+     * hkx_win_owner_sa above).  OPEN_ALWAYS, not CREATE_ALWAYS: nothing is
+     * truncated until the handle has been judged, as Go's writer does. */
     char m[8];
     snprintf(m, sizeof m, "%s%s", mode, strchr(mode, 'b') ? "" : "b");
-    return fopen(path, m);
+    SECURITY_ATTRIBUTES sa;
+    if (hkx_win_owner_sa(&sa) != 0) {
+        fprintf(stderr, "%s: cannot build an owner-only ACL; refusing to write\n", path);
+        return NULL;
+    }
+    HANDLE h = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                           OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+                           NULL);
+    LocalFree(sa.lpSecurityDescriptor);
+    int disk = 0;
+    if (h != INVALID_HANDLE_VALUE && !hkx_win_handle_plain(h, &disk)) {
+        CloseHandle(h);
+        h = INVALID_HANDLE_VALUE;
+        SetLastError(ERROR_REPARSE_TAG_INVALID);
+    }
+    if (h == INVALID_HANDLE_VALUE) {
+        if (hkx_win_is_reparse(path))
+            fprintf(stderr, "%s: is a symbolic link; refusing to write through it "
+                    "(use - for stdout)\n", path);
+        return NULL;
+    }
+    /* O_TRUNC's semantics: only a disk file is truncated (NUL is a device). */
+    if (disk && !SetEndOfFile(h)) { CloseHandle(h); return NULL; }
+    int fd = _open_osfhandle((intptr_t)h, _O_WRONLY | _O_BINARY);
+    if (fd < 0) { CloseHandle(h); return NULL; }
+    FILE *f = _fdopen(fd, m);
+    if (!f) _close(fd);
+    return f;
 #else
 #ifdef O_NOFOLLOW
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
