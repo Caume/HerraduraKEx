@@ -63,6 +63,12 @@ WHAT IT CHECKS.
      unless its paragraph carries "Superseded" naming that #N.  CHANGELOG.md
      and TODO*.md are history and are not read.
 
+  H. PROOF-PART RANGES (TODO #489).  "`SecurityProofs-1.md` through `-N.md`",
+     in any spelling, must end at the last part SecurityProofs.md indexes.
+     Three documents still said -7 when there were ten.  A range without the
+     ".md" ("SecurityProofs-1 through -3 in full") names a reading selection
+     and is not read.  Two controls, a stale and a current range, run first.
+
 THE CURATED TABLES ARE THE POINT, AND THEY ARE SELF-INVALIDATING.  Prose cannot
 be derived from a spec file, so B, C and D each rest on a hand-written table --
 the same bargain `check_security_md.py` struck, for the same reason.  What keeps
@@ -1414,6 +1420,43 @@ def check_stale_open_claims():
                           % (rel, line, n, " ".join(m.group(0).split()), n, n))
 
 
+# "SecurityProofs-1.md" <through | to | dash | ellipsis> "[SecurityProofs]-N.md",
+# allowing for backticks, link brackets and targets, and a line break.
+_PART_RANGE_RE = re.compile(
+    r"SecurityProofs-1\.md[`\]]*(?:\([^)\s]*\))?\s*(?:through|to|…|\.\.\.?|–|—|-)\s*"
+    r"[`\[]*(?:SecurityProofs)?-(\d+)\.md")
+
+
+def _stale_part_ranges(text, last):
+    """(line, N) of each part range in *text* that does not end at *last*."""
+    return [(text[:m.start()].count("\n") + 1, int(m.group(1)))
+            for m in _PART_RANGE_RE.finditer(text) if int(m.group(1)) != last]
+
+
+def check_part_ranges():
+    parts = [int(n) for n in re.findall(r"(?m)^- \*\*Part (\d+) ", read(_p("SecurityProofs.md")))]
+    if not parts:
+        fail("H", "SecurityProofs.md: no '- **Part N' index line found")
+        return
+    last = max(parts)
+    for form in ("`SecurityProofs-1.md` through `-%d.md`", "SecurityProofs-1.md … -%d.md",
+                 "[SecurityProofs-1.md](../SecurityProofs-1.md) through\n"
+                 "[SecurityProofs-%d.md](../SecurityProofs-%d.md)"):
+        k = form.count("%d")
+        if (not _stale_part_ranges(form % ((last - 1,) * k), last)
+                or _stale_part_ranges(form % ((last,) * k), last)):
+            fail("H", "control: the range check misjudges the form %r" % form)
+    found = 0
+    for path in _markdown_docs() + [LLMS]:
+        text = read(path)
+        found += len(_PART_RANGE_RE.findall(text))
+        for line, n in _stale_part_ranges(text, last):
+            fail("H", "%s:%d ends the proof-part range at -%d.md; SecurityProofs.md "
+                      "indexes %d parts" % (os.path.relpath(path, REPO), line, n, last))
+    if not found:
+        fail("H", "no document names a SecurityProofs-1.md range; the pattern lost its subject")
+
+
 def main():
     spec = json.load(open(SPEC_PATH, encoding="utf-8"))
     consts = header_constants()
@@ -1434,6 +1477,7 @@ def main():
     check_claims()
     check_cli_surface_claims(spec)
     check_stale_open_claims()
+    check_part_ranges()
 
     labels = {
         "A": "versions (README / CHANGELOG / pyproject / MIGRATING / program banners)",
@@ -1445,8 +1489,9 @@ def main():
         "F": "CLI-surface claims in present-tense docs vs. spec/ cli_support; "
              "llms.txt synopses vs. spec/ flag matrix",
         "G": "stale 'open' claims about TODOs that have closed",
+        "H": "SecurityProofs-1.md ... -N.md ranges vs. the part index",
     }
-    for key in ("A", "B", "B''", "C", "D", "E", "F", "G"):
+    for key in ("A", "B", "B''", "C", "D", "E", "F", "G", "H"):
         hits = [m for k, m in FAILURES if k == key]
         print("\n%s. %s" % (key, labels[key]))
         if not hits:

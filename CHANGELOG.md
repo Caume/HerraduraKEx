@@ -40,6 +40,20 @@ is captured first and that status is still required.  The new
 `tools/check_grep_pipe.py` fails the pipe form in any tracked script or workflow; it
 runs in CI and in `tools/check_fast.sh`.  No shipped code changes.
 
+### Documentation — TODO #489: stale statements corrected
+
+- `llms.txt`: GF and Stern keys run at 32/64/128/256 bits in Java too (since TODO #384),
+  and all four CLIs, not Python alone, prompt twice for `pake-register`'s password.
+- `SECURITY.md`, `docs/CRYPTOGRAPHY_BASICS.md` and `docs/INTRODUCTION.md` gave the proof
+  documents as parts 1 through 7; there are ten.  The new check H in
+  `spec/check_docs_consistency.py` holds every such range to the index in
+  `SecurityProofs.md`; it failed on all five old ranges.
+- `SECURITY.md`'s report template lists Java among the implementations.
+- `README.md`'s Known Limitations drops two bullets that were history (the `[FAIL]`
+  policy, now one line under Build & Run, and the Arduino CI job), says which prototype scripts are research code instead
+  of implying `hpke-stern-kem`'s decoder is unused, and points at `MIGRATING.md` without
+  a count of its breaking changes.
+
 ## [25.4.1] - 2026-12-28
 
 ### Security — TODO #486: owner-only files and link refusal on Windows

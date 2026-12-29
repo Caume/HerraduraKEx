@@ -8,41 +8,6 @@
 
 New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
-### #489: Stale statements in the docs
-
-Found by a consistency pass after v25.4.1; `spec/check_docs_consistency.py` passes, so
-none is caught today.
-
-- `llms.txt:197-199` says GF and Stern keys run "at 256 only in Java, which refuses any
-  other declared width".  False since TODO #384 (v16.0.0): Java generates and reads
-  32/64/128-bit keys.
-- `llms.txt:417` says "Python alone may prompt for it, twice, on a terminal" for
-  `pake-register --password`.  Since TODO #467/#471 all four CLIs prompt twice
-  (`prompt_secret` / `promptSecret` with confirm).
-- "SecurityProofs-1.md through -7.md": there are ten parts.  In `SECURITY.md:266`,
-  `docs/CRYPTOGRAPHY_BASICS.md:32` and `:371-372`, `docs/INTRODUCTION.md:17` and
-  `:1425-1426`.  Add a check to `spec/check_docs_consistency.py` that a "-1 ... through
-  -N" range names the last part `SecurityProofs.md` indexes, so it cannot drift again
-  (show it FIRES on the old text).
-- `SECURITY.md:270`: the "language implementation(s)" list omits Java.
-- `README.md` "Known Limitations":
-  - the closing pointer says MIGRATING.md covers versions "predating v1.9.36 — three
-    breaking changes"; it has 68 sections.  Point at it without a count.
-  - "No test is FAIL-by-design" and "Arduino/AVR CI is a required, blocking job" are
-    history, not limitations ("This bullet used to say the opposite", "74 runs as of
-    this review"), against the README policy.  Drop them, or keep one present-tense
-    line each.
-  - "The QC-MDPC BGF decoder and Ligero-lite IOP prototypes are research code, not wired
-    into any CLI" reads as if `hpke-stern-kem`'s decoder were unused; it means the
-    Python prototype scripts.  Name the scripts as the subject.
-
-Optional, left as is unless decided otherwise: `SecurityProofs-7.md:421` "pending TODO
-#126's production decoder" sits in a dated audit batch whose next batch records the fix.
-
-Checks: `bash tools/check_fast.sh`.  No code changes.  PATCH.
-
-Status: **OPEN**
-
 ### #490: Java verifies only the n256 set of the KKW vectors
 
 `src/java/herradurakex/KatVerify.java:618-626` reads only `sets.n256` of
