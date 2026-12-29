@@ -140,7 +140,7 @@ respond() {
 # refused <desc> <want> <partial> <nonce> <unused copy>
 refused() {
     if [ "$RC" -eq 0 ]; then fail "$1: accepted (expected a refusal)"
-    elif ! printf '%s' "$OUT" | grep -qF "$2"; then fail "$1: refused, but without \"$2\": $OUT"
+    elif ! grep -qF "$2" <<<"$OUT"; then fail "$1: refused, but without \"$2\": $OUT"
     elif [ -e "$3" ]; then fail "$1: refused, but wrote a partial signature"
     elif ! cmp -s "$4" "$5"; then fail "$1: refused, but the nonce was consumed"
     else pass "$1"; fi
@@ -245,7 +245,7 @@ for r in "${LANGS[@]}"; do
           --aggregate "$D/ag.pem" --nonce "$D/na_noin.pem" --out "$D/p_noin.pem" 2>&1 </dev/null) \
         && RC=0 || RC=$?
     if [ "$RC" -ne 0 ] && [ ! -e "$D/p_noin.pem" ] && cmp -s "$D/na_noin.pem" "$D/na.keep" \
-       && printf '%s' "$OUT" | grep -q -- '--in'; then
+       && grep -q -- '--in' <<<"$OUT"; then
         pass "[$r] threshold-respond without --in is refused, naming --in"
     else
         fail "[$r] threshold-respond without --in: rc=$RC, partial or burn: $OUT"

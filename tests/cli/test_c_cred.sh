@@ -73,7 +73,7 @@ check_floor() {
     local label="$1"; shift
     local output rc
     output=$("$@" 2>&1) && rc=0 || rc=$?
-    if [ "$rc" -ne 0 ] && echo "$output" | grep -q "below the --min-rounds floor"; then
+    if [ "$rc" -ne 0 ] && grep -q "below the --min-rounds floor" <<<"$output"; then
         echo "PASS $label"
         PASS=$((PASS+1))
     else

@@ -346,9 +346,9 @@ refused() { # refused <desc> [exact substring]
         fail "$desc: exited 0"
     elif [ "$RC" -eq 124 ]; then
         fail "$desc: timed out after ${CASE_TIMEOUT}s"
-    elif echo "$OUT" | grep -qE "$CRASH_RE"; then
+    elif grep -qE "$CRASH_RE" <<<"$OUT"; then
         fail "$desc: crashed — $(echo "$OUT" | grep -m1 -E "$CRASH_RE")"
-    elif [ -n "$want" ] && ! echo "$OUT" | grep -qF -- "$want"; then
+    elif [ -n "$want" ] && ! grep -qF -- "$want" <<<"$OUT"; then
         fail "$desc: refused, but without \"$want\" — $(echo "$OUT" | grep -v -i warning | head -1)"
     else
         pass "$desc"
@@ -393,9 +393,9 @@ for lang in "${LANGS[@]}"; do
                     refused "[$lang] $label ($fx): $k (exact text)" "$want" ;;
                 N)
                     run "$lang" "$fx" "$V/$i/e_$k.pem" "$tpl"
-                    if [ "$RC" -eq 124 ] || echo "$OUT" | grep -qE "$CRASH_RE"; then
+                    if [ "$RC" -eq 124 ] || grep -qE "$CRASH_RE" <<<"$OUT"; then
                         fail "[$lang] $label ($fx): $k (inside the bound) crashed or timed out"
-                    elif echo "$OUT" | grep -qF -- "$want"; then
+                    elif grep -qF -- "$want" <<<"$OUT"; then
                         fail "[$lang] $label ($fx): $k is inside the bound but tripped the rule — $(echo "$OUT" | grep -F -- "$want" | head -1)"
                     else
                         pass "[$lang] $label ($fx): $k inside the bound does not trip the rule"

@@ -109,7 +109,7 @@ check_verify_ok() {
     local label="$1"; shift
     local output rc
     output=$("$@" 2>&1) && rc=0 || rc=$?
-    if [ "$rc" -eq 0 ] && echo "$output" | grep -q "Signature OK"; then
+    if [ "$rc" -eq 0 ] && grep -q "Signature OK" <<<"$output"; then
         pass "$label"
     else
         fail "$label (rc=$rc): $output"
@@ -479,7 +479,7 @@ for who in "${LANGS[@]}"; do
     done
     out=$(${CLI[$who]} pake-demo --key "$TMP/pake_k_$who.pem" "${uarg[@]}" \
         --password "correct horse battery staple $who" 2>/dev/null || true)
-    if echo "$out" | grep -q "aPAKE login succeeded" && echo "$out" | grep -q "correctly rejects wrong password"; then
+    if grep -q "aPAKE login succeeded" <<<"$out" && grep -q "correctly rejects wrong password" <<<"$out"; then
         pass "aPAKE $who pake-demo accepts correct / rejects wrong password"
     else
         fail "aPAKE $who pake-demo unexpected output: $out"

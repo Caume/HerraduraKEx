@@ -177,11 +177,11 @@ esac
 so=$($X "${a[@]}" 2>"$o.err"); rc=$?
 all="$so $(head -c 2000 "$o.err")"
 if [ $rc -ne 0 ] && [ $rc -ne 1 ]; then v="CRASH(rc=$rc)"
-elif printf '%s' "$all" | grep -Eq 'Traceback|panic:|goroutine [0-9]|AddressSanitizer|UndefinedBehaviorSanitizer|runtime error|out of bounds|IndexError|KeyError|TypeError|NullPointer|Cannot invoke|/ by zero|Exception'; then
+elif grep -Eq 'Traceback|panic:|goroutine [0-9]|AddressSanitizer|UndefinedBehaviorSanitizer|runtime error|out of bounds|IndexError|KeyError|TypeError|NullPointer|Cannot invoke|/ by zero|Exception' <<<"$all"; then
     v=CRASH
 elif [ $rc -eq 0 ]; then
     case $kind in zkpriv|hcpriv) v="OK:$(md5sum < "$o" | cut -c1-12)" ;; *) v=OK ;; esac
-elif printf '%s' "$so" | grep -q FAIL; then v=FAILED
+elif grep -q FAIL <<<"$so"; then v=FAILED
 else v=REFUSED; fi
 echo "$(basename "$f") $lang $v | $(printf '%s' "$all" | tr '\n' ' ' | cut -c1-500)"
 rm -f "$o" "$o.err"

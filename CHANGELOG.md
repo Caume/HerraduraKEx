@@ -26,6 +26,20 @@ Stderr only: no output byte, PEM or KAT changes.
 in every CLI and asserts exactly one warning, naming the key's N, with `--level 128`
 below 2304 and without it at 2304, worded alike in every CLI.
 
+### Fixed — TODO #491: test scripts no longer pipe into `grep -q`
+
+`grep -q` exits at its first match, so in `echo "$out" | grep -q OK` the writer can be
+killed by SIGPIPE, and under `pipefail` the check fails although the text matched.
+`tests/cli/test_round_floor.sh` failed that way once, on a credential the CLI had
+accepted; in isolation the pattern failed about 0.4% of the time on two lines of output.
+A negated check (`! ... | grep -q`) had the opposite risk, a pass it had not earned.
+
+Every such pipe in the test, build and run scripts now reads a here-string or a process
+substitution instead.  Where the pipeline also held the verifier to exit 0, the output
+is captured first and that status is still required.  The new
+`tools/check_grep_pipe.py` fails the pipe form in any tracked script or workflow; it
+runs in CI and in `tools/check_fast.sh`.  No shipped code changes.
+
 ## [25.4.1] - 2026-12-28
 
 ### Security — TODO #486: owner-only files and link refusal on Windows

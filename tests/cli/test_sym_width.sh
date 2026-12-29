@@ -72,7 +72,7 @@ refused() { REFUSALS=$((REFUSALS+1)); }
 MSG="$TMP/m.bin"; printf 'width matters 01' > "$MSG"
 BLK="$TMP/b32.bin"; printf '0123456789abcdef0123456789abcdef' > "$BLK"
 WANT="width matters"
-recovered() { [ -f "$1" ] && head -c ${#WANT} "$1" | grep -q "^$WANT"; }
+recovered() { [ -f "$1" ] && grep -q "^$WANT" < <(head -c ${#WANT} "$1"); }
 
 # Fixtures: SESSION KEY PEMs of any width, written by the Python codec so a
 # 224-bit one exists at all (no genpkey width produces it: GF_POLY has no 224).

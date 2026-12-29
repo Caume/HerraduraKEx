@@ -15,7 +15,7 @@ check_verify() {
     local label="$1"; shift
     local output rc
     output=$("$@" 2>&1) && rc=0 || rc=$?
-    if [ "$rc" -eq 0 ] && echo "$output" | grep -q "Signature OK"; then
+    if [ "$rc" -eq 0 ] && grep -q "Signature OK" <<<"$output"; then
         echo "PASS $label"
         PASS=$((PASS+1))
     else
@@ -28,7 +28,7 @@ check_reject() {
     local label="$1"; shift
     local output rc
     output=$("$@" 2>&1) && rc=0 || rc=$?
-    if [ "$rc" -ne 0 ] && echo "$output" | grep -q "Verification FAILED"; then
+    if [ "$rc" -ne 0 ] && grep -q "Verification FAILED" <<<"$output"; then
         echo "PASS $label"
         PASS=$((PASS+1))
     else

@@ -70,7 +70,7 @@ mklink() {
     else win cmd /c mklink "$2" "$3" > /dev/null 2>&1; fi
 }
 # is_reparse NAME: NAME in the current directory is a reparse point (dir /AL).
-is_reparse() { win cmd /c dir /AL /B 2>/dev/null | tr -d '\r' | grep -qxF "$1"; }
+is_reparse() { grep -qxF "$1" < <(win cmd /c dir /AL /B 2>/dev/null | tr -d '\r'); }
 
 for l in c go py java; do
     X=${CLI[$l]:-}; [ -n "$X" ] || continue
@@ -98,7 +98,7 @@ for l in c go py java; do
     # Negative control: a file made by the shell inherits the directory's ACL,
     # so the one-entry check above is not passing on every file.
     echo x > plain.txt
-    if [ "$(aces plain.txt | grep -c .)" -gt 1 ] || aces plain.txt | grep -q '(I)'; then
+    if [ "$(aces plain.txt | grep -c .)" -gt 1 ] || grep -q '(I)' < <(aces plain.txt); then
         pass "[$l] control: a file the shell made inherits more than one entry"
     else
         fail "[$l] control: a shell-made file has a single entry; the owner-only check cannot tell"
@@ -120,7 +120,7 @@ for l in c go py java; do
         fail "[$l] setup: mklink did not make a symbolic link (need the symlink privilege)"
     else
         OUT=$($X genpkey --algo hkex-gf --out l.pem 2>&1) && RC=0 || RC=$?
-        if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qF 'is a symbolic link; refusing to write through it' &&
+        if [ "$RC" -ne 0 ] && grep -qF 'is a symbolic link; refusing to write through it' <<<"$OUT" &&
            [ "$(cat t.txt)" = TARGET ]; then
             pass "[$l] a symbolic link to a file as --out is refused; its target is untouched"
         else
@@ -129,14 +129,14 @@ for l in c go py java; do
     fi
     mklink file dl.pem nowhere.txt
     OUT=$($X genpkey --algo hkex-gf --out dl.pem 2>&1) && RC=0 || RC=$?
-    if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qF 'is a symbolic link' && [ ! -e nowhere.txt ]; then
+    if [ "$RC" -ne 0 ] && grep -qF 'is a symbolic link' <<<"$OUT" && [ ! -e nowhere.txt ]; then
         pass "[$l] a dangling symbolic link as --out is refused; its target is not created"
     else
         fail "[$l] a dangling link as --out: rc=$RC created=$([ -e nowhere.txt ] && echo yes || echo no) out: $OUT"
     fi
     mkdir jdir; mklink junction jn.pem jdir
     OUT=$($X genpkey --algo hkex-gf --out jn.pem 2>&1) && RC=0 || RC=$?
-    if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qF 'is a symbolic link' && [ -z "$(ls -A jdir)" ]; then
+    if [ "$RC" -ne 0 ] && grep -qF 'is a symbolic link' <<<"$OUT" && [ -z "$(ls -A jdir)" ]; then
         pass "[$l] a junction as --out is refused; the directory it points at is untouched"
     else
         fail "[$l] a junction as --out: rc=$RC jdir=$(ls -A jdir | tr '\n' ' ') out: $OUT"
@@ -150,7 +150,7 @@ for l in c go py java; do
         mv x.pem.idx idx.keep; cp idx.keep idx.orig
         mklink file x.pem.idx idx.keep
         OUT=$($X sign --algo hpks-xmss --key x.pem --in m --out s2.pem 2>&1) && RC=0 || RC=$?
-        if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qF 'is not a regular file' && [ ! -e s2.pem ] &&
+        if [ "$RC" -ne 0 ] && grep -qF 'is not a regular file' <<<"$OUT" && [ ! -e s2.pem ] &&
            cmp -s idx.keep idx.orig; then
             pass "[$l] a <key>.idx behind a symbolic link is refused; no signature, the target untouched"
         else
@@ -180,7 +180,7 @@ for l in c go py java; do
         setup ln; cp ln/na.pem na.orig
         (cd ln && mklink file link.pem na.pem)
         respond ln ln/link.pem ln/p.pem
-        if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qF 'is not a regular file' && [ ! -e ln/p.pem ] &&
+        if [ "$RC" -ne 0 ] && grep -qF 'is not a regular file' <<<"$OUT" && [ ! -e ln/p.pem ] &&
            cmp -s ln/na.pem na.orig; then
             pass "[$l] a nonce behind a symbolic link is refused; no partial, the target untouched"
         else

@@ -85,14 +85,14 @@ accepts() {   # label, then the verify argv
     local label="$1"; shift
     local out rc
     out=$("$@" 2>&1) && rc=0 || rc=$?
-    if [ "$rc" -eq 0 ] && echo "$out" | grep -q "OK"; then pass "$label"
+    if [ "$rc" -eq 0 ] && grep -q "OK" <<<"$out"; then pass "$label"
     else fail "$label (rc=$rc): $out"; fi
 }
 rejects() {   # label, then the verify argv — must exit non-zero with no "OK"
     local label="$1"; shift
     local out rc
     out=$("$@" 2>&1) && rc=0 || rc=$?
-    if [ "$rc" -ne 0 ] && ! echo "$out" | grep -q "Signature OK\|Credential OK"; then pass "$label"
+    if [ "$rc" -ne 0 ] && ! grep -q "Signature OK\|Credential OK" <<<"$out"; then pass "$label"
     else fail "$label: expected a refusal (rc=$rc): $out"; fi
 }
 
@@ -124,8 +124,8 @@ for s in "${LANGS[@]}"; do
     t_ref=""
     for v in "${LANGS[@]}"; do
         out=$(${CLI[$v]} pkey --in "$TMP/k_$s.pem" --text 2>/dev/null)
-        if ! echo "$out" | grep -q "^level *: 128\$"; then fail "$s's key: $v's --text has no 'level : 128'"; continue; fi
-        if ! echo "$out" | grep -q "^n *: $N\$"; then fail "$s's key: $v's --text does not say n = $N"; continue; fi
+        if ! grep -q "^level *: 128\$" <<<"$out"; then fail "$s's key: $v's --text has no 'level : 128'"; continue; fi
+        if ! grep -q "^n *: $N\$" <<<"$out"; then fail "$s's key: $v's --text does not say n = $N"; continue; fi
         if [ -z "$t_ref" ]; then t_ref="$out"
         elif [ "$out" = "$t_ref" ]; then pass "$s's key: $v's --text matches"
         else fail "$s's key: $v's --text differs"; fi

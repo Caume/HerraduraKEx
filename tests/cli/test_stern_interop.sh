@@ -51,9 +51,9 @@ python3 "$PY" sign  --algo hpks-stern --key "$tmpdir/py_priv.pem" \
 # --------------------------------------------------------------------------
 # Verify: all 9 combinations (signer → verifier)
 # --------------------------------------------------------------------------
-verify_py()  { python3 "$PY" verify --algo hpks-stern --pubkey "$1" --in "$tmpdir/msg.txt" --sig "$2" 2>/dev/null | grep -q "Signature OK"; }
-verify_c()   { "$C_CLI"   verify --algo hpks-stern --pubkey "$1" --in "$tmpdir/msg.txt" --sig "$2" | grep -q "Signature OK"; }
-verify_go()  { "$GO_CLI"  verify --algo hpks-stern --pubkey "$1" --in "$tmpdir/msg.txt" --sig "$2" 2>/dev/null | grep -q "Signature OK"; }
+verify_py()  { { _po=$(python3 "$PY" verify --algo hpks-stern --pubkey "$1" --in "$tmpdir/msg.txt" --sig "$2" 2>/dev/null) && grep -q "Signature OK" <<<"$_po"; }; }
+verify_c()   { { _po=$("$C_CLI"   verify --algo hpks-stern --pubkey "$1" --in "$tmpdir/msg.txt" --sig "$2") && grep -q "Signature OK" <<<"$_po"; }; }
+verify_go()  { { _po=$("$GO_CLI"  verify --algo hpks-stern --pubkey "$1" --in "$tmpdir/msg.txt" --sig "$2" 2>/dev/null) && grep -q "Signature OK" <<<"$_po"; }; }
 
 for signer in py c go; do
     pub="$tmpdir/${signer}_pub.pem"

@@ -84,7 +84,7 @@ for l in "${LANGS[@]}"; do
     # ── 2. the refusal fires, by name ──────────────────────────────────────
     out=$($c kex --algo hkex-rnl --our "$TMP/alice.pem" \
                  --their "$TMP/alice_pub.pem" --out "$TMP/x_$l.pem" 2>&1) && rc=0 || rc=$?
-    if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'TODO #456'; then
+    if [ "$rc" -ne 0 ] && grep -q 'TODO #456' <<<"$out"; then
         pass "$l: --our on the responder step is refused, naming TODO #456"
     else
         fail "$l: responder step accepted --our (rc=$rc) — the reuse path is back: $out"

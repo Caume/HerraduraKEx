@@ -387,6 +387,11 @@ jobs:
       - name: CI actions are pinned to commit SHAs
         run: python3 tools/check_action_pinning.py
 
+      # TODO #491. Under pipefail, `cmd | grep -q X` can fail although X
+      # matched (SIGPIPE to cmd), and a negated one can pass wrongly.
+      - name: No script pipes into grep -q
+        run: python3 tools/check_grep_pipe.py
+
       # TODO #473. `pip install herradurakex` vendors the Python CLI through
       # symlinks in src/python/herradurakex/_vendor/, and no job built the package: when
       # TODO #467 added a CLI module with no link, the installed CLI died on

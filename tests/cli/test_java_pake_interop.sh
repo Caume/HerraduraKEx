@@ -72,7 +72,7 @@ set -e
 # ── pake-demo: both CLIs accept the correct password and reject the wrong
 #    one, and produce a 64-char-hex session key ─────────────────────────────
 JAVA_OUT=$($CLI_JAVA pake-demo --key "$TMP/jk.pem" --username alice --password "correct horse battery staple")
-if echo "$JAVA_OUT" | grep -q "aPAKE login succeeded" && echo "$JAVA_OUT" | grep -q "correctly rejects wrong password"; then
+if grep -q "aPAKE login succeeded" <<<"$JAVA_OUT" && grep -q "correctly rejects wrong password" <<<"$JAVA_OUT"; then
     echo "PASS aPAKE: Java pake-demo accepts correct / rejects wrong password"
     PASS=$((PASS+1))
 else
@@ -89,7 +89,7 @@ else
 fi
 
 PY_OUT=$($CLI_PY pake-demo --key "$TMP/pk.pem" --username bob --password "s3cr3t" 2>/dev/null)
-if echo "$PY_OUT" | grep -q "aPAKE login succeeded" && echo "$PY_OUT" | grep -q "correctly rejects wrong password"; then
+if grep -q "aPAKE login succeeded" <<<"$PY_OUT" && grep -q "correctly rejects wrong password" <<<"$PY_OUT"; then
     echo "PASS aPAKE: Python pake-demo accepts correct / rejects wrong password"
     PASS=$((PASS+1))
 else

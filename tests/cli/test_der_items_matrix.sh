@@ -213,9 +213,9 @@ refused() {
         fail "$desc: exited 0"
     elif [ "$RC" -eq 124 ]; then
         fail "$desc: timed out after ${CASE_TIMEOUT}s"
-    elif echo "$OUT" | grep -qE "$CRASH_RE"; then
+    elif grep -qE "$CRASH_RE" <<<"$OUT"; then
         fail "$desc: crashed — $(echo "$OUT" | grep -m1 -E "$CRASH_RE")"
-    elif [ -n "$want" ] && ! echo "$OUT" | grep -qF -- "$want"; then
+    elif [ -n "$want" ] && ! grep -qF -- "$want" <<<"$OUT"; then
         fail "$desc: refused, but without \"$want\" — $(echo "$OUT" | grep -v -i warning | head -1)"
     else
         pass "$desc"

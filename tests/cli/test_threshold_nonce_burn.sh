@@ -91,7 +91,7 @@ respond() {
 # refused <desc> <want substring> <partial that must not exist>
 refused() {
     if [ "$RC" -eq 0 ]; then fail "$1: accepted (expected a refusal)"
-    elif ! printf '%s' "$OUT" | grep -qF "$2"; then fail "$1: refused, but without \"$2\": $OUT"
+    elif ! grep -qF "$2" <<<"$OUT"; then fail "$1: refused, but without \"$2\": $OUT"
     elif [ -e "$3" ]; then fail "$1: refused, but wrote a partial signature"
     else pass "$1"; fi
 }

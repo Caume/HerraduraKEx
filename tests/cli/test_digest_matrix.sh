@@ -81,14 +81,14 @@ verify_ok() {   # label, then the verify argv
     local label="$1"; shift
     local out rc
     out=$("$@" 2>&1) && rc=0 || rc=$?
-    if [ "$rc" -eq 0 ] && echo "$out" | grep -q "Signature OK"; then pass "$label"
+    if [ "$rc" -eq 0 ] && grep -q "Signature OK" <<<"$out"; then pass "$label"
     else fail "$label (rc=$rc): $out"; fi
 }
 verify_rejects() {  # label, then the verify argv — MUST NOT report success
     local label="$1"; shift
     local out rc
     out=$("$@" 2>&1) && rc=0 || rc=$?
-    if [ "$rc" -ne 0 ] || ! echo "$out" | grep -q "Signature OK"; then pass "$label"
+    if [ "$rc" -ne 0 ] || ! grep -q "Signature OK" <<<"$out"; then pass "$label"
     else fail "$label: verification SUCCEEDED across the --digest flag, so the flag" \
               "is being parsed and ignored"; fi
 }

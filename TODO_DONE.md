@@ -32292,3 +32292,21 @@ say "--level 128" and the N=256 one does, in all four CLIs (accept-control: the 
 is printed at all).  No output byte, PEM or KAT changes; stderr only.  PATCH.
 
 Status: **DONE v25.4.2** — one Stern-F warning, built from the key's N and the parameter table, in the same words in all four CLIs; tests/cli/test_stern_128.sh asserts it at N = 64, 256 and 2304.
+
+### #491: Test scripts pipe into `grep -q` under pipefail (bug)
+
+Found while closing #488: `tests/cli/test_round_floor.sh` failed one check whose verifier
+had exited 0 and printed "Credential OK".  `echo "$out" | grep -q "OK"` lets `grep` exit
+at the first match while `echo` is still writing; `echo` gets SIGPIPE and `pipefail`
+turns the match into a failure.  Measured in isolation on two-line output: 290 failures
+in 79,602 runs (0.36%).  Negated uses can pass wrongly by the same race.
+`test_empty_secrets.sh` and `test_secret_files.sh` had each met it and worked around it
+locally.
+
+**Fix.**  Replace the pipe at every site (here-string, process substitution, or capture
+first where the command's own exit status matters), and lint for it.  `grep >/dev/null`
+is not a fix: GNU grep exits early there too.
+
+**Version:** folded into v25.4.2 (tests and tooling only).
+
+Status: **DONE v25.4.2** — every pipe into `grep -q` removed from the scripts; tools/check_grep_pipe.py (CI, check_fast.sh) fails a new one.

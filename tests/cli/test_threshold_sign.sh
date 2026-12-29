@@ -86,7 +86,7 @@ fi
 # Tamper test: wrong message should fail
 echo "tampered" > "$TMPDIR/tampered.txt"
 result=$($HERRADURA verify --algo hpks-t --pubkey "$GROUP" --in "$TMPDIR/tampered.txt" --sig "$TMPDIR/final_sig.pem" 2>&1 || true)
-if echo "$result" | grep -q "FAILED"; then
+if grep -q "FAILED" <<<"$result"; then
   echo "[PASS] tampered message correctly rejected"
 else
   echo "[FAIL] tampered message was not rejected: $result"
@@ -97,7 +97,7 @@ fi
 # another group, and so is the group with no --pubkey at all.
 result=$($HERRADURA verify --algo hpks-t --pubkey "$TMPDIR/alice_pub.pem,$TMPDIR/bob_pub.pem" \
   --in "$TMPDIR/msg.txt" --sig "$TMPDIR/final_sig.pem" 2>&1 || true)
-if echo "$result" | grep -q "FAILED"; then
+if grep -q "FAILED" <<<"$result"; then
   echo "[PASS] a signature verified against another group is rejected"
 else
   echo "[FAIL] a signature verified against another group was not rejected: $result"

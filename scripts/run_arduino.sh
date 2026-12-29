@@ -118,7 +118,7 @@ run_demo() {
     simavr -m "${MCU}" -f "${FREQ}" "${ELF}" >"${LOG}" 2>&1 &
     PID=$!
     while kill -0 "${PID}" 2>/dev/null; do
-        if sed 's/\x1b\[[0-9;]*m//g' "${LOG}" | grep -q '\*\*\* \(OK: no check reported\|FAILED:\)'; then
+        if grep -q '\*\*\* \(OK: no check reported\|FAILED:\)' < <(sed 's/\x1b\[[0-9;]*m//g' "${LOG}"); then
             break
         fi
         if (( TIMEOUT > 0 && T >= TIMEOUT * 4 )); then break; fi
