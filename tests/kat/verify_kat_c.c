@@ -16,9 +16,11 @@
  * deterministic transform of KAT/hcred_kkw.json, so `--check` diffs it and a
  * JSON edited without re-emitting the header fails rather than drifting.
  *
- * Only the n=256 set is consumable here: herradura.h fixes HCRED_N at 256, so
- * the n=32 set the Python and Go demos use is not a width this build can
- * represent.  That asymmetry is itself a TODO #266 finding.
+ * WHY ONLY THE n=256 SET (decided in TODO #490).  herradura.h's KKW code is
+ * fixed at HCRED_N: its gate table and wire arrays are sized at compile time by
+ * HCRED_KKW_I and HCRED_KKW_G.  No CLI reaches it, so nothing needs a narrower
+ * width in C, and a runtime n would add shipped code only this vector uses.
+ * Go, Java and Python read the n=32 set.
  *
  * Build:  gcc -O2 -o bin/verify_kat_c tests/kat/verify_kat_c.c
  * Run:    ./bin/verify_kat_c

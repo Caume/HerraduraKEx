@@ -32345,3 +32345,28 @@ Optional, left as is unless decided otherwise: `SecurityProofs-7.md:421` "pendin
 Checks: `bash tools/check_fast.sh`.  No code changes.  PATCH.
 
 Status: **DONE v25.4.2** — statements corrected; check H in spec/check_docs_consistency.py holds proof-part ranges to the index.  `SecurityProofs-7.md:421` left as is (dated audit text).
+
+### #490: Java verifies only the n256 set of the KKW vectors
+
+`src/java/herradurakex/KatVerify.java:618-626` reads only `sets.n256` of
+`KAT/hcred_kkw.json` and says "Java is compiled for n=256 only and cannot consume the
+n32 set".  That stopped being true at TODO #384 (v16.0.0): `Hcred.java` is
+width-generic (`rowsFor(n)`, `rowBitsFor(n)`, `wMaxFor(n)`).  Go's consumer
+(`tests/kat/verify_kat_go.go:1301`) checks both `n256` and `n32`; C checks `n256` only,
+from the pinned `hcred_kkw_vector.h`.
+
+**Fix.**  Java verifies every set the file holds, with the same accept and tamper cases
+Go runs per set, and the message goes.  A missing set stays a FAIL.  Then decide C:
+extend `--emit-kkw-header` to an n32 vector if `herradura.h`'s KKW verifier runs at
+n = 32, or record why it does not.  Run the new Java path with a tampered n32 field to
+show the rejection fires.  Verify-side only: the pinned transcript does not change.
+PATCH.
+
+**As done.**  The premise above was half right: #384 made Hcred's ZKBoo code width-generic,
+not its KKW code, so `Hcred.verifyKkw` first had to take n, as Go's does.  The Java KKW
+prover stays at n = 256 (this item is verify-side).  C stays on n256: its KKW gate table and
+wire arrays are sized at compile time by `HCRED_KKW_I`/`_G` and no CLI reaches them, so a
+runtime width would be shipped code only this vector uses; `tests/kat/verify_kat_c.c`
+records that.
+
+Status: **DONE v25.4.2** — Java's KKW verifier takes n and KatVerify checks both pinned sets with the full tamper matrix; C's n256-only choice recorded.

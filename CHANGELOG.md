@@ -54,6 +54,16 @@ runs in CI and in `tools/check_fast.sh`.  No shipped code changes.
   of implying `hpke-stern-kem`'s decoder is unused, and points at `MIGRATING.md` without
   a count of its breaking changes.
 
+### Tests — TODO #490: Java verifies both pinned HCRED-KKW sets
+
+`KatVerify` read only the n = 256 set of `KAT/hcred_kkw.json`, because
+`Hcred.verifyKkw` was fixed at that width.  It now has a form that takes n (the old one
+is its n = 256 wrapper), and `KatVerify` runs every set in the file: accept, then all six
+tamper cases rejected, at n = 256 and n = 32, as Go does.  A missing set fails.  Java's
+KKW prover stays at n = 256.  C still consumes n = 256 only, and
+`tests/kat/verify_kat_c.c` now records why.  The pinned transcripts are unchanged; only
+the file's `width_note` text is updated.
+
 ## [25.4.1] - 2026-12-28
 
 ### Security — TODO #486: owner-only files and link refusal on Windows
