@@ -1,4 +1,4 @@
-//go:build !(linux || darwin || freebsd || netbsd || openbsd || dragonfly)
+//go:build !(linux || darwin || freebsd || netbsd || openbsd || dragonfly || windows)
 
 // No termios here (TODO #469): no shell, and a secret flag without a value is
 // refused as off a terminal.  The rest of the CLI is unaffected.

@@ -214,7 +214,7 @@ if [ "$OS" = Darwin ]; then
     MINGW_CC=
     WINDOWS_NOTE="no   build on Linux (a Linux VM on Windows included)"
 elif [ -n "$MINGW_CC" ]; then
-    WINDOWS_NOTE="yes  $MINGW_CC  (make windows; EXPERIMENTAL, TODO #486)"
+    WINDOWS_NOTE="yes  $MINGW_CC  (make windows)"
 else
     WINDOWS_NOTE="no   x86_64-w64-mingw32-gcc not found; $(hint gcc-mingw-w64-x86-64 mingw64-gcc)"
 fi

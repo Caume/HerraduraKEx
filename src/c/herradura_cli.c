@@ -366,6 +366,70 @@ static long read_secret_line(const char *prompt, char *buf, size_t cap, int *has
 }
 #endif
 
+#ifndef _WIN32
+static int hkx_stdin_is_terminal(void) { return isatty(0); }
+#else
+/* TODO #486: the Windows console, for the typed secrets.  isatty() is not the
+ * test there: the C runtime calls the NUL device a terminal too.  A console is
+ * what GetConsoleMode accepts. */
+static int hkx_stdin_is_terminal(void)
+{
+    DWORD m;
+    return GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &m) != 0;
+}
+
+/* The console mode in force before echo was turned off; restored by the
+ * Ctrl-C / Ctrl-Break / close handler as well as on every return. */
+static HANDLE hkx_con_in = INVALID_HANDLE_VALUE;
+static DWORD hkx_con_saved;
+static volatile LONG hkx_con_changed = 0;
+
+static BOOL WINAPI hkx_con_on_ctrl(DWORD type)
+{
+    (void)type;
+    if (InterlockedExchange(&hkx_con_changed, 0)) {
+        SetConsoleMode(hkx_con_in, hkx_con_saved);
+        fputc('\n', stderr);
+    }
+    return FALSE;   /* then the default handler ends the process */
+}
+
+/* One line from the console with echo off (SetConsoleMode without
+ * ENABLE_ECHO_INPUT), the POSIX version's contract: its length, -1 at EOF, -2
+ * when longer than cap - 1 bytes; *has_nul set when it held a NUL.  stdin is in
+ * binary mode (main), so the console's \r\n arrives as both bytes. */
+static long read_secret_line(const char *prompt, char *buf, size_t cap, int *has_nul)
+{
+    fputs(prompt, stderr);
+    fflush(stderr);
+    hkx_con_in = GetStdHandle(STD_INPUT_HANDLE);
+    int have_con = GetConsoleMode(hkx_con_in, &hkx_con_saved) != 0;
+    if (have_con) {
+        SetConsoleCtrlHandler(hkx_con_on_ctrl, TRUE);
+        InterlockedExchange(&hkx_con_changed, 1);
+        SetConsoleMode(hkx_con_in, hkx_con_saved & ~(DWORD)ENABLE_ECHO_INPUT);
+    }
+    size_t n = 0;
+    int c, over = 0, any = 0;
+    *has_nul = 0;
+    while ((c = getchar()) != EOF) {
+        any = 1;
+        if (c == '\n') break;
+        if (c == '\0') *has_nul = 1;
+        if (n + 1 < cap) buf[n++] = (char)c; else over = 1;
+    }
+    if (have_con) {
+        if (InterlockedExchange(&hkx_con_changed, 0)) SetConsoleMode(hkx_con_in, hkx_con_saved);
+        SetConsoleCtrlHandler(hkx_con_on_ctrl, FALSE);
+    }
+    fputc('\n', stderr);
+    if (!any && c == EOF) return -1;
+    if (n && buf[n - 1] == '\r') n--;
+    buf[n] = '\0';
+    return over ? -2 : (long)n;
+}
+#endif
+
 /* TODO #467/#468: read --FLAG's secret from the terminal with echo off, the
  * Python CLI's rule and messages.  Off a terminal it is refused by name and
  * nothing is read: a secret is never taken from a pipe that was not named as
@@ -373,14 +437,10 @@ static long read_secret_line(const char *prompt, char *buf, size_t cap, int *has
  * asked for twice and two entries that differ are refused. */
 static const char *prompt_secret(const char *cmd, const char *flag, int confirm)
 {
-    if (!isatty(0)) {
+    if (!hkx_stdin_is_terminal()) {
         fprintf(stderr, HS_MSG_SECRET_NO_TTY "\n", cmd, flag, flag);
         exit(1);
     }
-#ifdef _WIN32
-    fprintf(stderr, HS_MSG_SECRET_NO_TTY "\n", cmd, flag, flag);
-    exit(1);
-#else
     /* TODO #471: the entry lives in this static buffer until the process ends
      * (a one-shot run, or the shell's forked child); the confirmation copy
      * and every early exit are wiped. */
@@ -418,7 +478,6 @@ static const char *prompt_secret(const char *cmd, const char *flag, int confirm)
         exit(1);
     }
     return a;
-#endif
 }
 
 /* TODO #396: the value of --NAME (`inline`) or --NAME-file (`path`), whichever
@@ -1945,12 +2004,13 @@ static uint64_t ots_state_read(const char *key_path, uint64_t max)
         close(fd);
     }
 #else
-    if (stat(p, &st) != 0) why = "missing";
-    else if (!S_ISREG(st.st_mode)) why = "not a regular file";
-    else {
-        FILE *f = fopen(p, "rb");
-        if (!f) why = "unreadable";
-        else { n = fread(buf, 1, sizeof buf, f); fclose(f); }
+    /* TODO #486: the last component not followed; the opened handle judged. */
+    (void)st;
+    FILE *f = hkx_win_open_regular(p, &why);
+    if (f) {
+        n = fread(buf, 1, sizeof buf, f);
+        if (ferror(f)) why = "unreadable";
+        fclose(f);
     }
 #endif
     uint64_t v = 0;
@@ -5499,12 +5559,11 @@ static void hpkst_nonce_load(PemKey *k, const char *path)
         close(fd);
     }
 #else
-    if (stat(path, &st) != 0) why = "missing";
-    else if (!S_ISREG(st.st_mode)) why = "not a regular file";
-    else {
-        FILE *f = fopen(path, "rb");
-        if (!f) why = "unreadable";
-        else {
+    /* TODO #486: the last component not followed; the opened handle judged. */
+    (void)st;
+    {
+        FILE *f = hkx_win_open_regular(path, &why);
+        if (f) {
             size_t r;
             for (;;) {
                 if (n == cap) {
@@ -7160,7 +7219,7 @@ static void cmd_pake_register(int argc, char **argv)
     /* TODO #467/#468: omitted, it is asked for on a terminal, twice, as in
      * the Python CLI; off a terminal it is still required. */
     if (!pw_arg) {
-        if (!isatty(0)) {
+        if (!hkx_stdin_is_terminal()) {
             fprintf(stderr, HS_MSG_SECRET_REQUIRED "\n", "pake-register", "--password");
             exit(1);
         }
@@ -7694,9 +7753,6 @@ static void usage_to(FILE *out, int code)
     fputs("Usage: herradura_c <command> [options]\n"
           "       herradura_c shell   (or no arguments, on a terminal: the interactive shell)\n"
           "\n", out);
-#ifdef _WIN32
-    fputs("NOTE: experimental Windows build: keys and secrets are not yet written owner-only, and a link is not refused (TODO #486)\n\n", out);   /* TODO #484 */
-#endif
     fputs(HKX_HELP_SYNOPSIS, out);
     fputs(
 "\n"

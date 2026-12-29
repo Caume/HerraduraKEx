@@ -7,7 +7,7 @@
 #   make lib             the libraries: lib-c lib-go lib-py lib-java lib-arduino
 #   make check           each built harness, at small caps
 #   make windows         Windows executables, cross-built with mingw-w64 into
-#                        bin/windows/ (TODO #484; EXPERIMENTAL, TODO #486);
+#                        bin/windows/ (TODO #484, #486);
 #                        not part of `make all`
 #   make dist-windows    zips bin/windows/ for copying to Windows
 #   make install         copies what make / make lib built (builds nothing);

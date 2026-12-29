@@ -146,8 +146,12 @@ Windows (TODO #484): `make windows` runs `scripts/build_windows.sh`, which cross
 with mingw-w64 from Linux only into `bin/windows/` (CI job `windows-cross` runs the
 `.exe` under wine via `tests/build/test_windows.sh`).  Open C entropy with
 `hkx_urandom_open()`, never `fopen("/dev/urandom")`: on Windows it is a pipe fed from
-`rand_s`.  The Windows builds are experimental until TODO #486 gives the writers an
-owner-only ACL and link refusal there.
+`rand_s`.  On Windows the writers create a new file with an owner-only DACL and refuse
+a reparse point (link or junction) as the last component, and the strict readers judge
+the opened handle (TODO #486): C in `herradura_codec.h`'s `_WIN32` branch, Go in
+`src/go/cli/herradura_file_windows.go`, Python in `_win_open`, Java through NIO's ACL
+view.  CI job `windows-native` checks them on a real Windows host
+(`tests/build/test_windows_acl.sh`; wine enforces no ACLs).
 
 ```bash
 ./scripts/build_c.sh          # compiles suite, tests, bin/herradura_c and the codec

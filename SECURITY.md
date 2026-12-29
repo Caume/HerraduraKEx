@@ -156,12 +156,10 @@ memory until the session ends; end the session to release it.  A session run und
 debugger, or one whose memory is swapped to an unencrypted disk, is outside this
 document's threat model.
 
-## Windows builds (experimental)
+## Windows builds
 
 `make windows` cross-builds Windows executables from Linux with mingw-w64
-(TODO #484); there is no native Windows build.  These builds are
-**experimental**, and `herradura_c.exe --help` and `herradura_go.exe --help`
-say so.  What holds on Windows, and what does not yet:
+(TODO #484); there is no native Windows build.  On Windows:
 
 - **Randomness holds.**  The C build reads the system CSPRNG (`rand_s`, the C
   runtime's interface to RtlGenRandom) through the same `FILE *` handle every C
@@ -170,24 +168,34 @@ say so.  What holds on Windows, and what does not yet:
 - **Artifacts are byte-exact.**  The C CLI writes every file and stdout in
   binary mode, so no `\n` becomes `\r\n`; CI checks the `.exe` against pinned
   `KAT/pem` artifacts under wine.
-- **The C and Go executables refuse a typed secret.**  They have no echo-off
-  prompt on Windows, so a passphrase or password flag without a value is
-  refused there, as it is off a terminal on Linux; give it as `--FLAG-file`.
-  The Python and Java CLIs prompt with echo off, as on Linux (`getpass`,
-  `Console.readPassword`).
-- **Files are not yet written owner-only, and links are not refused.**  On
-  Linux every CLI creates keys and secrets 0600 and refuses to write through a
-  symbolic link as the last path component (TODO #395, #417).  NTFS has
-  ACLs instead of modes, and both symbolic links and junctions: a file a
-  Windows build writes takes the ACL its directory passes down, and a link in
-  its place is followed.  The strict readers of the one-time state (`.idx`,
-  the threshold nonce; TODO #419, #461) check for a regular file, but on
-  Windows that check follows a link.  TODO #486 holds the design that closes
-  this: an owner-only DACL set at creation, the last component opened as a
-  reparse point and refused if it is one, and the readers judging the opened
-  handle.  Until it is done, keep keys made by a Windows build in a directory
-  only you can read, and treat the build as a way to try the suite, not to
-  hold long-term keys.
+- **Files are written owner-only (TODO #486).**  NTFS has ACLs instead of
+  modes.  Every CLI creates a NEW key or secret with a DACL of one entry, full
+  access for the user running it; C, Go and Python set it at creation, marked
+  protected (SDDL `D:P(A;;FA;;;<user SID>)`), so the entries the directory
+  passes down never apply.  Java, through NIO, which cannot mark a DACL
+  protected, creates the file with that one entry and sets the list again
+  before writing a byte.  An existing file keeps its ACL, as an existing file
+  keeps its mode on Linux.
+- **Links are refused (TODO #486).**  NTFS has symbolic links and junctions.
+  The last path component of an output is opened as a reparse point
+  (`FILE_FLAG_OPEN_REPARSE_POINT`), never followed, and refused if it is one,
+  before a byte is truncated, with the Linux message.  The strict readers of
+  the one-time state (`.idx`, the threshold nonce; TODO #419, #461) judge the
+  OPENED handle: a disk file, no directory, no reparse point.  Parent
+  directories are followed, as on Linux, and so is a `--FLAG-file` secret,
+  which is only read.
+- **Typed secrets work in all four CLIs.**  The C and Go executables turn the
+  console's echo off (`SetConsoleMode` without `ENABLE_ECHO_INPUT`) and put it
+  back on return and on Ctrl-C; Python and Java use `getpass` and
+  `Console.readPassword`.  Off a console a flag without a value is refused, as
+  off a terminal on Linux.
+
+CI's `windows-native` job runs the cross-built executables, the Python sources
+and the jar on a real Windows host and checks the ACL of a new key with
+`icacls`, the refusal of a symbolic link, a dangling link and a junction as an
+output, and the refusal of a `.idx` or nonce behind a link
+(`tests/build/test_windows_acl.sh`); wine enforces no ACLs.  The echo-off
+prompt needs an interactive console and is not run in CI.
 
 ## Side-Channel Posture
 

@@ -2,6 +2,72 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.4.1] - 2026-12-28
+
+### Security — TODO #486: owner-only files and link refusal on Windows
+
+The Windows builds (TODO #484) were experimental because two file rules every CLI keeps
+on Linux did not hold on NTFS: a key or secret took the ACL its directory passed down,
+and a symbolic link or a junction as an output's last path component was followed.
+The strict readers of the one-time state (`.idx`, the threshold nonce) checked for a
+regular file with a test that followed a link.  All four CLIs now keep both rules on
+Windows, with no third-party dependency:
+
+- **Owner-only:** a NEW file gets a DACL of one entry, full access for the current
+  user.  C, Go and Python set it in `CreateFile` itself, marked protected (SDDL
+  `D:P(A;;FA;;;<user SID>)`), so no other account can read the file at any moment.
+  Java creates the file with that entry through NIO's `acl:acl` attribute and sets the
+  list again before it writes a byte, which drops the inherited entries (NIO cannot
+  mark a DACL protected).  If the descriptor cannot be built, nothing is written.  An
+  existing file keeps its ACL, as an existing file keeps its mode on Linux.
+- **No write through a link:** the last component is opened with
+  `FILE_FLAG_OPEN_REPARSE_POINT` and `OPEN_ALWAYS`, so a link is opened itself, never
+  followed, and nothing is truncated until the opened handle has been judged.  A
+  reparse point is refused with the Linux message ("is a symbolic link; refusing to
+  write through it").  A junction is a directory, which `CreateFile` will not open as
+  a file; that refusal gets the same wording.  Java refuses a junction too, which NIO
+  reports as "other".
+- **The strict readers** (C, Go, Python) open the state file the same way and judge
+  the OPENED handle: a disk file, no directory, no reparse point.  Java's reader
+  already opened with `NOFOLLOW_LINKS`.  A `--FLAG-file` secret is still read through
+  a link, as on Linux: it is only read.
+- **Typed secrets in C and Go:** an echo-off console prompt (`SetConsoleMode` without
+  `ENABLE_ECHO_INPUT`), restored on return and by a Ctrl-C handler, so `--passphrase`
+  without a value works on Windows as it does on Linux.  "A terminal" on Windows is
+  what `GetConsoleMode` accepts, not `isatty()`, which the C runtime also answers yes
+  for the NUL device.
+
+Where the code is: C, in `herradura_codec.h`'s `_WIN32` branch (`hkx_fopen_out`,
+`hkx_win_open_regular`) and the CLI's console prompt, linked against advapi32.  Go, in
+the new `src/go/cli/herradura_file_windows.go` and `herradura_tty_windows.go`, using
+the standard library's `syscall` and advapi32's
+`ConvertStringSecurityDescriptorToSecurityDescriptorW`, not `golang.org/x/sys`.
+Python, in `_win_open` (`ctypes`).  Java, in `writeOutFile`.  Python's Windows writer
+also opens text outputs with `newline=''`, so a PEM or a `.idx` holds the same bytes
+as the other CLIs' and not `\r\n`; the `.idx` reader would have called a `\r\n` file
+damaged.
+
+**Tests:** wine does not enforce ACLs, so the new CI job `windows-native` runs on
+`windows-latest`.  It gets the executables `windows-cross` built on Linux (an artifact;
+the build stays Linux-only), the Python sources and the jar they bundle.
+`tests/build/test_windows_acl.sh` checks all four CLIs:
+- `icacls` shows a new key and its public key with one entry, the user with `(F)`,
+  none inherited; a control shows a shell-made file inheriting more than one;
+- an existing file keeps its ACL;
+- a symbolic link, a dangling link and a junction as `--out` are refused, the target
+  untouched (a dangling link's target is not created);
+- a `<key>.idx` or a threshold nonce behind a symbolic link is refused, with no
+  signature or partial written and the target untouched.
+
+Accept-controls come first: a plain path writes, signs and responds.  The echo-off
+prompt needs an interactive console; it is reported n/a, not run.
+`tests/build/test_windows.sh` now accepts ADVAPI32.dll among the imports, and checks
+that `--help` no longer calls the build experimental.
+
+The "experimental" notes are gone from `--help` (C, Go), SECURITY.md, the README,
+`configure`, the Makefile and the launchers.  The interactive shell is still not
+available on Windows.
+
 ## [25.4.0] - 2026-12-28
 
 ### Added — TODO #487: `pkey --encrypt` puts a passphrase on a key you already have
