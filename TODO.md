@@ -8,39 +8,6 @@
 
 New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
-### #488: The Stern-F warning names the wrong width (bug)
-
-Python, C and Go print one fixed sentence for every `hpks-stern` / `hpke-stern` key:
-"WARNING: Stern-F at N=256 provides only ~24-38 bits of security (demo parameters); the
-128-bit set is N=2304 (genpkey --level 128). Do not use for production."  Measured on
-v25.4.1:
-
-- `genpkey --algo hpks-stern --level 128` (N = 2304) prints it, and so does `sign` with
-  that key: the CLI tells the user to pass the option they just passed.
-- `genpkey --bits 32/64/128` prints it next to the width warning, naming N = 256 for a
-  key that is weaker still.
-- Java prints a different sentence ("warning: HPKS-Stern-F/HPKE-Stern-F are
-  demo-strength illustrations ..."), where the CLIs keep their messages in the same words.
-
-Sites: `src/python/herradura_cli.py` (`_STERN_DEMO_WARNING`, line 2202), `src/c/herradura_cli.c` (five `fprintf`s: genpkey, sign, verify and the ring
-paths), `src/go/cli/herradura_cli.go` (four `Fprintln`s),
-`src/java/herradurakex/HerraduraCli.java` (two `println`s).
-
-**Fix.**  One message, worded the same in all four CLIs, built from the key's N:
-- N < 2304: "Stern-F at N=<N> is a demonstration parameter set (... bits); the 128-bit
-  set is N=2304 (genpkey --level 128)."  The bit estimate comes from the table the
-  `--bits` width warning already uses, not a new constant.
-- N = 2304: no "use --level 128"; a warning stays, because SECURITY.md keeps the
-  implementations demo-only there (the weight-t sampler is not constant-time in any
-  port, and the Python and Java permutations branch on secret bits).
-
-Checks: no test matches the current text (`grep -rn "N=256 provides only" tests/` is
-empty), so add one: `tests/cli/` asserts the N=2304 key's genpkey/sign stderr does not
-say "--level 128" and the N=256 one does, in all four CLIs (accept-control: the warning
-is printed at all).  No output byte, PEM or KAT changes; stderr only.  PATCH.
-
-Status: **OPEN**
-
 ### #489: Stale statements in the docs
 
 Found by a consistency pass after v25.4.1; `spec/check_docs_consistency.py` passes, so

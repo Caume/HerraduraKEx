@@ -619,7 +619,7 @@ public final class HerraduraCli {
         final int pbits = resolveKeyParams(algo, opt.get("bits"), opt.get("level"));
 
         if (algo.equals("hpks-stern") || algo.equals("hpke-stern")) {
-            sternDemoWarning();
+            sternDemoWarning(pbits);
             Stern.SternKeypair kp = SternL.isLong(pbits)            // TODO #382: the long form
                 ? SternL.keygen(pbits, RNG) : Stern.sternFKeygen(pbits, RNG);   // TODO #384: n = the row's width
             String label = algo.equals("hpks-stern") ? Codec.PEM_HPKS_STERN_PRIV : Codec.PEM_HPKE_STERN_PRIV;
@@ -729,13 +729,25 @@ public final class HerraduraCli {
         writeString(out, pem);
     }
 
-    /** Stern-F is demo/illustration-strength only at every width this CLI
-     * runs (n = 256, t = 16 by default; 32-128 below it, TODO #384) (SecurityProofs-5.md Sec.11.8.4) — mirrors the
-     * Python/C/Go CLIs' stderr warning on every stern genpkey/sign/verify/
-     * enc/dec call (not printed for hpke-stern-kem, which is production-shaped). */
-    private static void sternDemoWarning() {
-        System.err.println("warning: HPKS-Stern-F/HPKE-Stern-F are demo-strength illustrations of a "
-            + "code-based construction, not a production-hardened scheme at these parameters.");
+    /** TODO #488: Stern-F's stderr warning, built from the key's own N and
+     *  KeyLabelTable.PARAM_SETS; the same words in all four CLIs. */
+    private static void sternDemoWarning(int n) {
+        String sec = "not estimated";
+        int n128 = 0;
+        for (String[] r : KeyLabelTable.PARAM_SETS) {
+            if (!r[0].equals("hpks-stern")) continue;
+            if (r[2].equals("128")) n128 = Integer.parseInt(r[1]);
+            if (Integer.parseInt(r[1]) == n) sec = r[5];
+        }
+        if (n >= n128) {
+            System.err.println("WARNING: Stern-F at N=" + n + " is the 128-bit parameter set, but the "
+                + "implementation is demo-only (its secret-dependent steps are not all "
+                + "constant-time). Do not use for production.");
+        } else {
+            System.err.println("WARNING: Stern-F at N=" + n + " is a demonstration parameter set "
+                + "(estimated security: " + sec + "); the 128-bit set is N=" + n128
+                + " (genpkey --level 128). Do not use for production.");
+        }
     }
 
     // -----------------------------------------------------------------
@@ -845,7 +857,6 @@ public final class HerraduraCli {
         }
 
         if (block.label.equals(Codec.PEM_HPKS_STERN_PRIV) || block.label.equals(Codec.PEM_HPKE_STERN_PRIV)) {
-            sternDemoWarning();
             Codec.SternPrivKey pk = Codec.decodeSternPrivKey(pemIn, block.label);
             BigInteger syndrome = SternL.isLong(pk.nbits) ? SternL.syndrome(pk.seed, pk.e, pk.nbits)
                                                           : Stern.sternSyndrome(pk.seed, pk.e, pk.nbits);
@@ -2012,7 +2023,6 @@ public final class HerraduraCli {
             return;
         }
         if (algo.equals("hpks-ring")) {
-            sternDemoWarning();
             String keyPath = req(opt, "key", "sign");
             byte[] msg = readMessage(opt, "sign");
             String out = req(opt, "out", "sign");
@@ -2024,6 +2034,7 @@ public final class HerraduraCli {
                 throw new CliError("hpks-ring sign: signer key must be hpks-stern, got " + block.label);
             }
             Codec.SternPrivKey pk = Codec.decodeSternPrivKey(pem, block.label);
+            sternDemoWarning(pk.nbits);
             int[] ringNOut = new int[1];
             List<SternRing.RingKey> ring = loadRingPubkeys(req(opt, "ring", "sign"), ringNOut);
             int ringN = ringNOut[0];
@@ -2049,7 +2060,6 @@ public final class HerraduraCli {
             return;
         }
         if (algo.equals("hpks-stern")) {
-            sternDemoWarning();
             String keyPath = req(opt, "key", "sign");
             byte[] msg = readMessage(opt, "sign");
             String out = req(opt, "out", "sign");
@@ -2058,6 +2068,7 @@ public final class HerraduraCli {
             String pem = readString(keyPath);
             Codec.PemBlock block = Codec.pemUnwrap(pem);
             Codec.SternPrivKey pk = Codec.decodeSternPrivKey(pem, block.label);
+            sternDemoWarning(pk.nbits);
             BigInteger msgInt = new BigInteger(1, padTrunc(msg, Math.min(pk.nbits, 256) / 8));
             Stern.SternSignature sig = SternL.isLong(pk.nbits)       // TODO #382
                 ? SternL.sign(msgInt, pk.e, pk.seed, rounds, pk.nbits, RNG)
@@ -2202,7 +2213,6 @@ public final class HerraduraCli {
             return;
         }
         if (algo.equals("hpks-stern")) {
-            sternDemoWarning();
             String pubPath = req(opt, "pubkey", "verify");
             byte[] msg = readMessage(opt, "verify");
             String sigPath = req(opt, "sig", "verify");
@@ -2210,6 +2220,7 @@ public final class HerraduraCli {
             String pubPem = readString(pubPath);
             Codec.PemBlock pubBlock = Codec.pemUnwrap(pubPem);
             Codec.SternPubKey pub = Codec.decodeSternPubKey(pubPem, pubBlock.label);
+            sternDemoWarning(pub.nbits);
             Codec.SternSigDecoded sig = Codec.decodeSternSig(readString(sigPath));
             requireRounds(sig.sig.challenges.length, minRounds(opt, "verify"),
                           "hpks-stern signature", "verify");
@@ -2875,8 +2886,7 @@ public final class HerraduraCli {
         }
         Codec.SternPrivKey issuer = Codec.decodeSternPrivKey(ourPem, ourBlock.label);
         int rounds = roundsArg(opt, HCRED_SIGN_ROUNDS, "cred-issue");
-        System.err.println("warning: HPKS-Stern-F/HPKE-Stern-F are demo-strength illustrations of a "
-            + "code-based construction, not a production-hardened scheme at these parameters.");
+        sternDemoWarning(issuer.nbits);
         // TODO #384: the credential is an HPKS-Stern-F signature at the ISSUER
         // key's width, which need not be the hcred key's (Python's issuer_n).
         Stern.SternSignature credSig = Hcred.issue(pub.m, pub.c, pub.seedH, pub.syndr, pub.n,

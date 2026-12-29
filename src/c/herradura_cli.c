@@ -1570,6 +1570,28 @@ static int stern_key_width(const PemKey *k)
     return (int)n;
 }
 
+/* TODO #488: Stern-F's stderr warning, built from the key's own N and the
+ * HKX_PARAM_SETS table; the same words in all four CLIs. */
+static void stern_demo_warning(int n)
+{
+    const char *sec = "not estimated";
+    int n128 = 0;
+    for (int i = 0; i < HKX_PARAM_SETS_N; i++) {
+        const HkxParamSet *r = &HKX_PARAM_SETS[i];
+        if (strcmp(r->algo, "hpks-stern") != 0) continue;
+        if (r->level && strcmp(r->level, "128") == 0) n128 = r->bits;
+        if (r->bits == n) sec = r->security;
+    }
+    if (n >= n128)
+        fprintf(stderr, "WARNING: Stern-F at N=%d is the 128-bit parameter set, but the "
+                        "implementation is demo-only (its secret-dependent steps are not all "
+                        "constant-time). Do not use for production.\n", n);
+    else
+        fprintf(stderr, "WARNING: Stern-F at N=%d is a demonstration parameter set "
+                        "(estimated security: %s); the 128-bit set is N=%d "
+                        "(genpkey --level 128). Do not use for production.\n", n, sec, n128);
+}
+
 /* A long-form field at exactly N/8 bytes (the loader's field caps hold it). */
 static void stern_l_field(uint8_t *dst, const PemKey *k, int idx, int n)
 {
@@ -2361,9 +2383,7 @@ static void cmd_genpkey(int argc, char **argv)
     }
 
     if (strcmp(algo, "hpks-stern") == 0 || strcmp(algo, "hpke-stern") == 0) {
-        fprintf(stderr, "WARNING: Stern-F at N=256 provides only ~24-38 bits of security "
-                        "(demo parameters); the 128-bit set is N=2304 (genpkey --level 128). "
-                        "Do not use for production.\n");
+        stern_demo_warning(pbits);
         const char *label = (strcmp(algo,"hpks-stern")==0)
                              ? PEM_HPKS_STERN_PRIV : PEM_HPKE_STERN_PRIV;
         if (stern_is_long(pbits)) {              /* TODO #382: the long form */
@@ -6267,11 +6287,9 @@ static void cmd_sign(int argc, char **argv)
         seq_and_write(it, il, 4, PEM_SIGNATURE, out_path);
 
     } else if (strcmp(algo, "hpks-stern") == 0) {
-        fprintf(stderr, "WARNING: Stern-F at N=256 provides only ~24-38 bits of security "
-                        "(demo parameters); the 128-bit set is N=2304 (genpkey --level 128). "
-                        "Do not use for production.\n");
         if (priv_k.n_items < 2) die("sign: malformed Stern private key");
         int sn = stern_key_width(&priv_k);   /* TODO #383 stage 2: the key's N */
+        stern_demo_warning(sn);
         if (stern_is_long(sn)) {             /* TODO #382: the long form */
             uint8_t le[STERN_L_MAXB], lseed[STERN_L_MAXB];
             int lr = rounds_arg(argc, argv, "--rounds", "sign", SDF_PRODUCTION_ROUNDS);
@@ -6314,13 +6332,11 @@ static void cmd_sign(int argc, char **argv)
         stern_sig_free(&sig);
 
     } else if (strcmp(algo, "hpks-ring") == 0) {
-        fprintf(stderr, "WARNING: Stern-F at N=256 provides only ~24-38 bits of security "
-                        "(demo parameters); the 128-bit set is N=2304 (genpkey --level 128). "
-                        "Do not use for production.\n");
         const char *ring_arg = get_arg(argc, argv, "--ring");
         if (!ring_arg) die("hpks-ring sign: --ring (comma-separated member public keys) required");
         if (priv_k.n_items < 2) die("sign: malformed Stern private key");
         int sn = stern_key_width(&priv_k);
+        stern_demo_warning(sn);
         uint8_t le[STERN_L_MAXB], lseed[STERN_L_MAXB], lsyn[STERN_L_MAXB], *seeds, *syns, *rsig;
         int ring_n = 0, k, j = -1, i;
         int rr = rounds_arg(argc, argv, "--rounds", "sign", SDF_PRODUCTION_ROUNDS);
@@ -6674,15 +6690,13 @@ static void cmd_verify(int argc, char **argv)
         exit(0);
 
     } else if (strcmp(algo, "hpks-stern") == 0) {
-        fprintf(stderr, "WARNING: Stern-F at N=256 provides only ~24-38 bits of security "
-                        "(demo parameters); the 128-bit set is N=2304 (genpkey --level 128). "
-                        "Do not use for production.\n");
         if (pub_k.n_items < 2) die("verify: malformed Stern public key");
 
         /* Extract the N/16-byte syndr from the N-bit syndrome integer.  The
          * public key stores syndr[k] at byte N/8-1-k so that syndrome bit i
          * occupies integer bit i (matching Python/Go convention). */
         int sn = stern_key_width(&pub_k);   /* TODO #383 stage 2: the key's N */
+        stern_demo_warning(sn);
         if (stern_is_long(sn)) {            /* TODO #382: the long form */
             uint8_t lsyn[STERN_L_MAXB], lseed[STERN_L_MAXB];
             SternLSig lsig;
@@ -7475,10 +7489,6 @@ static void cmd_cred_issue(int argc, char **argv)
     if (!in_path)  die("cred-issue: --in (HCRED public/private key) required");
     if (!our_path) die("cred-issue: --our (hpks-stern private key) required");
 
-    fprintf(stderr, "WARNING: Stern-F at N=256 provides only ~24-38 bits of security "
-                    "(demo parameters); the 128-bit set is N=2304 (genpkey --level 128). "
-                    "Do not use for production.\n");
-
     /* Load HCRED public info from --in */
     int32_t C_poly[HCRED_N], m_poly[HCRED_N];
     BitArray seed_H_ba = BA_INIT;
@@ -7497,6 +7507,7 @@ static void cmd_cred_issue(int argc, char **argv)
      * credential is signed at the issuer key's own n, independent of the
      * HCRED key's. */
     const int issuer_n = stern_key_width(&issuer_k);
+    stern_demo_warning(issuer_n);
     if (stern_is_long(issuer_n)) {      /* a long-form issuer key (TODO #382) */
         uint8_t le[STERN_L_MAXB], lseed[STERN_L_MAXB];
         SternLSig lsig;
