@@ -25,8 +25,8 @@ Windows, with no third-party dependency:
   followed, and nothing is truncated until the opened handle has been judged.  A
   reparse point is refused with the Linux message ("is a symbolic link; refusing to
   write through it").  A junction is a directory, which `CreateFile` will not open as
-  a file; that refusal gets the same wording.  Java refuses a junction too, which NIO
-  reports as "other".
+  a file; that refusal gets the same wording.  Java refuses a junction too, by the file's own
+  reparse-point attribute bit (NIO calls a junction a directory).
 - **The strict readers** (C, Go, Python) open the state file the same way and judge
   the OPENED handle: a disk file, no directory, no reparse point.  Java's reader
   already opened with `NOFOLLOW_LINKS`.  A `--FLAG-file` secret is still read through

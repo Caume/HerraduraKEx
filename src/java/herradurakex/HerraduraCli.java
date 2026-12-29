@@ -3270,14 +3270,16 @@ public final class HerraduraCli {
     }
 
     /** The name, not followed, is a symbolic link -- or, on Windows (TODO #486),
-     * another reparse point such as a junction, which NIO reports as "other". */
+     * any reparse point, a junction included: NIO calls a junction a directory,
+     * so the file's own FILE_ATTRIBUTE_REPARSE_POINT bit (0x400) is read, through
+     * the DOS view's "attributes". */
     private static boolean isLinkEntry(Path p, boolean windowsAcl) {
         try {
-            java.nio.file.attribute.BasicFileAttributes a = Files.readAttributes(p,
-                    java.nio.file.attribute.BasicFileAttributes.class,
-                    java.nio.file.LinkOption.NOFOLLOW_LINKS);
-            return a.isSymbolicLink() || (windowsAcl && a.isOther());
-        } catch (IOException e) {
+            if (Files.isSymbolicLink(p)) return true;
+            if (!windowsAcl) return false;
+            Object a = Files.getAttribute(p, "dos:attributes", java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            return a instanceof Integer && (((Integer) a) & 0x400) != 0;
+        } catch (IOException | UnsupportedOperationException | IllegalArgumentException e) {
             return false;
         }
     }
