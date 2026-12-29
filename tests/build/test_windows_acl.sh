@@ -51,8 +51,10 @@ fi
 
 TMP=$(mktemp -d)
 trap 'cd /; rm -rf "$TMP"' EXIT
-# domain\user, as icacls prints it (Windows' whoami: Git Bash's prints no domain)
-ME=$(win cmd /c whoami | tr -d '\r' | tr 'A-Z' 'a-z')
+# domain\user, as icacls prints it: Windows' own whoami.exe, by its full path
+# (Git Bash's whoami, first on PATH even inside cmd, prints no domain).
+WHOAMI="$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")/System32/whoami.exe"
+ME=$("$WHOAMI" 2>/dev/null | tr -d '\r' | tr 'A-Z' 'a-z')
 [ -n "$ME" ] || { echo "n/a: cannot name the current user (cmd /c whoami)"; exit 2; }
 
 # aces FILE: the ACL entries icacls lists for FILE, one per line: the first

@@ -1686,4 +1686,13 @@ jobs:
       - name: The four CLIs keep the owner-only and no-link rules on NTFS
         env:
           HKX_REQUIRE_ALL: 1
-        run: bash tests/build/test_windows_acl.sh
+        run: |
+          # The jar was compiled on Ubuntu by its default JDK; run it with the
+          # newest JDK the runner image has (JAVA_HOME_<N>_X64), not the default.
+          v=$(env | sed -n 's/^JAVA_HOME_\([0-9][0-9]*\)_X64=.*/\1/p' | sort -n | tail -n 1)
+          if [ -n "$v" ]; then
+            jh=$(printenv "JAVA_HOME_${v}_X64")
+            export PATH="$(cygpath -u "$jh")/bin:$PATH"
+          fi
+          java -version
+          bash tests/build/test_windows_acl.sh
