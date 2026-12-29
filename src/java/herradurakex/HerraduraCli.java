@@ -3236,30 +3236,34 @@ public final class HerraduraCli {
         Path p = Paths.get(path);
         Set<String> views = p.getFileSystem().supportedFileAttributeViews();
         boolean posix = views.contains("posix"), acl = !posix && views.contains("acl");
+        // One catch for the creation AND the open: on Windows, creating over a
+        // junction fails with AccessDeniedException, not FileAlreadyExists.
         try {
-            if (posix) {
-                Files.createFile(p, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
-                        java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")));
-            } else if (acl) {
-                List<java.nio.file.attribute.AclEntry> only = ownerOnlyAcl(path);
-                Files.createFile(p, aclAttribute(only));
-                java.nio.file.attribute.AclFileAttributeView v = Files.getFileAttributeView(p,
-                        java.nio.file.attribute.AclFileAttributeView.class,
-                        java.nio.file.LinkOption.NOFOLLOW_LINKS);
-                v.setAcl(only);
+            try {
+                if (posix) {
+                    Files.createFile(p, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                            java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")));
+                } else if (acl) {
+                    List<java.nio.file.attribute.AclEntry> only = ownerOnlyAcl(path);
+                    Files.createFile(p, aclAttribute(only));
+                    java.nio.file.attribute.AclFileAttributeView v = Files.getFileAttributeView(p,
+                            java.nio.file.attribute.AclFileAttributeView.class,
+                            java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                    v.setAcl(only);
+                }
+            } catch (java.nio.file.FileAlreadyExistsException | UnsupportedOperationException e) {
+                // existing entry (a link included -- refused below): keep its mode or
+                // ACL; no POSIX or ACL attributes: default creation below
             }
-        } catch (java.nio.file.FileAlreadyExistsException | UnsupportedOperationException e) {
-            // existing entry (a link included -- refused below): keep its mode or
-            // ACL; no POSIX or ACL attributes: default creation below
-        }
-        try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(p,
-                java.nio.file.StandardOpenOption.CREATE,
-                java.nio.file.StandardOpenOption.WRITE,
-                java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
-                java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-            java.nio.ByteBuffer buf = java.nio.ByteBuffer.wrap(data);
-            while (buf.hasRemaining()) ch.write(buf);
-            if (durable) ch.force(true);
+            try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(p,
+                    java.nio.file.StandardOpenOption.CREATE,
+                    java.nio.file.StandardOpenOption.WRITE,
+                    java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                java.nio.ByteBuffer buf = java.nio.ByteBuffer.wrap(data);
+                while (buf.hasRemaining()) ch.write(buf);
+                if (durable) ch.force(true);
+            }
         } catch (IOException e) {
             if (isLinkEntry(p, acl)) {
                 throw new CliError(path + ": is a symbolic link; refusing to write through it "
