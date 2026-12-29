@@ -162,8 +162,8 @@ static const HkxShellReq hs_req_pake_demo[] = {{"--key", "OPRF PRIVATE KEY PEM"}
 static const char *const hs_flags_pake_register[] = {"--key", "--out", "--password", "--password-file"};
 static const char *const hs_valued_pake_register[] = {"--key", "--out", "--password", "--password-file"};
 static const HkxShellReq hs_req_pake_register[] = {{"--key", "OPRF PRIVATE KEY PEM (server OPRF key)"}};
-static const char *const hs_flags_pkey[] = {"--decrypt", "--in", "--out", "--passphrase", "--passphrase-file", "--pubout", "--text"};
-static const char *const hs_valued_pkey[] = {"--in", "--out", "--passphrase", "--passphrase-file"};
+static const char *const hs_flags_pkey[] = {"--decrypt", "--encrypt", "--in", "--kdf-iterations", "--out", "--passphrase", "--passphrase-file", "--pubout", "--text"};
+static const char *const hs_valued_pkey[] = {"--in", "--kdf-iterations", "--out", "--passphrase", "--passphrase-file"};
 static const HkxShellReq hs_req_pkey[] = {{"--in", ""}};
 static const char *const hs_flags_rand[] = {"--bytes", "--hex", "--out", "--personalization", "--reseed", "--seed", "--state"};
 static const char *const hs_valued_rand[] = {"--bytes", "--out", "--personalization", "--reseed", "--seed", "--state"};
@@ -206,7 +206,7 @@ static const HkxShellCmd HKX_SHELL_CMDS[] = {
     {"oprf-unblind", "OPRF client step 2: unblind server response to get PRF output (TODO #80)", hs_flags_oprf_unblind, 3, hs_valued_oprf_unblind, 3, hs_req_oprf_unblind, 2, 0, 0},
     {"pake-demo", "aPAKE: run full register+login demo (both sides) (TODO #80 Batch 4)", hs_flags_pake_demo, 3, hs_valued_pake_demo, 3, hs_req_pake_demo, 1, 0, 0},
     {"pake-register", "aPAKE: register user and output server record PEM (TODO #80 Batch 4)", hs_flags_pake_register, 4, hs_valued_pake_register, 4, hs_req_pake_register, 1, 0, 0},
-    {"pkey", "Display or extract a key", hs_flags_pkey, 7, hs_valued_pkey, 4, hs_req_pkey, 1, 0, 0},
+    {"pkey", "Display or extract a key", hs_flags_pkey, 9, hs_valued_pkey, 5, hs_req_pkey, 1, 0, 0},
     {"rand", "Generate deterministic bytes from an HDRBG seed/state", hs_flags_rand, 7, hs_valued_rand, 6, 0, 0, 0, 0},
     {"sign", "Sign a message or generate a ZKP", hs_flags_sign, 7, hs_valued_sign, 7, hs_req_sign, 4, hs_algos_sign, 9},
     {"threshold-aggregate", "HPKS-T phase 2 (coordinator): build aggregate PEM from commitments", hs_flags_threshold_aggregate, 5, hs_valued_threshold_aggregate, 5, hs_req_threshold_aggregate, 2, 0, 0},

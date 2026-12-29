@@ -2,6 +2,52 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.4.0] - 2026-12-28
+
+### Added — TODO #487: `pkey --encrypt` puts a passphrase on a key you already have
+
+`genpkey --passphrase` was the only way to an encrypted private key, and it makes a
+new key: a key generated in the clear, or recovered with `pkey --decrypt`, could not
+be encrypted again, and an envelope's iteration count could never be raised.  All four
+CLIs now take
+
+    pkey --encrypt --in KEY.pem [--out ENC.pem] (--passphrase [P] | --passphrase-file F) [--kdf-iterations N]
+
+which seals the input file's own bytes in the envelope `genpkey --passphrase` writes,
+with the same default count (20000 in C, Go and Java; 1000 with the warning in
+Python).  So the result is what `genpkey --passphrase` would have written for that key,
+up to the fresh salt and nonce, and `pkey --decrypt` returns the input byte for byte.
+A prompted passphrase (`--passphrase` with no value) is asked twice, as genpkey's is.
+
+Before sealing, each CLI runs its own `pkey --pubout` path over the key in a
+check-only mode that writes nothing, so a key `--pubout` would refuse is never sealed.
+The refusals read the same in all four:
+- `--encrypt` with `--decrypt`, `--pubout` or `--text`; no passphrase, or an empty one;
+- a public key, by label; an already-encrypted key (no double wrapping);
+- `--in -`: the key is read twice, once to check and once to seal;
+- an `--out` that is the same FILE as `--in`, compared by identity (device and inode;
+  the full path on Windows, whose `stat` has no inode), so a second path or a hard link
+  is caught too.  No writer had a same-file rule: without it the writer opens the key
+  for writing before the envelope is complete, and a failure destroys the only copy.
+  The test's mutation control showed exactly that through a hard link.
+- `--kdf-iterations` without `--encrypt`.  `--passphrase` with neither mode now reads
+  "only meaningful with --decrypt or --encrypt".
+
+The output goes through each CLI's one writer, so it is 0600 and never written through
+a link.  The flag tables, shell tables and spec are regenerated; the MCP server does not
+expose it (it exposes no passphrase path).  SECURITY.md's "no subcommand re-encrypts a
+key" is replaced by how to raise a count, with the warning that the cleartext must sit
+in a file meanwhile.
+
+Tests: the new `tests/cli/test_pkey_encrypt.sh` (188/0, in the native-interop job):
+every genpkey key type sealed by every CLI and recovered byte for byte (the full 4x4
+for hkex-gf and hpks-stern); the envelope's label, six DER items and count equal
+genpkey's, and the recovered key signs; two encryptions differ; a wrong passphrase is
+refused by every reader; every refusal fires after an accept-control and leaves no
+`--out`; 0600 under umask 000; a symlinked `--out` refused; `--passphrase-file` and
+stdout output round-trip.  Disabling Python's same-file check, or its key check, fails
+it.  `test_secret_files.sh` follows the reworded refusal.
+
 ## [25.3.1] - 2026-12-28
 
 ### Changed — TODO #485: the GitHub Actions pins move to their Node 24 releases

@@ -2329,7 +2329,19 @@
         "java": true,
         "python": true
       },
+      "--encrypt": {
+        "c": true,
+        "go": true,
+        "java": true,
+        "python": true
+      },
       "--in": {
+        "c": true,
+        "go": true,
+        "java": true,
+        "python": true
+      },
+      "--kdf-iterations": {
         "c": true,
         "go": true,
         "java": true,

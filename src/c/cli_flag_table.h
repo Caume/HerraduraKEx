@@ -33,8 +33,8 @@ static const char *const hkx_flags_pake_demo[] = {"--key", "--password", "--pass
 static const char *const hkx_valued_pake_demo[] = {"--key", "--password", "--password-file"};
 static const char *const hkx_flags_pake_register[] = {"--key", "--out", "--password", "--password-file"};
 static const char *const hkx_valued_pake_register[] = {"--key", "--out", "--password", "--password-file"};
-static const char *const hkx_flags_pkey[] = {"--decrypt", "--in", "--out", "--passphrase", "--passphrase-file", "--pubout", "--text"};
-static const char *const hkx_valued_pkey[] = {"--in", "--out", "--passphrase", "--passphrase-file"};
+static const char *const hkx_flags_pkey[] = {"--decrypt", "--encrypt", "--in", "--kdf-iterations", "--out", "--passphrase", "--passphrase-file", "--pubout", "--text"};
+static const char *const hkx_valued_pkey[] = {"--in", "--kdf-iterations", "--out", "--passphrase", "--passphrase-file"};
 static const char *const hkx_flags_rand[] = {"--bytes", "--hex", "--out", "--personalization", "--reseed", "--seed", "--state"};
 static const char *const hkx_valued_rand[] = {"--bytes", "--out", "--personalization", "--reseed", "--seed", "--state"};
 static const char *const hkx_flags_shell[] = {0};
@@ -73,7 +73,7 @@ static const HkxFlagSet HKX_FLAG_SETS[] = {
     {"oprf-unblind", hkx_flags_oprf_unblind, 3, hkx_valued_oprf_unblind, 3},
     {"pake-demo", hkx_flags_pake_demo, 3, hkx_valued_pake_demo, 3},
     {"pake-register", hkx_flags_pake_register, 4, hkx_valued_pake_register, 4},
-    {"pkey", hkx_flags_pkey, 7, hkx_valued_pkey, 4},
+    {"pkey", hkx_flags_pkey, 9, hkx_valued_pkey, 5},
     {"rand", hkx_flags_rand, 7, hkx_valued_rand, 6},
     {"shell", hkx_flags_shell, 0, hkx_valued_shell, 0},
     {"sign", hkx_flags_sign, 7, hkx_valued_sign, 7},
@@ -130,8 +130,8 @@ static const char HKX_HELP_SYNOPSIS[] =
     "  oprf-unblind         --eval --out --state\n"
     "  pake-demo            --key --password --password-file\n"
     "  pake-register        --key --out --password --password-file\n"
-    "  pkey                 --decrypt --in --out --passphrase --passphrase-file\n"
-    "                       --pubout --text\n"
+    "  pkey                 --decrypt --encrypt --in --kdf-iterations --out\n"
+    "                       --passphrase --passphrase-file --pubout --text\n"
     "  rand                 --bytes --hex --out --personalization --reseed --seed\n"
     "                       --state\n"
     "  shell                (no flags)\n"

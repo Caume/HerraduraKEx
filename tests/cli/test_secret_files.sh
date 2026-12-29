@@ -143,7 +143,7 @@ for L in "${LANGS[@]}"; do
         $X pkey --decrypt --passphrase pw --passphrase-file "$F/pw_lf" --in "$D/fil.pem" --out "$D/out"
     refuse "pkey stdin twice" "pkey: --passphrase-file -: another input already reads stdin" \
         $X pkey --decrypt --passphrase-file - --in - --out "$D/out"
-    refuse "pkey without --decrypt" "pkey: --passphrase is only meaningful with --decrypt" \
+    refuse "pkey without --decrypt" "pkey: --passphrase is only meaningful with --decrypt or --encrypt" \
         $X pkey --passphrase-file "$F/pw_lf" --in "$D/inl_plain.pem" --pubout --out "$D/out"
     refuse "pkey wrong passphrase from a file" "pkey --decrypt: wrong passphrase or corrupted/tampered file" \
         $X pkey --decrypt --passphrase-file "$F/pw_utf8" --in "$D/fil.pem" --out "$D/out"

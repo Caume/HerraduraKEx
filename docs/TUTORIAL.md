@@ -2815,6 +2815,10 @@ $CLI pkey --pubout --in alice.pem --out alice_pub.pem
 printf '%s\n' "correct horse battery staple" > pass.txt && chmod 600 pass.txt
 $CLI genpkey --algo hkex-gf --passphrase-file pass.txt --out bob_enc.pem
 $CLI pkey --decrypt --in bob_enc.pem --passphrase-file - --out bob.pem < pass.txt
+
+# A key generated in the clear can be encrypted afterwards (TODO #487); the result is
+# what genpkey --passphrase would have written for it, and decrypts to the same bytes.
+$CLI pkey --encrypt --in bob.pem --passphrase-file pass.txt --out bob_enc2.pem
 ```
 
 - Wraps the *entire* generated PEM (any algorithm) under a new
@@ -2829,8 +2833,11 @@ $CLI pkey --decrypt --in bob_enc.pem --passphrase-file - --out bob.pem < pass.tx
   every other's envelope whatever count it used (`SECURITY.md`, TODO #464).
 - A wrong `--passphrase` is rejected cleanly by the AEAD authentication tag — never a
   crash or silently-wrong key.
-- All four CLIs take `genpkey --passphrase` and `pkey --decrypt`, and decrypt each
-  other's files (`tests/cli/test_passphrase_envelope.sh`).
+- All four CLIs take `genpkey --passphrase`, `pkey --encrypt` and `pkey --decrypt`,
+  and decrypt each other's files (`tests/cli/test_passphrase_envelope.sh`,
+  `tests/cli/test_pkey_encrypt.sh`).  `pkey --encrypt` needs `--in` to name a file,
+  and refuses an `--out` that is the same file, so a failed write cannot destroy the
+  only copy of the key.
 - `--passphrase-file` (and `pake-register` / `pake-demo --password-file`) take the
   file's single line, one trailing line ending removed, in all four CLIs (TODO #396,
   `tests/cli/test_secret_files.sh`).

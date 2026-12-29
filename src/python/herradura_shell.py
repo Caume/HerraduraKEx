@@ -152,7 +152,7 @@ CMDS = {
     'oprf-unblind': ('OPRF client step 2: unblind server response to get PRF output (TODO #80)', ('--eval', '--out', '--state'), ('--eval', '--out', '--state'), (('--state', 'OPRF CLIENT STATE PEM (from oprf-blind)'), ('--eval', 'OPRF EVALUATION PEM (from oprf-eval)')), ()),
     'pake-demo': ('aPAKE: run full register+login demo (both sides) (TODO #80 Batch 4)', ('--key', '--password', '--password-file', '--username'), ('--key', '--password', '--password-file', '--username'), (('--key', 'OPRF PRIVATE KEY PEM'),), ()),
     'pake-register': ('aPAKE: register user and output server record PEM (TODO #80 Batch 4)', ('--key', '--out', '--password', '--password-file', '--username'), ('--key', '--out', '--password', '--password-file', '--username'), (('--key', 'OPRF PRIVATE KEY PEM (server OPRF key)'),), ()),
-    'pkey': ('Display or extract a key', ('--decrypt', '--in', '--out', '--passphrase', '--passphrase-file', '--pubout', '--text'), ('--in', '--out', '--passphrase', '--passphrase-file'), (('--in', ''),), ()),
+    'pkey': ('Display or extract a key', ('--decrypt', '--encrypt', '--in', '--kdf-iterations', '--out', '--passphrase', '--passphrase-file', '--pubout', '--text'), ('--in', '--kdf-iterations', '--out', '--passphrase', '--passphrase-file'), (('--in', ''),), ()),
     'rand': ('Generate deterministic bytes from an HDRBG seed/state', ('--bytes', '--hex', '--out', '--personalization', '--reseed', '--seed', '--state'), ('--bytes', '--out', '--personalization', '--reseed', '--seed', '--state'), (), ()),
     'sign': ('Sign a message or generate a ZKP', ('--algo', '--digest', '--in', '--key', '--out', '--ring', '--rounds'), ('--algo', '--digest', '--in', '--key', '--out', '--ring', '--rounds'), (('--algo', ''), ('--key', ''), ('--in', ''), ('--out', '')), ('hpks', 'hpks-nl', 'hpks-stern', 'rnl-sigma', 'nl-zkboo', 'nl-zkbpp', 'hpks-xmss', 'hpks-wots', 'hpks-ring')),
     'threshold-aggregate': ('HPKS-T phase 2 (coordinator): build aggregate PEM from commitments', ('--commit', '--commits', '--digest', '--in', '--out'), ('--commit', '--commits', '--digest', '--in', '--out'), (('--in', 'Message file to sign'), ('--out', 'Output aggregate PEM (broadcast to all signers)')), ()),
@@ -205,7 +205,7 @@ PROTOCOLS = (
 # END GENERATED shell tables
 
 # Held to the current release by spec/check_docs_consistency.py A5 (TODO #363).
-VERSION_BANNER = "Herradura Suite CLI v25.3.1"
+VERSION_BANNER = "Herradura Suite CLI v25.4.0"
 VERSION = VERSION_BANNER.rsplit(" v", 1)[1]
 TARGET = "python"
 PROG = "herradura_py"

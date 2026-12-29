@@ -31,7 +31,7 @@ final class CliFlagTable {
         m.put("oprf-unblind", new HashSet<>(Arrays.asList("eval", "out", "state")));
         m.put("pake-demo", new HashSet<>(Arrays.asList("key", "password", "password-file", "username")));
         m.put("pake-register", new HashSet<>(Arrays.asList("key", "out", "password", "password-file", "username")));
-        m.put("pkey", new HashSet<>(Arrays.asList("decrypt", "in", "out", "passphrase", "passphrase-file", "pubout", "text")));
+        m.put("pkey", new HashSet<>(Arrays.asList("decrypt", "encrypt", "in", "kdf-iterations", "out", "passphrase", "passphrase-file", "pubout", "text")));
         m.put("rand", new HashSet<>(Arrays.asList("bytes", "hex", "out", "personalization", "reseed", "seed", "state")));
         m.put("shell", new HashSet<>(Arrays.asList()));
         m.put("sign", new HashSet<>(Arrays.asList("algo", "digest", "in", "key", "out", "ring", "rounds")));
@@ -90,8 +90,8 @@ final class CliFlagTable {
         "  oprf-unblind         --eval --out --state\n" +
         "  pake-demo            --key --password --password-file --username\n" +
         "  pake-register        --key --out --password --password-file --username\n" +
-        "  pkey                 --decrypt --in --out --passphrase --passphrase-file\n" +
-        "                       --pubout --text\n" +
+        "  pkey                 --decrypt --encrypt --in --kdf-iterations --out\n" +
+        "                       --passphrase --passphrase-file --pubout --text\n" +
         "  rand                 --bytes --hex --out --personalization --reseed --seed\n" +
         "                       --state\n" +
         "  shell                (no flags)\n" +
