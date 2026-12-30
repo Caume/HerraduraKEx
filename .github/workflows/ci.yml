@@ -37,6 +37,11 @@ on:
 # is dropped after 60 s and retried (up to 5 times) instead of holding the step
 # for its whole 20-minute bound; pip and npm calls carry their own retry flags.
 # Held by tools/check_ci_install_bounds.py.
+#
+# TODO #492: a mirror that is slow but never silent does not trip that timeout,
+# so every job on the hosted Ubuntu runner installs through
+# .github/actions/apt-install: the runner image's own JDK instead of apt's, the
+# other packages from a cache, and a second mirror when the first is too slow.
 env:
   APT_RETRY: '-o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60'
 
@@ -56,9 +61,9 @@ jobs:
 
       - name: Install dependencies
         timeout-minutes: 20
-        run: |
-          sudo apt-get $APT_RETRY update
-          sudo apt-get $APT_RETRY install -y --no-install-recommends gcc libc6-dev
+        uses: ./.github/actions/apt-install
+        with:
+          packages: gcc libc6-dev
 
       - name: Build C
         run: ./scripts/build_c.sh
@@ -153,14 +158,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
+      # TODO #325 added gcc/libc6-dev: the FFI step below builds the shared
+      # object and cgo needs a C compiler. The runner image ships one, but
+      # every other job here names what it uses rather than inheriting it.
       - name: Install dependencies
         timeout-minutes: 20
-        run: |
-          sudo apt-get $APT_RETRY update
-          # TODO #325 added gcc/libc6-dev: the FFI step below builds the shared
-          # object and cgo needs a C compiler. The runner image ships one, but
-          # every other job here names what it uses rather than inheriting it.
-          sudo apt-get $APT_RETRY install -y --no-install-recommends golang-go gcc libc6-dev
+        uses: ./.github/actions/apt-install
+        with:
+          packages: golang-go gcc libc6-dev
 
       - name: Build Go
         run: ./scripts/build_go.sh
@@ -252,9 +257,9 @@ jobs:
 
       - name: Install dependencies
         timeout-minutes: 20
-        run: |
-          sudo apt-get $APT_RETRY update
-          sudo apt-get $APT_RETRY install -y --no-install-recommends python3
+        uses: ./.github/actions/apt-install
+        with:
+          packages: python3
 
       - name: Python test suite
         run: python3 tests/suite/herradura_tests.py -t 2.0 --shard ${{ matrix.shard }}/2
@@ -265,22 +270,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
+      # python3-jsonschema is for the spec gate below and nothing else -- the
+      # suite and its CLI have no runtime dependencies. The gate passes
+      # --require-schema, so if this install ever stops providing the package
+      # the job fails rather than skipping the validation silently.
+      # gcc/libc6-dev are for TODO #329's FFI-consuming benchmarks below,
+      # which need bindings/ffi/build.sh. Named rather than inherited from
+      # the runner image, on #325's precedent in the Go job.
+      # python3-venv/-setuptools/-wheel are for TODO #473's package test
+      # below: it builds the wheel with no network and pip-installs it into
+      # a fresh virtualenv, which is what `pip install herradurakex` does.
       - name: Install dependencies
         timeout-minutes: 20
-        run: |
-          sudo apt-get $APT_RETRY update
-          # python3-jsonschema is for the spec gate below and nothing else -- the
-          # suite and its CLI have no runtime dependencies. The gate passes
-          # --require-schema, so if this install ever stops providing the package
-          # the job fails rather than skipping the validation silently.
-          # gcc/libc6-dev are for TODO #329's FFI-consuming benchmarks below,
-          # which need bindings/ffi/build.sh. Named rather than inherited from
-          # the runner image, on #325's precedent in the Go job.
-          # python3-venv/-setuptools/-wheel are for TODO #473's package test
-          # below: it builds the wheel with no network and pip-installs it into
-          # a fresh virtualenv, which is what `pip install herradurakex` does.
-          sudo apt-get $APT_RETRY install -y --no-install-recommends python3 python3-jsonschema gcc libc6-dev \
-            python3-venv python3-setuptools python3-wheel
+        uses: ./.github/actions/apt-install
+        with:
+          packages: >-
+            python3 python3-jsonschema gcc libc6-dev python3-venv
+            python3-setuptools python3-wheel
 
       # TODO #258/#259. See the matching C step: gates on a crash AND a wrong
       # verdict, via the demo's own "[FAIL]"-marker exit code.
@@ -376,8 +382,14 @@ jobs:
       # job default, which is what a stalled apt mirror cost two jobs once. This
       # fails on any install step (here or in codeql.yml) without a
       # timeout-minutes of at most 30, and shows its controls firing first.
+      # TODO #492: also on one that bypasses .github/actions/apt-install.
       - name: CI install steps are time-bounded
         run: python3 tools/check_ci_install_bounds.py
+
+      # TODO #492. The installer behind that action, with real apt and no root,
+      # against local mirrors: one too slow, one dead, one good.
+      - name: CI's package installer gives up on a slow mirror
+        run: bash tests/build/test_ci_apt.sh
 
       # TODO #418. A `uses: owner/action@v4` names a mutable tag: whoever can
       # move it changes what every run here executes, with GITHUB_TOKEN in
@@ -485,7 +497,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      # default-jdk-headless is for test_threshold_interop.sh,
+      # The JDK is for test_threshold_interop.sh,
       # test_v3_family.sh (TODO #260) and test_zkp_hybrid_family.sh
       # (TODO #261) below: all are Java-optional and degrade to a NOTE
       # without it, but a JDK is cheap here and gets this job's genuine
@@ -494,9 +506,10 @@ jobs:
       # because those five tags were Java-shaped holes.
       - name: Install dependencies
         timeout-minutes: 20
-        run: |
-          sudo apt-get $APT_RETRY update
-          sudo apt-get $APT_RETRY install -y --no-install-recommends gcc libc6-dev golang-go python3 default-jdk-headless
+        uses: ./.github/actions/apt-install
+        with:
+          jdk: '25'
+          packages: gcc libc6-dev golang-go python3
 
       - name: Build C
         run: ./scripts/build_c.sh
@@ -504,7 +517,7 @@ jobs:
       - name: Build Go
         run: ./scripts/build_go.sh
 
-      # TODO #261: this job installed default-jdk-headless and never compiled
+      # TODO #261: this job installed a JDK and never compiled
       # the bindings, so every Java-optional script here took its
       # HerraduraCli.class check, printed "NOTE: src/java not compiled"
       # and skipped the Java column -- for two years of green runs the
@@ -814,9 +827,10 @@ jobs:
 
       - name: Install dependencies
         timeout-minutes: 20
-        run: |
-          sudo apt-get $APT_RETRY update
-          sudo apt-get $APT_RETRY install -y --no-install-recommends default-jdk-headless python3
+        uses: ./.github/actions/apt-install
+        with:
+          jdk: '25'
+          packages: python3
 
       - name: Build Java
         run: bash scripts/build_java.sh
@@ -881,9 +895,10 @@ jobs:
 
       - name: Install dependencies
         timeout-minutes: 20
-        run: |
-          sudo apt-get $APT_RETRY update
-          sudo apt-get $APT_RETRY install -y --no-install-recommends gcc libc6-dev golang-go python3 default-jdk-headless
+        uses: ./.github/actions/apt-install
+        with:
+          jdk: '25'
+          packages: gcc libc6-dev golang-go python3
 
       - name: Build C
         run: ./scripts/build_c.sh
@@ -915,9 +930,10 @@ jobs:
 
       - name: Install dependencies
         timeout-minutes: 20
-        run: |
-          sudo apt-get $APT_RETRY update
-          sudo apt-get $APT_RETRY install -y --no-install-recommends gcc libc6-dev golang-go python3 default-jdk-headless
+        uses: ./.github/actions/apt-install
+        with:
+          jdk: '25'
+          packages: gcc libc6-dev golang-go python3
 
       - name: Build C
         run: ./scripts/build_c.sh
@@ -1094,12 +1110,11 @@ jobs:
 
       - name: Install dependencies
         timeout-minutes: 20
-        run: |
-          sudo apt-get $APT_RETRY update
-          sudo apt-get $APT_RETRY install -y --no-install-recommends \
-            gcc-arm-linux-gnueabi libc6-dev-armel-cross \
-            nasm binutils-x86-64-linux-gnu \
-            qemu-user
+        uses: ./.github/actions/apt-install
+        with:
+          packages: >-
+            gcc-arm-linux-gnueabi libc6-dev-armel-cross nasm
+            binutils-x86-64-linux-gnu qemu-user
 
       - name: Build ARM Thumb-2
         run: ./scripts/build_arm.sh
@@ -1164,9 +1179,9 @@ jobs:
 
       - name: Install dependencies
         timeout-minutes: 20
-        run: |
-          sudo apt-get $APT_RETRY update
-          sudo apt-get $APT_RETRY install -y --no-install-recommends gcc-avr avr-libc arduino-core simavr
+        uses: ./.github/actions/apt-install
+        with:
+          packages: gcc-avr avr-libc arduino-core simavr
 
       - name: Build Arduino/AVR
         run: ./scripts/build_arduino.sh
@@ -1210,10 +1225,9 @@ jobs:
 
       - name: Install dependencies
         timeout-minutes: 20
-        run: |
-          sudo apt-get $APT_RETRY update
-          sudo apt-get $APT_RETRY install -y --no-install-recommends \
-            clang gcc libc6-dev golang-go python3 python3-hypothesis
+        uses: ./.github/actions/apt-install
+        with:
+          packages: clang gcc libc6-dev golang-go python3 python3-hypothesis
 
       - name: Build C and Go CLIs (needed by the CLI-argv fuzz target)
         run: |
@@ -1231,10 +1245,9 @@ jobs:
 
       - name: Install dependencies
         timeout-minutes: 20
-        run: |
-          sudo apt-get $APT_RETRY update
-          sudo apt-get $APT_RETRY install -y --no-install-recommends \
-            clang gcc libc6-dev python3 valgrind
+        uses: ./.github/actions/apt-install
+        with:
+          packages: clang gcc libc6-dev python3 valgrind
 
       - name: Build C suite/tests/CLI under ASan+UBSan
         run: ./scripts/build_c_sanitize.sh
@@ -1367,9 +1380,13 @@ jobs:
       # this keeps working either way.
       - name: Install dependencies
         timeout-minutes: 20
+        uses: ./.github/actions/apt-install
+        with:
+          packages: python3 python3-pip
+
+      - name: Install Python packages
+        timeout-minutes: 20
         run: |
-          sudo apt-get $APT_RETRY update
-          sudo apt-get $APT_RETRY install -y --no-install-recommends python3 python3-pip
           python3 -m pip install --retries 5 --timeout 60 z3-solver highspy \
             || python3 -m pip install --retries 5 --timeout 60 --break-system-packages z3-solver highspy
           python3 -c 'import z3; print("z3", z3.get_version_string())'
@@ -1490,9 +1507,9 @@ jobs:
 
       - name: Install dependencies
         timeout-minutes: 20
-        run: |
-          sudo apt-get $APT_RETRY update
-          sudo apt-get $APT_RETRY install -y --no-install-recommends python3
+        uses: ./.github/actions/apt-install
+        with:
+          packages: python3
 
       # Runs before the build: it is a source check, so it should fail in
       # seconds rather than after an image build.
@@ -1548,15 +1565,7 @@ jobs:
     steps:
       # The containers install git BEFORE the checkout: without it the checkout
       # is a tarball with no .git, and the test copies the tree with git ls-files.
-      - name: Install dependencies (Ubuntu)
-        if: matrix.os == 'ubuntu'
-        timeout-minutes: 20
-        run: |
-          sudo apt-get $APT_RETRY update
-          sudo apt-get $APT_RETRY install -y --no-install-recommends build-essential \
-            golang-go default-jdk-headless python3 python3-setuptools pkg-config bmake \
-            nasm gcc-arm-linux-gnueabi libc6-dev-armel-cross
-
+      # Ubuntu installs after it, because apt-install is an action in this tree.
       - name: Install dependencies (Debian)
         if: matrix.os == 'debian'
         timeout-minutes: 20
@@ -1575,6 +1584,16 @@ jobs:
             tar findutils
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Install dependencies (Ubuntu)
+        if: matrix.os == 'ubuntu'
+        timeout-minutes: 20
+        uses: ./.github/actions/apt-install
+        with:
+          jdk: '25'
+          packages: >-
+            build-essential golang-go python3 python3-setuptools pkg-config bmake
+            nasm gcc-arm-linux-gnueabi libc6-dev-armel-cross
 
       - name: Trust the checkout (containers run as root)
         if: matrix.os != 'ubuntu'
@@ -1640,11 +1659,12 @@ jobs:
 
       - name: Install dependencies
         timeout-minutes: 20
-        run: |
-          sudo apt-get $APT_RETRY update
-          sudo apt-get $APT_RETRY install -y --no-install-recommends \
-            gcc libc6-dev make gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
-            golang-go default-jdk-headless wine wine64
+        uses: ./.github/actions/apt-install
+        with:
+          jdk: '25'
+          packages: >-
+            gcc libc6-dev make gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+            golang-go wine wine64
 
       - name: make windows, make dist-windows, and the executables under wine
         env:
@@ -1692,7 +1712,7 @@ jobs:
         env:
           HKX_REQUIRE_ALL: 1
         run: |
-          # The jar was compiled on Ubuntu by its default JDK; run it with the
+          # The jar was compiled on Ubuntu by JDK 25; run it with the
           # newest JDK the runner image has (JAVA_HOME_<N>_X64), not the default.
           v=$(env | sed -n 's/^JAVA_HOME_\([0-9][0-9]*\)_X64=.*/\1/p' | sort -n | tail -n 1)
           if [ -n "$v" ]; then

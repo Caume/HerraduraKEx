@@ -1,0 +1,67 @@
+# TODO #492: the one way a job on the hosted Ubuntu runner installs packages.
+#
+# On 2026-12-29 the runner's mirror delivered 80-100 kB/s: never silent, so
+# APT_RETRY's 60 s timeout (TODO #476) did not fire, and three jobs spent their
+# whole 20 minutes downloading.  So this downloads less, and gives up on a slow
+# mirror:
+#   - `jdk` selects a JDK the runner image already has, instead of about 150 MB
+#     of apt packages;
+#   - the .deb files are cached under a key made of the exact files apt resolved
+#     (name, size, hash), so a new package version is a new key;
+#   - tools/ci_apt_install.sh bounds the download and then drops the first
+#     mirror.  It checks every cached file against apt's hash before using it.
+# The calling step sets timeout-minutes, and the workflow's env sets APT_RETRY
+# (both held by tools/check_ci_install_bounds.py).  The Debian and Fedora
+# containers install directly: they need git before there is a checkout.
+name: Install packages
+description: apt packages, cached and with a mirror fallback; optionally a JDK from the runner image
+inputs:
+  packages:
+    description: Ubuntu packages, separated by spaces or newlines
+    required: true
+  jdk:
+    description: feature release of a JDK on the runner image to put first on PATH
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Use the runner image's JDK
+      if: inputs.jdk != ''
+      shell: bash
+      env:
+        JDK: ${{ inputs.jdk }}
+      run: |
+        home=$(printenv "JAVA_HOME_${JDK}_X64" || true)
+        if [ ! -x "$home/bin/javac" ]; then
+          echo "::error::the runner image has no JDK $JDK (JAVA_HOME_${JDK}_X64='$home'); pick one it has"
+          exit 1
+        fi
+        echo "JAVA_HOME=$home" >> "$GITHUB_ENV"
+        echo "$home/bin" >> "$GITHUB_PATH"
+        "$home/bin/java" -version
+
+    - name: Resolve packages
+      id: resolve
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: bash tools/ci_apt_install.sh resolve $PACKAGES
+
+    - name: Restore packages
+      if: steps.resolve.outputs.count != '0'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: 2
+      with:
+        path: ~/.cache/hkx-apt/*.deb
+        key: ${{ steps.resolve.outputs.key }}
+        restore-keys: ${{ steps.resolve.outputs.prefix }}
+
+    - name: Download and install packages
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        bash tools/ci_apt_install.sh download $PACKAGES
+        bash tools/ci_apt_install.sh install $PACKAGES
