@@ -8,42 +8,6 @@
 
 New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
-### #495: Power-analysis register: single-trace attacks on Fisher–Yates and fixed-weight samplers (documentation)
-
-**Problem.**  SecurityProofs-7.md §11.13 is the physical side-channel risk register.  Two
-2026 lines of work reach samplers the suite uses:
-- **Fisher–Yates, one trace** (ePrint 2026/2658): a practical single-trace recovery of a
-  software Fisher–Yates permutation.  Stern draws its per-round permutation that way
-  (`herradura.h`, the Fisher–Yates over the NL-FSCX PRNG and its Lemire successor).  A
-  round with challenge `b = 0` reveals `Π(r)` and `Π(y)`; knowing `π` gives `r` and `y`,
-  and `e = r ⊕ y` is the private key.  So one leaked permutation in one such round is a
-  key recovery, for HPKS-Stern-F, the long form and HPKS-Ring.
-- **Fixed-weight sampling** (ePrint 2026/1462, power; 2026/1491, load/store of sparse
-  vectors; 2026/2591, a masked sampler): HQC's sampler, the same class as Stern's weight-t
-  sampler and the QC-MDPC error sampler.
-
-The embedded targets (Arduino, ARM Thumb-2) are where a power trace is realistic.
-
-**Test what can be tested; cite the rest as reported.**  The papers measured their own
-targets (an ML-DSA shuffler, HQC on a Cortex-M4); nothing here shows our code leaks the
-same way, and without a power setup that cannot be tested.  So:
-- the CONSEQUENCE is ours to prove: a script that takes one real `b = 0` round of a shipped
-  signature, is given its `π`, and recovers `e`, verified against the key (short form, long
-  form, HPKS-Ring); and a control where a wrong `π` gives no key;
-- the LEAK is stated as the papers' reported result on their devices, with "not measured
-  on our targets" beside it.
-
-**Fix.**  Add both to §11.13 and SECURITY.md's Side-Channel Posture, per target: what
-leaks (as reported), what it gives (demonstrated, above), and what would close it
-(shuffling or masking, as 2026/1462 and 2026/2591 report).  No change to shipped code.
-
-**Tests:** the key-from-`π` script as a findings gate; `spec/check_docs_consistency.py`, `check_security_md.py`, `validate_katex.js` on
-any math added.
-
-**Version:** PATCH; documentation only.
-
-Status: **OPEN**
-
 ### #496: Grinding for the Fiat–Shamir challenges of Stern-F and ZKBoo (improvement)
 
 **Problem.**  HPKS-Stern-F (both forms), HPKS-Ring and ZKBoo/ZKB++ need 219 rounds for a

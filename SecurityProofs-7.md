@@ -970,6 +970,24 @@ masking scheme is implemented in any language target today. This is recorded her
 known-risk register entry rather than closed with a fix, consistent with work item 3's
 instruction to document the risk even without implementing a countermeasure in this pass.
 
+### 11.13.1 Single-trace attacks on shuffles and fixed-weight samplers (TODO #495, v25.4.5)
+
+Two 2026 lines of work reach samplers this suite uses.  What they report about their own devices is cited as reported; **none of it has been measured on our targets**, which would need the power setup this repo lacks.  What a leak would cost us is ours to prove, and is proved.
+
+| Leak (as reported) | Where the suite has the same operation | What it gives (here) | What would close it (as reported) |
+|---|---|---|---|
+| Fisher–Yates permutation from one power trace (ePrint 2026/2658, on an ML-DSA shuffler) | Every Stern round's permutation: `stern_gen_perm` in C, its Go, Python and Java ports, `stern_gen_perm_32` in the ARM and i386 cores, and the Arduino library's | **Demonstrated: the private key.**  A round with challenge 0 publishes the permuted r and y; with that round's permutation, both invert and e is r XOR y.  Which rounds have challenge 0 is public.  For HPKS-Ring it also names the signer | Shuffling the swap order or masking the PRNG output and indices |
+| Fixed-weight vector from power (ePrint 2026/1462, HQC on a Cortex-M4), from sparse-vector load/store (2026/1491), and against a masked sampler (2026/2591) | Stern's weight-t key sampler and the QC-MDPC KEM's error sampler | Immediate by construction: the sampled vector is the private key, or the encapsulation's error, from which the shared key follows | Masking, as 2026/2591 evaluates, or a sampler whose memory accesses do not depend on the positions |
+
+`SecurityProofsCode/stern_perm_leak_key_recovery.py` (a findings gate) demonstrates the first row with the shipped Python signers.  It records the permutations the generator outputs while signing, and from the signature, the public key and ONE recorded permutation of ONE challenge-0 round it:
+
+- recovers e, with the public syndrome;
+- signs a new message with it that verifies.
+
+It does this for the short form at n = 64 and 256, the long form at N = 512 and 2304, and HPKS-Ring with three members at n = 64 and 256, at the CLIs' 219 rounds.  Its control, another round's permutation, gives a vector of the right weight but the wrong syndrome, so weight alone proves nothing and the check is not vacuous.  C, Go and Java generate the same permutation bit for bit (KAT/operation_replay.json), so the consequence carries; they are not run.
+
+**Where it matters:** the Arduino and ARM Thumb-2 targets, where a power trace is realistic.  No target has a countermeasure, and none is added here: this is a register entry, like §11.13's.
+
 ---
 
 ## 11.15 NIST SP 800-227 (September 2025) Audit of KEM Usage (TODO #161)

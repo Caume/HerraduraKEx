@@ -577,6 +577,12 @@ SAMPLED_GATES = {
         "Fermat-number prime factors), and §1 fails only if all 8 --quick trials "
         "are undecided, 9.0e-37.  §2 returns the key under a fresh nonce only "
         "by a ~2^-256 coincidence.  §3 and §4 are deterministic"),
+    "stern_perm_leak_key_recovery.py": ("negligible", None,
+        "RESTS ON AN ARGUMENT.  The recovery is exact algebra: inverting a "
+        "round's own permutation gives e whatever the sample.  A b = 0 round "
+        "is missing from 219 with probability (2/3)^219.  The control fails "
+        "only if another round's permutation maps the opening to a vector with "
+        "the key's syndrome, about 2^-(n/2): 2^-32 at the smallest width, n = 64"),
     "kkw_seed_tree_audit.py": ("negligible", None,
         "RESTS ON AN ARGUMENT.  §1 and §4 are deterministic.  §2 searches at "
         "most 64 message pairs for two cut-and-choose subsets that differ; at "

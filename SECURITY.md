@@ -248,6 +248,13 @@ cache-timing or power instrumentation has been applied to any target.
 
 **Power and EM analysis** is treated separately as a risk register (SecurityProofs-7.md
 §11.13) rather than as an audit: no physical measurement has been performed on any target.
+Two 2026 single-trace attacks reach samplers the suite uses (§11.13.1, TODO #495): one on a
+Fisher–Yates shuffle and several on fixed-weight samplers.  Their leaks were reported on
+the authors' devices, not measured on ours.  The cost of the first is demonstrated: **one
+leaked Stern permutation, from one challenge-0 round of a signature, gives the signer's
+private key** (and, for HPKS-Ring, the signer), by
+`SecurityProofsCode/stern_perm_leak_key_recovery.py`.  The embedded targets (Arduino, ARM
+Thumb-2) are where that matters; none has a countermeasure.
 
 ## Supported Versions
 

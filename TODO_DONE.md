@@ -32500,3 +32500,39 @@ with another salt or position is refused.
 **Version:** PATCH if item 1 only; MAJOR with item 2.
 
 Status: **DONE v25.4.4** — reproduced first: with the shipped prover, two proofs sharing roots give up `s`, and a correlated toy tree gives up its hidden leaf (`SecurityProofsCode/kkw_seed_tree_audit.py`, a findings gate).  The shipped code exposes neither: every root, tape and seed is fresh (Python measured; C/Go/Java read), and the opened path never holds an ancestor of the hidden leaf.  Salt and position not added: 176.6 bits for 2^64 proofs at 32-octet seeds (SecurityProofs-7.md §11.10.11).
+
+### #495: Power-analysis register: single-trace attacks on Fisher–Yates and fixed-weight samplers (documentation)
+
+**Problem.**  SecurityProofs-7.md §11.13 is the physical side-channel risk register.  Two
+2026 lines of work reach samplers the suite uses:
+- **Fisher–Yates, one trace** (ePrint 2026/2658): a practical single-trace recovery of a
+  software Fisher–Yates permutation.  Stern draws its per-round permutation that way
+  (`herradura.h`, the Fisher–Yates over the NL-FSCX PRNG and its Lemire successor).  A
+  round with challenge `b = 0` reveals `Π(r)` and `Π(y)`; knowing `π` gives `r` and `y`,
+  and `e = r ⊕ y` is the private key.  So one leaked permutation in one such round is a
+  key recovery, for HPKS-Stern-F, the long form and HPKS-Ring.
+- **Fixed-weight sampling** (ePrint 2026/1462, power; 2026/1491, load/store of sparse
+  vectors; 2026/2591, a masked sampler): HQC's sampler, the same class as Stern's weight-t
+  sampler and the QC-MDPC error sampler.
+
+The embedded targets (Arduino, ARM Thumb-2) are where a power trace is realistic.
+
+**Test what can be tested; cite the rest as reported.**  The papers measured their own
+targets (an ML-DSA shuffler, HQC on a Cortex-M4); nothing here shows our code leaks the
+same way, and without a power setup that cannot be tested.  So:
+- the CONSEQUENCE is ours to prove: a script that takes one real `b = 0` round of a shipped
+  signature, is given its `π`, and recovers `e`, verified against the key (short form, long
+  form, HPKS-Ring); and a control where a wrong `π` gives no key;
+- the LEAK is stated as the papers' reported result on their devices, with "not measured
+  on our targets" beside it.
+
+**Fix.**  Add both to §11.13 and SECURITY.md's Side-Channel Posture, per target: what
+leaks (as reported), what it gives (demonstrated, above), and what would close it
+(shuffling or masking, as 2026/1462 and 2026/2591 report).  No change to shipped code.
+
+**Tests:** the key-from-`π` script as a findings gate; `spec/check_docs_consistency.py`, `check_security_md.py`, `validate_katex.js` on
+any math added.
+
+**Version:** PATCH; documentation only.
+
+Status: **DONE v25.4.5** — §11.13.1 added to the risk register; the leaks are cited as reported, not measured on our targets.  Demonstrated with the shipped signers: one recorded permutation of one challenge-0 round gives the Stern private key and a forgery, for the short form (n = 64, 256), the long form (N = 512, 2304) and HPKS-Ring (n = 64, 256, where it also names the signer); a wrong permutation's control fires (`SecurityProofsCode/stern_perm_leak_key_recovery.py`, a findings gate).

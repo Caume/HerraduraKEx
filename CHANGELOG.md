@@ -2,6 +2,25 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.4.5] - 2026-12-30
+
+### Security — TODO #495: single-trace attacks on shuffles and fixed-weight samplers
+
+SecurityProofs-7.md §11.13, the power-analysis risk register, gains §11.13.1 for two 2026
+lines of work: a single-trace recovery of a Fisher–Yates permutation (ePrint 2026/2658),
+and power and memory-access attacks on fixed-weight samplers (2026/1462, 2026/1491,
+2026/2591).  Their leaks are cited as the papers report them on their own devices; none
+was measured on this suite's targets.
+
+What a leaked permutation would cost is demonstrated with the shipped signers.  The new
+findings gate `SecurityProofsCode/stern_perm_leak_key_recovery.py` records each round's
+permutation while signing.  From the signature, the public key and one challenge-0 round's
+permutation it recovers the Stern private key and signs a new message.  It does this for
+the short form (n = 64, 256), the long form (N = 512, 2304) and HPKS-Ring (n = 64, 256), where
+it also names the signer.  Its control, another round's permutation, gives a weight-t
+vector with the wrong syndrome.  SECURITY.md's Side-Channel Posture says so.  Nothing
+shipped changes.
+
 ## [25.4.4] - 2026-12-30
 
 ### Security — TODO #493: the ZKP-NL private key is recoverable from the public key
