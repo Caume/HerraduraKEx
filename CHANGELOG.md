@@ -2,6 +2,34 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.4.3] - 2026-12-30
+
+### CI — TODO #492: package installs no longer time out on a slow mirror
+
+TODO #476's retry drops a connection that is silent for 60 s.  On 2026-12-29 the
+runner's mirror kept sending, at 80-100 kB/s, so three jobs spent their whole 20-minute
+bound downloading 208 to 570 MB and failed before running any project code.  Every job on
+the hosted Ubuntu runner now installs through one action,
+`.github/actions/apt-install`:
+
+- **The JDK comes from the runner image** (Temurin 25; apt's was OpenJDK 25), which is
+  149 MB less to download in each of the eight jobs that use Java there.
+- **The other packages are cached**, under a key made of the exact files apt resolved, so
+  a new package version is a new key.  apt accepts a file already on disk by its size
+  alone, so every cached file is checked against apt's SHA-256 first.
+- **A slow mirror is dropped:** a download not finished after 5 minutes continues without
+  the first mirror on the image's list, which leaves `archive.ubuntu.com`.
+
+Go stays on apt: the image has another patch release (1.26.12, against 1.26.8).  The
+Debian and Fedora containers still install directly, because they need git before there is
+a checkout.
+
+**Tests:** the new `tests/build/test_ci_apt.sh` runs the installer with real apt and no
+root against local mirrors: one that sends 10 kB/s, one dead and one good; it also covers
+a corrupted cached file of the right size.  `tools/check_ci_install_bounds.py` now fails a
+hosted-runner step that calls `apt-get` directly or installs a JDK (32 calls in the old
+`ci.yml`), with five new controls.  No shipped code changes.
+
 ## [25.4.2] - 2026-12-29
 
 ### Fixed — TODO #488: the Stern-F warning names the key's own width

@@ -43,6 +43,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
+      # Before CodeQL starts tracing, so the install is not part of the build.
+      - name: Install dependencies
+        if: matrix.build-mode == 'manual'
+        timeout-minutes: 20
+        uses: ./.github/actions/apt-install
+        with:
+          packages: gcc libc6-dev
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
         with:
@@ -53,10 +61,7 @@ jobs:
       # scripts/build_c.sh flags) — build just the sources CodeQL should scan.
       - name: Manual build (C)
         if: matrix.build-mode == 'manual'
-        timeout-minutes: 20
         run: |
-          sudo apt-get $APT_RETRY update
-          sudo apt-get $APT_RETRY install -y --no-install-recommends gcc libc6-dev
           gcc -O1 -g -c "src/c/herradura_suite.c" -o /tmp/suite.o
           gcc -O1 -g -c tests/suite/herradura_tests.c -o /tmp/tests.o
           gcc -O1 -g -c src/c/herradura_cli.c -o /tmp/cli.o

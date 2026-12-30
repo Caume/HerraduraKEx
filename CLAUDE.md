@@ -292,7 +292,11 @@ pip) carries `timeout-minutes: 20`, so a stalled mirror fails in minutes instead
 360-minute job default, and every apt-get call passes the workflow's `$APT_RETRY` (pip and
 npm their retry flags), so a stalled connection is retried after 60 s instead of spending
 the whole 20 (TODO #476); `tools/check_ci_install_bounds.py` fails an install step
-without either (TODO #353).  Every remote `uses:` is pinned to a 40-hex commit SHA with its
+without either (TODO #353).  A mirror that is slow but never silent trips no timeout, so on
+the hosted Ubuntu runner install only through `.github/actions/apt-install` (TODO #492): it
+caches the packages, drops the first mirror after 5 minutes, and takes the JDK from the
+runner image (`jdk: '25'`), never from apt.  Go stays on apt, because the image's patch
+release differs.  Every remote `uses:` is pinned to a 40-hex commit SHA with its
 release in a `# vX.Y.Z` comment, one pin per action across both workflows;
 `tools/check_action_pinning.py` fails a tag pin (TODO #418).
 

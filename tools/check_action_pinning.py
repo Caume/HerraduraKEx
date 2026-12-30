@@ -102,7 +102,11 @@ def controls(files):
               for m in [re.search(r"@([0-9a-f]{40})", t)] if m]
     if not pinned:
         return ["no workflow file has a sha pin to mutate"]
-    i, name, text, m = pinned[0]
+    # One used at least twice, or the 'second sha' control has nothing to differ
+    # from (TODO #492: the first file's only pin is used once).
+    everything = "".join(t for _, t in files)
+    i, name, text, m = next((p for p in pinned
+                             if everything.count("@" + p[3].group(1)) > 1), pinned[0])
     sha = m.group(1)
     action = re.search(r"uses:\s*([^\s@]+)@" + sha, text).group(1)
 
