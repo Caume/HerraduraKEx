@@ -44,6 +44,7 @@
   "hull_exact.py": 39,
   "hybrid_credential_phi.py": 1,
   "key_series.py": 176,
+  "kkw_seed_tree_audit.py": 40,
   "lin_cycle_mean.py": 143,
   "live_region_certificate.py": 56,
   "local_certificate_n256.py": 120,

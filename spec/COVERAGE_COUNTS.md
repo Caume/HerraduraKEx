@@ -14,8 +14,8 @@ named tool prints.
 |---|---|---|
 | suite-internal primitive manifest | 245 | `spec/check_language_parity.py` (`PRIMITIVES`, four cells each) |
 | PARAMETERS table | 123 | `spec/check_language_parity.py` (TODO #278, four cells each) |
-| findings-gating analysis scripts | 139 | `SecurityProofsCode/run_findings_gates.py --list` (TODO #289) |
-| fresh-sampling findings gates | 37 | `SecurityProofsCode/run_findings_gates.py --list` (`SAMPLED_GATES`, TODO #300) |
+| findings-gating analysis scripts | 140 | `SecurityProofsCode/run_findings_gates.py --list` (TODO #289) |
+| fresh-sampling findings gates | 38 | `SecurityProofsCode/run_findings_gates.py --list` (`SAMPLED_GATES`, TODO #300) |
 | nominal job false-failure rate | 5.7e-05 | `SecurityProofsCode/run_findings_gates.py --list` (per `analysis-findings` run, TODO #304, #358) |
 | numbered-test flake budget | 1.0e-05 | `spec/check_language_parity.py` (summed over sampled numbered tests, TODO #316/#319) |
 | rates evaluated from source | 7 | `spec/check_language_parity.py` (`_SAMPLED_TEST_RATES`, TODO #319) |

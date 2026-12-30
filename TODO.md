@@ -8,48 +8,6 @@
 
 New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
-### #494: HCRED-KKW's seed tree: check it against 2026's MPC-in-the-head key recoveries (audit)
-
-**Problem.**  Three 2026 results recover MPC-in-the-head signing keys from one or a few
-signatures through seed handling rather than the proof system: MQOM v2 from an unsalted
-root expansion (ePrint 2026/1542), MQOM v2.1 from a correlated seed tree whose hidden leaf
-follows from the opened sibling path (arXiv 2608.09699), and SDitH v2 across signatures
-(ePrint 2026/1808).  HCRED-KKW opens all but one party through a binary seed tree
-(`_hcred_kkw_tree` / `_tree_open` / `_tree_recover` in Python, `hcred_kkw_tree` in C,
-`hcredKkwTree` in Go, `kkwTree` in Java).
-
-What the Python code shows (not yet checked in the other three ports):
-- each proof's root is fresh, `os.urandom(32)`, so the deterministic-root case of
-  2026/1542 does not apply as written;
-- a child is `HFSCX-256(tag ‖ parent)`, with no salt, no proof or execution index and no
-  node position.  Children depend only on their parent, so the hidden leaf does not follow
-  from its siblings (2608.09699's case), but an unsalted, position-free expansion is the
-  multi-target exposure that SDitH and FAEST salt their trees against.
-
-**Reproduce before acting.**  The three papers are preprints, and their claims are the
-authors'.  Before any change rests on one, reproduce its mechanism on a toy instance (for
-2608.09699: compute a hidden leaf from an opened path in a tree built their way), or record
-that it did not reproduce.  Either way our tree is judged by our own test (item 1), not by
-analogy.
-
-**Fix.**
-1. Confirm, in all four ports, that the root is fresh per proof and per repetition, that
-   no tree, tape or commitment input is reused across proofs, and that the opened path
-   determines nothing about the hidden leaf.
-2. Bind the expansion to a per-proof salt and the node position (salt ‖ level ‖ index ‖
-   parent), and state the multi-target bound it gives in SecurityProofs-7.md.  This
-   changes every proof (KAT/hcred_kkw.json is pinned): MAJOR, with a `MIGRATING.md` entry,
-   unless item 1 finds a reason to keep it.
-3. Do the same review for the ZKBoo tapes (`_zkp_nl_h(seed, b'tape')`).
-
-**Tests:** a cross-port check that two proofs of one statement share no root, node or
-tape; after item 2, re-captured KKW vectors verify in all four ports, and a tree built
-with another salt or position is refused.
-
-**Version:** PATCH if item 1 only; MAJOR with item 2.
-
-Status: **OPEN**
-
 ### #495: Power-analysis register: single-trace attacks on Fisher–Yates and fixed-weight samplers (documentation)
 
 **Problem.**  SecurityProofs-7.md §11.13 is the physical side-channel risk register.  Two

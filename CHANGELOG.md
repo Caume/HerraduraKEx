@@ -28,6 +28,26 @@ and proof, is TODO #497.
 
 TODOs #494–#496 now say to reproduce a paper's claim before acting on it.
 
+### Security — TODO #494: HCRED-KKW's seed tree checked against 2026's key recoveries
+
+Three 2026 preprints recover MPC-in-the-head signing keys through seed handling: MQOM v2
+from a repeatable root, MQOM v2.1 from a correlated seed tree, SDitH v2 across signatures.
+The new findings gate `SecurityProofsCode/kkw_seed_tree_audit.py` reproduces each
+mechanism with this suite's own code before judging it.  With the shipped
+`hcred_prove_kkw`, two proofs that share their roots give up the credential key `s`; a
+correlated toy tree gives up its hidden leaf.  The shipped code exposes neither:
+
+- every KKW root, ZKBoo tape and ZKB++ seed is a fresh draw, and none repeats within or
+  across proofs (Python, measured; C, Go and Java, read at the lines SecurityProofs-7.md
+  §11.10.11 cites, since no CLI reaches KKW);
+- a child node is HFSCX-256 of its parent, and the opened path never holds an ancestor of
+  the hidden leaf, for every N up to 64 and every hidden index.
+
+The tree has no per-proof salt, so one guess can be tested against many proofs.  With
+32-octet seeds that leaves 176.6 bits for 2^64 proofs at the production parameters, so the
+salt that would change every proof and pinned vector is not added.  Nothing shipped
+changes.
+
 ## [25.4.3] - 2026-12-30
 
 ### CI — TODO #492: package installs no longer time out on a slow mirror

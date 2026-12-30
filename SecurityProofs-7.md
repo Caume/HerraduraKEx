@@ -330,6 +330,20 @@ Total: $2n + (n/2)\lceil \log_2(n{+}1) \rceil$ multiplication gates (1664 at $n 
 
 ---
 
+### 11.10.11 HCRED-KKW's seed tree against 2026's MPC-in-the-head key recoveries (TODO #494, v25.4.4)
+
+Three 2026 preprints recover MPC-in-the-head signing keys through seed handling, not through the proof system: MQOM v2 from an unsalted, repeatable root expansion (ePrint 2026/1542), MQOM v2.1 from a correlated seed tree whose hidden leaf follows from the opened path (arXiv 2608.09699), and SDitH v2 across signatures (ePrint 2026/1808).  Their claims were not taken on trust.  `SecurityProofsCode/kkw_seed_tree_audit.py` rebuilds each mechanism with this suite's own code, shows that it works, and then asks whether the shipped prover gives it anything to work with.
+
+| mechanism | reproduced | does the shipped code expose it? |
+|---|---|---|
+| correlated tree (2608.09699) | a toy tree whose right child is its left child XOR a constant gives up the hidden leaf from the opened path | **No.**  A child is HFSCX-256 of its parent under a tag, the opened path never contains an ancestor of the hidden leaf (checked for N = 2 to 64 and every hidden index), and the toy's rule recovers nothing.  A structure check, not a proof |
+| repeated root (2026/1542) | with the shipped `hcred_prove_kkw`, two proofs of one statement made with the same roots: an emulation online in one has its root revealed in the other, and `s` is recovered from `zin` minus the rebuilt input masks, matching the key | **No.**  Every root is a fresh 32-octet draw: in Python each draw is recorded and none repeats within or across proofs; in C `fread(roots[e], 1, KEYBYTES, urnd)` (`herradura.h` `hcred_prove_kkw`), in Go `rand.Read(root)` (`HcredProveKkw`), in Java `rng.nextBytes(root)` (`Hcred.proveKkw`), whose callers pass `new SecureRandom()`.  C, Go and Java were read, not run: no CLI reaches KKW in any port |
+| many proofs at once (the reason SDitH and FAEST salt their trees) | an unsalted, position-free expansion lets one guess be tested against every proof's hidden nodes | **Bounded.**  With 32-octet seeds, 2^64 proofs at the production (N, M) = (64, 343) give 2^79.4 targets and a 176.6-bit bound.  Adding a salt and node position would change every proof and pinned vector for no gain at that margin, so it is not done |
+
+The same freshness check covers the ZKBoo and ZKB++ tapes and seeds.  ZKB++'s seeds are 16 octets, which an amortised attack would bring to 54.6 bits over 2^64 proofs; it does not apply, because a ZKB++ commitment also covers the proof's own gate bits and output share, so a guess is tested against one proof at a time.  That is an argument, printed by the script, not a measured result.
+
+**What this establishes:** that the three mechanisms are real, that a repeated root would cost the credential key, and that the shipped Python prover does not repeat one.  **What it does not:** C, Go and Java at run time, and anything about the proof system's soundness.
+
 ### 11.11 Constant-Time Audit of Core Arithmetic Primitives (TODO #129)
 
 **Background.** TODO #126's status note flagged "production gaps (constant-time C, weak-key
