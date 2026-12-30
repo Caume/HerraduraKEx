@@ -988,6 +988,51 @@ It does this for the short form at n = 64 and 256, the long form at N = 512 and 
 
 **Where it matters:** the Arduino and ARM Thumb-2 targets, where a power trace is realistic.  No target has a countermeasure, and none is added here: this is a register entry, like §11.13's.
 
+### 11.13.2 Would parallel noise hide the shuffle? A simulated leakage model (TODO #498, v25.4.5)
+
+TODO #498 asks whether *hiding* stops §11.13.1's attack: random processing noise run in parallel with the operation.  The literature's other two families are shuffling, a random order for independent work, and masking, random shares of every secret.  There is no power setup here, so `SecurityProofsCode/sca_hiding_model.py`, a findings gate, builds a simulated one.  What it shows holds **in the model, not on silicon**.
+
+**The model.**
+- **The shuffle:** an instrumented copy of the shipped `_stern_gen_perm`, checked equal to it.
+- **What leaks:** each Fisher–Yates step leaks its swap index j and the value x it moves into place.  Each value leaks in K time samples, each a fixed bit-weighted sum of its bits plus Gaussian noise.
+- **The attacker:** knows the weightings, and ranks every step's x-leak against each position of the public weight-t vector of a challenge-0 round.  The work is the product of the true ranks, in bits.  This is one attack, not the best one, so the work figures are upper bounds on what noise buys.
+- **The noise:** m random bytes processed in the same samples as x, the same dummies in every sample.
+
+| n (blind work) | no noise | m = 1 | m = 4 | m = 16 |
+|---|---|---|---|---|
+| 64 (24 bits) | 2.0 | 12.7 | 19.2 | 19.5 |
+| 256 (128 bits) | 16.4 | – | 95.7 | – |
+
+Median bits of work, at K = 4 and noise sigma 0.25.
+
+**What it finds.**
+1. **The unprotected shuffle is broken in the model**: 2 bits at n = 64 and 16 bits at n = 256.  This is the positive control; a model in which the shipped code survives would be wrong.
+2. **Noise on the moved values helps a single-trace attacker less and less.**  One dummy word adds about 11 bits at n = 64; four bring n = 256 to about 96 of 128.  Further words add little.
+3. **It leaves the index channel open.**  The swap index j is computed from the PRNG and used as an address; noise added to the data does not reach it.  The permutation follows from the j sequence alone: with K = 16 samples per value, decoding j recovers the n = 256 key in 30 of 30 trials.
+4. **It does not survive averaging.**  Fresh noise hides a value processed once, as each round's permutation is.  But the long-term key e enters every round (y = e XOR r).  With m = 16 dummies, one trace never identifies a byte (0 of 40), and the mean of 4096 traces does (19 of 20).
+5. **Code polymorphism does not close the index channel either.**  This is several functionally equal variants of the step, with different instruction sequences and costs, one chosen per step.  If their costs differ, the trace shows which variant ran, and the attacker uses that variant's template.  If they do not, the attacker matches against all the variants' templates at once.  With 16 hidden variants and K = 16, the j leaks still give the n = 256 key in 8 of 8 trials.
+   - **Why:** every variant still processes the same value j.  Variants help only if they process j under a different random encoding, and that is masking.
+   - **Choosing the variant:** taking it from a secret input, such as the permutation seed, would leak that input through the variants' different costs, the timing channel TODO #129 closed.  Taking it from a public input and a fixed seed repeats the same choice for the same input.  Fresh randomness avoids both.
+   - At K = 4 the hidden variants lower the per-step accuracy on j from 0.76 to 0.45 in the prototype, a gain against a poorly equipped attacker only.
+6. **Masks defined by polymorphic code do close it, in the model.**  Variant v computes on j XOR c_v, where c_v is a constant in its code, and the variant is chosen at random per step.
+
+   | Variants (n = 256, K = 16) | j right per step | key from j |
+   |---|---|---|
+   | 16, identical code apart from the constant | 0.22 | 0 of 6 |
+   | 16, different code per variant | 0.99 | 5 of 6 |
+
+   - **Different code gives the variant away:** the attacker identifies which variant ran, and with it the mask.
+   - **Averaging needs every mask value.**  In a first-order fixed-vs-random t-test over 4000 traces a class, 16 constants leak a value used in every trace (the t-value is 10.4), and 256 constants, one per mask value, do not (1.2).
+   - **Compared with an ordinary random mask:** in the scratchpad prototype, a fresh 8-bit mask held as a data share fell to a single-trace attack on both shares, 2 of 2.  The polymorphic mask avoids that only because its share is an instruction constant.
+   - **The untested assumption:** that the constant, and the address of the variant's code, never leak.  It cannot be tested without hardware, and it is known to fail on cores whose instruction fetch leaks.  The masks must also be carried through the non-linear Lemire multiply and the NL-FSCX PRNG, which the model does not cover and which needs fresh randomness in a masked gadget.  So it is a candidate for TODO #499, not a result.
+
+**Consequence for the fix.**  On a scalar CPU, software noise can only share a time sample with the data it is computed alongside.  So it would protect the moved values while leaving j, the PRNG that makes j, and every use of e exposed.  Shipping it as a countermeasure would overstate what it does.  What the model points to instead:
+- masking the index computation and the PRNG together;
+- masking e in `stern_apply_perm` and the syndrome;
+- or noise from hardware that covers every sample.
+
+These choices, and their cost on the embedded targets, are TODO #499.  No shipped code changes here.
+
 ---
 
 ## 11.15 NIST SP 800-227 (September 2025) Audit of KEM Usage (TODO #161)

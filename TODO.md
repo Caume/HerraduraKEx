@@ -65,70 +65,40 @@ the one-step relation kept as its positive control.
 
 Status: **OPEN**
 
-### #498: Countermeasures against power, EM and other indirect side-channel measurements (research, security)
+### #499: Mask Stern's shuffle, its PRNG and the key against power analysis (security, design)
 
-**Problem.**  SecurityProofs-7.md §11.13 and §11.13.1 (TODO #495) register physical leaks
-and show what one would cost: a single leaked Stern permutation gives the private key.
-No target has a countermeasure.  The exposed targets are mainly Arduino and ARM Thumb-2,
-then the C library on shared or embedded hardware.  The operations at risk:
-- Stern's Fisher–Yates and weight-t sampler;
-- the QC-MDPC error sampler and decoder;
-- HKEX-RNL's `rnl_poly_mul`;
-- the GF(2^n) multiply under a long-term key.
+**Problem.**  TODO #495 showed that one leaked permutation gives the Stern key.  TODO #498's
+leakage model (SecurityProofs-7.md §11.13.2) showed that software noise in parallel with
+the shuffle does not stop it: the swap index j and the NL-FSCX PRNG that produces it stay
+exposed, and the long-term key e is averaged out of every signature.
 
-**Idea to evaluate.**  Run random processing noise in parallel with the
-cryptographic operation, such as dummy operations on random data, so a trace mixes the
-secret's leakage with noise the attacker cannot predict.  In the literature this is
-*hiding*.  The research has to answer how much it buys, because hiding is known to raise
-the number of traces an attack needs, not to stop it.  Averaging defeats noise that is
-independent of the secret, so a noise source multiplies the trace count by roughly the
-signal-to-noise ratio it removes.  That matters little to a single-trace attack, which is
-the 2026 case, if the noise is weak, and a lot if it is strong.
+**Decide first.**  Pick one, for C and the embedded targets (Arduino, ARM Thumb-2, i386):
+1. **Masking:** Boolean shares through `nl_fscx_v1` (the PRNG), the Lemire map `j = (v ·
+   range) >> 32`, the swap, and `stern_apply_perm`/the syndrome on `e` and `y`.  This is
+   the principled fix.  It is costly: NL-FSCX's non-linear step needs a masked gadget, and
+   the Lemire multiply needs an arithmetic-to-Boolean conversion.
+   Polymorphic variants that each use a fresh random encoding of j are a form of this;
+   variants that only change the instruction sequence are not (§11.13.2, item 5).
+   **Masks defined by polymorphic code** (§11.13.2, item 6) are a candidate here: each
+   variant XORs with its own constant, identical code otherwise, chosen at random.  They
+   avoid a mask held as a data share, but rest on the constants and the code address never
+   leaking, and they still need masked gadgets for the multiply and the PRNG.
+2. **Hardware noise or a secure element** on the boards that need it: document it as a
+   deployment requirement and change no code.
+3. **Both**, with masking behind a build option.
 
-**Research first (reproduce, do not take on trust):**
-1. Survey the three families against our operations, with costs reported per target:
-   - hiding: parallel noise, random delays, dummy operations;
-   - shuffling: a random order for independent work, such as Fisher–Yates swaps, NTT
-     butterflies and syndrome rows;
-   - masking: Boolean or arithmetic shares of every secret, including masked fixed-weight
-     sampling as in ePrint 2026/2591.
-2. Which family fits which operation:
-   - the Stern permutation can be masked by composing it with a fresh random permutation;
-   - polynomial multiplication can be masked additively;
-   - parallel noise needs a second execution unit or interleaved dummy work, so its cost
-     differs on AVR, Thumb-2 and a host CPU.
-3. Cost each one in cycles, code size and SRAM on the Arduino target, which has under
-   2 KB of stack margin (CLAUDE.md).
+**Prototype before the suite** (the project's rule for shipped-code changes):
+- Build the masked shuffle in the scratchpad.
+- Extend `sca_hiding_model.py` with a masked variant.  It must pass a first-order
+  fixed-vs-random t-test that the unprotected copy fails, and its single-trace work must
+  be stated.
+- Measure cycles, code size and SRAM on AVR (under 2 KB of stack margin).
+- Outputs must stay byte-identical: KATs, `KAT/operation_replay.json` and the four-language
+  interop.  The masks come from a separate random stream, so the replayed streams are not
+  consumed.
+- Report, then wait for a go-ahead before editing `herradura.h` or the assembly.
 
-**Test what can be tested.**  There is no power setup, so build a *simulated* leakage
-model as the yardstick: Hamming weight of each intermediate value plus Gaussian noise,
-emitted by an instrumented copy of the operation.  Against it:
-- **Baseline and attack:** the unprotected operation must fail a TVLA fixed-vs-random
-  Welch t-test, and a template or correlation attack must recover the permutation or the
-  key.  That is the positive control; a model in which the unprotected code passes is
-  broken.
-- **Each countermeasure:** measure the t-statistic and the traces-to-recovery, and how
-  they scale with the noise amplitude.  "Parallel noise" is modelled as added leakage of
-  random values in the same time sample.
-- **Correctness:** outputs are unchanged.  KATs, `KAT/operation_replay.json` and the
-  four-language interop must stay byte-identical, so a countermeasure must not consume the
-  replayed randomness streams, or the replay census has to say what changed.
-- **Timing:** the C countermeasures must stay clean under `dudect_timing_audit.c`.
-
-The simulation shows the countermeasure works in the model, not on silicon.  The docs must
-say so; a hardware measurement stays a separate, later item.
-
-**Fix (after the research):** implement the chosen countermeasure for the Stern
-permutation first, since §11.13.1 shows it is a full key recovery.
-- Start in C and the embedded targets, behind a build option if the cost is large.
-- Update §11.13 and SECURITY.md's Side-Channel Posture per target.
-- Record the residual risk, such as higher-order attacks on first-order masking, as an
-  open entry.
-
-**Tests:** the leakage-model script as a findings gate, with its positive control shown
-to fire; the existing KAT, replay and interop suites unchanged; dudect on any C change.
-
-**Version:** PATCH for the research and the model; MINOR if a countermeasure ships behind
-an option without changing outputs; MAJOR only if it changes a wire format.
+**Version:** PATCH for the prototype and the model; MINOR if masking ships behind an option
+with identical outputs.
 
 Status: **OPEN**
