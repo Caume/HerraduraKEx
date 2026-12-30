@@ -64,3 +64,71 @@ the one-step relation kept as its positive control.
 **Version:** MAJOR if the relation changes (every key and proof); PATCH if only documented.
 
 Status: **OPEN**
+
+### #498: Countermeasures against power, EM and other indirect side-channel measurements (research, security)
+
+**Problem.**  SecurityProofs-7.md §11.13 and §11.13.1 (TODO #495) register physical leaks
+and show what one would cost: a single leaked Stern permutation gives the private key.
+No target has a countermeasure.  The exposed targets are mainly Arduino and ARM Thumb-2,
+then the C library on shared or embedded hardware.  The operations at risk:
+- Stern's Fisher–Yates and weight-t sampler;
+- the QC-MDPC error sampler and decoder;
+- HKEX-RNL's `rnl_poly_mul`;
+- the GF(2^n) multiply under a long-term key.
+
+**Idea to evaluate.**  Run random processing noise in parallel with the
+cryptographic operation, such as dummy operations on random data, so a trace mixes the
+secret's leakage with noise the attacker cannot predict.  In the literature this is
+*hiding*.  The research has to answer how much it buys, because hiding is known to raise
+the number of traces an attack needs, not to stop it.  Averaging defeats noise that is
+independent of the secret, so a noise source multiplies the trace count by roughly the
+signal-to-noise ratio it removes.  That matters little to a single-trace attack, which is
+the 2026 case, if the noise is weak, and a lot if it is strong.
+
+**Research first (reproduce, do not take on trust):**
+1. Survey the three families against our operations, with costs reported per target:
+   - hiding: parallel noise, random delays, dummy operations;
+   - shuffling: a random order for independent work, such as Fisher–Yates swaps, NTT
+     butterflies and syndrome rows;
+   - masking: Boolean or arithmetic shares of every secret, including masked fixed-weight
+     sampling as in ePrint 2026/2591.
+2. Which family fits which operation:
+   - the Stern permutation can be masked by composing it with a fresh random permutation;
+   - polynomial multiplication can be masked additively;
+   - parallel noise needs a second execution unit or interleaved dummy work, so its cost
+     differs on AVR, Thumb-2 and a host CPU.
+3. Cost each one in cycles, code size and SRAM on the Arduino target, which has under
+   2 KB of stack margin (CLAUDE.md).
+
+**Test what can be tested.**  There is no power setup, so build a *simulated* leakage
+model as the yardstick: Hamming weight of each intermediate value plus Gaussian noise,
+emitted by an instrumented copy of the operation.  Against it:
+- **Baseline and attack:** the unprotected operation must fail a TVLA fixed-vs-random
+  Welch t-test, and a template or correlation attack must recover the permutation or the
+  key.  That is the positive control; a model in which the unprotected code passes is
+  broken.
+- **Each countermeasure:** measure the t-statistic and the traces-to-recovery, and how
+  they scale with the noise amplitude.  "Parallel noise" is modelled as added leakage of
+  random values in the same time sample.
+- **Correctness:** outputs are unchanged.  KATs, `KAT/operation_replay.json` and the
+  four-language interop must stay byte-identical, so a countermeasure must not consume the
+  replayed randomness streams, or the replay census has to say what changed.
+- **Timing:** the C countermeasures must stay clean under `dudect_timing_audit.c`.
+
+The simulation shows the countermeasure works in the model, not on silicon.  The docs must
+say so; a hardware measurement stays a separate, later item.
+
+**Fix (after the research):** implement the chosen countermeasure for the Stern
+permutation first, since §11.13.1 shows it is a full key recovery.
+- Start in C and the embedded targets, behind a build option if the cost is large.
+- Update §11.13 and SECURITY.md's Side-Channel Posture per target.
+- Record the residual risk, such as higher-order attacks on first-order masking, as an
+  open entry.
+
+**Tests:** the leakage-model script as a findings gate, with its positive control shown
+to fire; the existing KAT, replay and interop suites unchanged; dudect on any C change.
+
+**Version:** PATCH for the research and the model; MINOR if a countermeasure ships behind
+an option without changing outputs; MAJOR only if it changes a wire format.
+
+Status: **OPEN**
