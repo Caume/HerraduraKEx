@@ -32420,3 +32420,41 @@ passes in both runs with a cold and a warm cache.
 **Version:** PATCH; CI configuration and one checker only.
 
 Status: **DONE v25.4.3** — `.github/actions/apt-install` + `tools/ci_apt_install.sh`: the image's JDK 25, cached packages checked against apt's SHA-256, and the first mirror dropped after 5 minutes; Go left on apt (1.26.12 on the image, 1.26.8 in apt).  `tests/build/test_ci_apt.sh` shows the fallback against a 10 kB/s mirror.
+
+### #493: The ZKP-NL private key falls to a SAT solver from the public key (security)
+
+**Problem.**  An `nl-zkboo` / `nl-zkbpp` / `hpks-zkp-nl` key is `A` private, `(B, y)`
+public, with `y = F_1(A, B)`: ONE step of NL-FSCX v1 (`zkp_nl_keygen`, SecurityProofs-7.md
+§11.10.3).  On 2026-12-30, z3 solved `F_1(a, B) = y` for an `a` that `zkp_nl_f1` accepts in
+12 of 12 trials at n = 32, 64, 128 and 256, in at most 0.11 s.  With that `a`, anyone signs
+under any honestly generated key, at any round count: a universal forgery that has nothing
+to do with soundness.  The test was prompted by ePrint 2026/2235 (null-branch witness
+attacks on in-the-head signatures: an easy-to-find witness for an honest public key).
+
+SECURITY.md's ZKBoo / ZKB++ and HPKS-ZKP-NL rows say only that the round count and "the
+hardness of the underlying preimage problem are independent axes".  Neither says the
+preimage problem is easy.  The rating (demo-only) does not change.
+
+**Scope of the result.**  The same solver returned `unknown` at 20 s for 2, 3, 4 and 6
+steps, at n = 64 and 256.  The production-track rows run 64 or 192 steps, and this test
+says nothing about them either way: a solver timing out is no security argument.
+
+**Fix.**
+1. **Document now:** both SECURITY.md rows and §11.10.3 state that the key is recoverable
+   from the public key at every width, with the measurement and a script.
+2. **Gate it:** add the solver run as a findings gate in `SecurityProofsCode/` (z3 is an
+   optional package there already), failing if the one-step inversion stops reproducing
+   at n = 256.  Measure, in the same script, the step count where the solver stops
+   finishing, and report it as a solver bound, not a security level.
+3. **Decide the relation:** either prove `F_1^r` (or v2/v3) for an `r` with an argument
+   behind it, which multiplies the AND gates and the proof size by `r` (§11.10.3: 255 AND
+   gates a step at n = 256), or keep one step and say the scheme demonstrates the proof
+   system only.  Changing the relation changes every key and proof, so it is a MAJOR bump
+   with a `MIGRATING.md` entry.
+
+**Tests:** the gate fires on the shipped keygen and passes on a relation it cannot solve
+in its budget; a negative control shows a wrong `y` is not "solved".
+
+**Version:** PATCH for items 1–2; item 3 per its choice.
+
+Status: **DONE v25.4.4** — reproduced, not assumed: z3 recovers a working key from the public key in < 0.2 s at n = 8–256, and a forged signature verifies in all four CLIs (`SecurityProofsCode/zkp_nl_key_recovery.py`, a findings gate with controls).  SECURITY.md and SecurityProofs-7.md §11.10.3 updated.  Item 3 (the relation) moved to TODO #497.

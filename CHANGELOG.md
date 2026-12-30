@@ -2,6 +2,32 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.4.4] - 2026-12-30
+
+### Security — TODO #493: the ZKP-NL private key is recoverable from the public key
+
+An `hpks-zkp-nl` key is `A` private and `(B, y)` public, with `y` ONE step of NL-FSCX v1.
+z3 inverts that step from the public key alone in under 0.2 s at every width tested, 8 to
+256 bits, and any answer signs: the proof shows knowledge of a preimage, not of the key's
+`A`.  So anyone can forge `nl-zkboo` and `nl-zkbpp` signatures under any key, at any round
+count.  The rows were already demo-only and stay so; what changes is what they say.
+SECURITY.md's ZKBoo / ZKB++ and HPKS-ZKP-NL rows and SecurityProofs-7.md §11.10.3 now
+state the break, where they said only that rounds and preimage hardness are separate axes.
+
+This was measured, not taken from a paper: ePrint 2026/2235's null-branch attacks prompted
+the question.  The new findings gate `SecurityProofsCode/zkp_nl_key_recovery.py` runs it end
+to end: a 64-bit CLI key, its public key read back, the key solved, a private-key PEM
+written with the answer, and signatures at the default 219 rounds that the Python, C, Go
+and Java CLIs all accept under the original public key.  Its controls show that a wrong
+key does not satisfy the relation and its proof does not verify, that a `y` with no
+preimage is reported unsat, and that the forged signature does not verify another message;
+its z3 model is checked against the shipped function at every width.
+
+Nothing shipped changes.  Proving a multi-step relation instead, which changes every key
+and proof, is TODO #497.
+
+TODOs #494–#496 now say to reproduce a paper's claim before acting on it.
+
 ## [25.4.3] - 2026-12-30
 
 ### CI — TODO #492: package installs no longer time out on a slow mirror

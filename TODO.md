@@ -8,44 +8,6 @@
 
 New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
-### #493: The ZKP-NL private key falls to a SAT solver from the public key (security)
-
-**Problem.**  An `nl-zkboo` / `nl-zkbpp` / `hpks-zkp-nl` key is `A` private, `(B, y)`
-public, with `y = F_1(A, B)`: ONE step of NL-FSCX v1 (`zkp_nl_keygen`, SecurityProofs-7.md
-§11.10.3).  On 2026-12-30, z3 solved `F_1(a, B) = y` for an `a` that `zkp_nl_f1` accepts in
-12 of 12 trials at n = 32, 64, 128 and 256, in at most 0.11 s.  With that `a`, anyone signs
-under any honestly generated key, at any round count: a universal forgery that has nothing
-to do with soundness.  The test was prompted by ePrint 2026/2235 (null-branch witness
-attacks on in-the-head signatures: an easy-to-find witness for an honest public key).
-
-SECURITY.md's ZKBoo / ZKB++ and HPKS-ZKP-NL rows say only that the round count and "the
-hardness of the underlying preimage problem are independent axes".  Neither says the
-preimage problem is easy.  The rating (demo-only) does not change.
-
-**Scope of the result.**  The same solver returned `unknown` at 20 s for 2, 3, 4 and 6
-steps, at n = 64 and 256.  The production-track rows run 64 or 192 steps, and this test
-says nothing about them either way: a solver timing out is no security argument.
-
-**Fix.**
-1. **Document now:** both SECURITY.md rows and §11.10.3 state that the key is recoverable
-   from the public key at every width, with the measurement and a script.
-2. **Gate it:** add the solver run as a findings gate in `SecurityProofsCode/` (z3 is an
-   optional package there already), failing if the one-step inversion stops reproducing
-   at n = 256.  Measure, in the same script, the step count where the solver stops
-   finishing, and report it as a solver bound, not a security level.
-3. **Decide the relation:** either prove `F_1^r` (or v2/v3) for an `r` with an argument
-   behind it, which multiplies the AND gates and the proof size by `r` (§11.10.3: 255 AND
-   gates a step at n = 256), or keep one step and say the scheme demonstrates the proof
-   system only.  Changing the relation changes every key and proof, so it is a MAJOR bump
-   with a `MIGRATING.md` entry.
-
-**Tests:** the gate fires on the shipped keygen and passes on a relation it cannot solve
-in its budget; a negative control shows a wrong `y` is not "solved".
-
-**Version:** PATCH for items 1–2; item 3 per its choice.
-
-Status: **OPEN**
-
 ### #494: HCRED-KKW's seed tree: check it against 2026's MPC-in-the-head key recoveries (audit)
 
 **Problem.**  Three 2026 results recover MPC-in-the-head signing keys from one or a few
@@ -63,6 +25,12 @@ What the Python code shows (not yet checked in the other three ports):
   node position.  Children depend only on their parent, so the hidden leaf does not follow
   from its siblings (2608.09699's case), but an unsalted, position-free expansion is the
   multi-target exposure that SDitH and FAEST salt their trees against.
+
+**Reproduce before acting.**  The three papers are preprints, and their claims are the
+authors'.  Before any change rests on one, reproduce its mechanism on a toy instance (for
+2608.09699: compute a hidden leaf from an opened path in a tree built their way), or record
+that it did not reproduce.  Either way our tree is judged by our own test (item 1), not by
+analogy.
 
 **Fix.**
 1. Confirm, in all four ports, that the root is fresh per proof and per repetition, that
@@ -98,11 +66,20 @@ Status: **OPEN**
 
 The embedded targets (Arduino, ARM Thumb-2) are where a power trace is realistic.
 
-**Fix.**  Add both to §11.13 and SECURITY.md's Side-Channel Posture, per target: what
-leaks, what it gives (the key, in the Stern case above), and what would close it
-(shuffling or masking, as 2026/1462 and 2026/2591 report).  No code change in this item.
+**Test what can be tested; cite the rest as reported.**  The papers measured their own
+targets (an ML-DSA shuffler, HQC on a Cortex-M4); nothing here shows our code leaks the
+same way, and without a power setup that cannot be tested.  So:
+- the CONSEQUENCE is ours to prove: a script that takes one real `b = 0` round of a shipped
+  signature, is given its `π`, and recovers `e`, verified against the key (short form, long
+  form, HPKS-Ring); and a control where a wrong `π` gives no key;
+- the LEAK is stated as the papers' reported result on their devices, with "not measured
+  on our targets" beside it.
 
-**Tests:** `spec/check_docs_consistency.py`, `check_security_md.py`, `validate_katex.js` on
+**Fix.**  Add both to §11.13 and SECURITY.md's Side-Channel Posture, per target: what
+leaks (as reported), what it gives (demonstrated, above), and what would close it
+(shuffling or masking, as 2026/1462 and 2026/2591 report).  No change to shipped code.
+
+**Tests:** the key-from-`π` script as a findings gate; `spec/check_docs_consistency.py`, `check_security_md.py`, `validate_katex.js` on
 any math added.
 
 **Version:** PATCH; documentation only.
@@ -118,6 +95,12 @@ until `w` bits of a hash are zero, which costs a forger `2^w` extra per attempt.
 `R = ceil((128 − w) / log2(3/2))`: w = 16 gives 192 rounds, 27 fewer (12% smaller), for
 about 2^16 extra hashes per signature.
 
+**Verify the claim before relying on it.**  That grinding adds `w` bits against a forger
+is the paper's argument.  Reproduce it at a size where forging is feasible: a cheating
+prover against a toy Stern or ZKBoo instance at small R, with and without `w` bits of
+grinding, and check that its measured success falls by about `2^w` (SecurityProofs-7.md
+already runs a challenge-grinding cheat, §2.4b).  If it does not, stop here.
+
 **Fix.**
 1. Measure: signing time and size at w = 0, 8, 16, 24 in C, and a forger's cost model,
    in a SecurityProofs section.
@@ -131,5 +114,31 @@ about 2^16 extra hashes per signature.
 accept-control first); the soundness rate tables in `spec/` follow `w` as an expression.
 
 **Version:** PATCH for item 1; MAJOR if adopted.
+
+Status: **OPEN**
+
+### #497: ZKP-NL: prove a relation that is hard to invert (security, design)
+
+**Problem.**  TODO #493 showed the one-step relation `y = F_1(A, B)` falls to z3 in under a
+second at every width, so every `hpks-zkp-nl` key can be forged.  The proof systems
+(ZKBoo, ZKB++) are not at fault; the statement is.
+
+**Decide first, then build.**
+1. **Which relation.**  Candidates: `F_1^r` (v1) with `r` steps, the v2 or v3 round, or a
+   relation the suite already rests a production-track claim on.  For each, run
+   `zkp_nl_key_recovery.py`'s solver against it, and record the largest `r` it still
+   inverts, as a solver bound, not a security level.  Pick `r` from an argument
+   (SecurityProofs-4.md, -8.md), with the solver bound as a sanity check only.
+2. **What it costs.**  AND gates scale with `r` (255 a step at n = 256), and the proof with
+   them; ZKP-NL is already 920 KB at n = 256 and 219 rounds (§11.10.3).  If the cost is
+   out of reach, the alternative is to keep one step and state that `nl-zkboo` demonstrates
+   the proof system only, with no key security at all.
+3. **Build** (if chosen): new keys and proofs in all four ports, KAT rows, MIGRATING.md;
+   the gate's §3/§4 then expect the solver to FAIL on the new keys.
+
+**Tests:** the gate inverted: the new relation's keys are not recovered in the budget, with
+the one-step relation kept as its positive control.
+
+**Version:** MAJOR if the relation changes (every key and proof); PATCH if only documented.
 
 Status: **OPEN**
