@@ -32420,3 +32420,83 @@ passes in both runs with a cold and a warm cache.
 **Version:** PATCH; CI configuration and one checker only.
 
 Status: **DONE v25.4.3** — `.github/actions/apt-install` + `tools/ci_apt_install.sh`: the image's JDK 25, cached packages checked against apt's SHA-256, and the first mirror dropped after 5 minutes; Go left on apt (1.26.12 on the image, 1.26.8 in apt).  `tests/build/test_ci_apt.sh` shows the fallback against a 10 kB/s mirror.
+
+### #493: The ZKP-NL private key falls to a SAT solver from the public key (security)
+
+**Problem.**  An `nl-zkboo` / `nl-zkbpp` / `hpks-zkp-nl` key is `A` private, `(B, y)`
+public, with `y = F_1(A, B)`: ONE step of NL-FSCX v1 (`zkp_nl_keygen`, SecurityProofs-7.md
+§11.10.3).  On 2026-12-30, z3 solved `F_1(a, B) = y` for an `a` that `zkp_nl_f1` accepts in
+12 of 12 trials at n = 32, 64, 128 and 256, in at most 0.11 s.  With that `a`, anyone signs
+under any honestly generated key, at any round count: a universal forgery that has nothing
+to do with soundness.  The test was prompted by ePrint 2026/2235 (null-branch witness
+attacks on in-the-head signatures: an easy-to-find witness for an honest public key).
+
+SECURITY.md's ZKBoo / ZKB++ and HPKS-ZKP-NL rows say only that the round count and "the
+hardness of the underlying preimage problem are independent axes".  Neither says the
+preimage problem is easy.  The rating (demo-only) does not change.
+
+**Scope of the result.**  The same solver returned `unknown` at 20 s for 2, 3, 4 and 6
+steps, at n = 64 and 256.  The production-track rows run 64 or 192 steps, and this test
+says nothing about them either way: a solver timing out is no security argument.
+
+**Fix.**
+1. **Document now:** both SECURITY.md rows and §11.10.3 state that the key is recoverable
+   from the public key at every width, with the measurement and a script.
+2. **Gate it:** add the solver run as a findings gate in `SecurityProofsCode/` (z3 is an
+   optional package there already), failing if the one-step inversion stops reproducing
+   at n = 256.  Measure, in the same script, the step count where the solver stops
+   finishing, and report it as a solver bound, not a security level.
+3. **Decide the relation:** either prove `F_1^r` (or v2/v3) for an `r` with an argument
+   behind it, which multiplies the AND gates and the proof size by `r` (§11.10.3: 255 AND
+   gates a step at n = 256), or keep one step and say the scheme demonstrates the proof
+   system only.  Changing the relation changes every key and proof, so it is a MAJOR bump
+   with a `MIGRATING.md` entry.
+
+**Tests:** the gate fires on the shipped keygen and passes on a relation it cannot solve
+in its budget; a negative control shows a wrong `y` is not "solved".
+
+**Version:** PATCH for items 1–2; item 3 per its choice.
+
+Status: **DONE v25.4.4** — reproduced, not assumed: z3 recovers a working key from the public key in < 0.2 s at n = 8–256, and a forged signature verifies in all four CLIs (`SecurityProofsCode/zkp_nl_key_recovery.py`, a findings gate with controls).  SECURITY.md and SecurityProofs-7.md §11.10.3 updated.  Item 3 (the relation) moved to TODO #497.
+
+### #494: HCRED-KKW's seed tree: check it against 2026's MPC-in-the-head key recoveries (audit)
+
+**Problem.**  Three 2026 results recover MPC-in-the-head signing keys from one or a few
+signatures through seed handling rather than the proof system: MQOM v2 from an unsalted
+root expansion (ePrint 2026/1542), MQOM v2.1 from a correlated seed tree whose hidden leaf
+follows from the opened sibling path (arXiv 2608.09699), and SDitH v2 across signatures
+(ePrint 2026/1808).  HCRED-KKW opens all but one party through a binary seed tree
+(`_hcred_kkw_tree` / `_tree_open` / `_tree_recover` in Python, `hcred_kkw_tree` in C,
+`hcredKkwTree` in Go, `kkwTree` in Java).
+
+What the Python code shows (not yet checked in the other three ports):
+- each proof's root is fresh, `os.urandom(32)`, so the deterministic-root case of
+  2026/1542 does not apply as written;
+- a child is `HFSCX-256(tag ‖ parent)`, with no salt, no proof or execution index and no
+  node position.  Children depend only on their parent, so the hidden leaf does not follow
+  from its siblings (2608.09699's case), but an unsalted, position-free expansion is the
+  multi-target exposure that SDitH and FAEST salt their trees against.
+
+**Reproduce before acting.**  The three papers are preprints, and their claims are the
+authors'.  Before any change rests on one, reproduce its mechanism on a toy instance (for
+2608.09699: compute a hidden leaf from an opened path in a tree built their way), or record
+that it did not reproduce.  Either way our tree is judged by our own test (item 1), not by
+analogy.
+
+**Fix.**
+1. Confirm, in all four ports, that the root is fresh per proof and per repetition, that
+   no tree, tape or commitment input is reused across proofs, and that the opened path
+   determines nothing about the hidden leaf.
+2. Bind the expansion to a per-proof salt and the node position (salt ‖ level ‖ index ‖
+   parent), and state the multi-target bound it gives in SecurityProofs-7.md.  This
+   changes every proof (KAT/hcred_kkw.json is pinned): MAJOR, with a `MIGRATING.md` entry,
+   unless item 1 finds a reason to keep it.
+3. Do the same review for the ZKBoo tapes (`_zkp_nl_h(seed, b'tape')`).
+
+**Tests:** a cross-port check that two proofs of one statement share no root, node or
+tape; after item 2, re-captured KKW vectors verify in all four ports, and a tree built
+with another salt or position is refused.
+
+**Version:** PATCH if item 1 only; MAJOR with item 2.
+
+Status: **DONE v25.4.4** — reproduced first: with the shipped prover, two proofs sharing roots give up `s`, and a correlated toy tree gives up its hidden leaf (`SecurityProofsCode/kkw_seed_tree_audit.py`, a findings gate).  The shipped code exposes neither: every root, tape and seed is fresh (Python measured; C/Go/Java read), and the opened path never holds an ancestor of the hidden leaf.  Salt and position not added: 176.6 bits for 2^64 proofs at 32-octet seeds (SecurityProofs-7.md §11.10.11).

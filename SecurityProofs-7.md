@@ -114,6 +114,10 @@ where indices are taken mod 3.  One verifies $z_0 \oplus z_1 \oplus z_2 = x \wed
 
 **TODO #409 (v19.0.0).** Before v19.0.0 the shipped verifiers, in all four languages, did (a) for one bit of each gate byte and (c) over the tape and output share alone, and computed the hidden output in (d) but never used it: no output share was related to `y`, so a proof made from any `A` verified, at every round count, in every CLI.  Every bit of a view the verifier did not read could also be changed.  Steps (a)-(d) and the commitment and challenge in (3) and (4) are what v19.0.0 ships; the transcript layout is unchanged, and signatures made before it no longer verify.
 
+**The relation is not hard (TODO #493, v25.4.4).**  The statement is one step of NL-FSCX v1, and one step falls to an off-the-shelf SAT solver: z3 returns an `A'` with `F_1(A', B) = y` from the public `(B, y)` alone in under 0.2 s at n = 8, 16, 32, 64 and 256, and every answer checks against the shipped function.  `F_1` is not injective (SecurityProofs-4.md), so `A'` need not be the key's `A`, and it does not have to be: the proof shows knowledge of *a* preimage, so `A'` signs.  `SecurityProofsCode/zkp_nl_key_recovery.py` gates it end to end: a 64-bit key from the CLI, its public key read back, `A'` solved, a private-key PEM written with it, and `nl-zkboo` and `nl-zkbpp` signatures at the default 219 rounds that the Python, C, Go and Java CLIs accept under the original public key.  The soundness argument below is therefore not the binding one: it bounds a prover who knows no preimage, and finding one costs under a second.
+
+What the script does not show: anything about more steps.  Its information-only probe inverts 3 steps at n = 16 and 2 at n = 32 inside 5 s, and times out at 3 steps for n = 32; a solver timing out is a statement about the solver.  Moving the relation to many steps (or to v2/v3) multiplies the AND gates by the step count and is TODO #497.
+
 **Soundness.** A cheating prover without $A$ can prepare at most two consistent view-pairs out of three.  Soundness error per round: $2/3$.  For 128-bit soundness: $R = \lceil 128 / \log_2(3/2) \rceil = 219$ rounds — identical to the HPKS-Stern-F threshold (§11.8.4).
 
 **Empirical results** (`zkp_pqc_exploration.py §3`, $n=8$, $R=4$):
@@ -325,6 +329,20 @@ Total: $2n + (n/2)\lceil \log_2(n{+}1) \rceil$ multiplication gates (1664 at $n 
 - Prange 1962. *The Use of Information Sets in Decoding Cyclic Codes*. IRE Trans. IT-8, pp. 5–9.
 
 ---
+
+### 11.10.11 HCRED-KKW's seed tree against 2026's MPC-in-the-head key recoveries (TODO #494, v25.4.4)
+
+Three 2026 preprints recover MPC-in-the-head signing keys through seed handling, not through the proof system: MQOM v2 from an unsalted, repeatable root expansion (ePrint 2026/1542), MQOM v2.1 from a correlated seed tree whose hidden leaf follows from the opened path (arXiv 2608.09699), and SDitH v2 across signatures (ePrint 2026/1808).  Their claims were not taken on trust.  `SecurityProofsCode/kkw_seed_tree_audit.py` rebuilds each mechanism with this suite's own code, shows that it works, and then asks whether the shipped prover gives it anything to work with.
+
+| mechanism | reproduced | does the shipped code expose it? |
+|---|---|---|
+| correlated tree (2608.09699) | a toy tree whose right child is its left child XOR a constant gives up the hidden leaf from the opened path | **No.**  A child is HFSCX-256 of its parent under a tag, the opened path never contains an ancestor of the hidden leaf (checked for N = 2 to 64 and every hidden index), and the toy's rule recovers nothing.  A structure check, not a proof |
+| repeated root (2026/1542) | with the shipped `hcred_prove_kkw`, two proofs of one statement made with the same roots: an emulation online in one has its root revealed in the other, and `s` is recovered from `zin` minus the rebuilt input masks, matching the key | **No.**  Every root is a fresh 32-octet draw: in Python each draw is recorded and none repeats within or across proofs; in C `fread(roots[e], 1, KEYBYTES, urnd)` (`herradura.h` `hcred_prove_kkw`), in Go `rand.Read(root)` (`HcredProveKkw`), in Java `rng.nextBytes(root)` (`Hcred.proveKkw`), whose callers pass `new SecureRandom()`.  C, Go and Java were read, not run: no CLI reaches KKW in any port |
+| many proofs at once (the reason SDitH and FAEST salt their trees) | an unsalted, position-free expansion lets one guess be tested against every proof's hidden nodes | **Bounded.**  With 32-octet seeds, 2^64 proofs at the production (N, M) = (64, 343) give 2^79.4 targets and a 176.6-bit bound.  Adding a salt and node position would change every proof and pinned vector for no gain at that margin, so it is not done |
+
+The same freshness check covers the ZKBoo and ZKB++ tapes and seeds.  ZKB++'s seeds are 16 octets, which an amortised attack would bring to 54.6 bits over 2^64 proofs; it does not apply, because a ZKB++ commitment also covers the proof's own gate bits and output share, so a guess is tested against one proof at a time.  That is an argument, printed by the script, not a measured result.
+
+**What this establishes:** that the three mechanisms are real, that a repeated root would cost the credential key, and that the shipped Python prover does not repeat one.  **What it does not:** C, Go and Java at run time, and anything about the proof system's soundness.
 
 ### 11.11 Constant-Time Audit of Core Arithmetic Primitives (TODO #129)
 

@@ -2,6 +2,52 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.4.4] - 2026-12-30
+
+### Security — TODO #493: the ZKP-NL private key is recoverable from the public key
+
+An `hpks-zkp-nl` key is `A` private and `(B, y)` public, with `y` ONE step of NL-FSCX v1.
+z3 inverts that step from the public key alone in under 0.2 s at every width tested, 8 to
+256 bits, and any answer signs: the proof shows knowledge of a preimage, not of the key's
+`A`.  So anyone can forge `nl-zkboo` and `nl-zkbpp` signatures under any key, at any round
+count.  The rows were already demo-only and stay so; what changes is what they say.
+SECURITY.md's ZKBoo / ZKB++ and HPKS-ZKP-NL rows and SecurityProofs-7.md §11.10.3 now
+state the break, where they said only that rounds and preimage hardness are separate axes.
+
+This was measured, not taken from a paper: ePrint 2026/2235's null-branch attacks prompted
+the question.  The new findings gate `SecurityProofsCode/zkp_nl_key_recovery.py` runs it end
+to end: a 64-bit CLI key, its public key read back, the key solved, a private-key PEM
+written with the answer, and signatures at the default 219 rounds that the Python, C, Go
+and Java CLIs all accept under the original public key.  Its controls show that a wrong
+key does not satisfy the relation and its proof does not verify, that a `y` with no
+preimage is reported unsat, and that the forged signature does not verify another message;
+its z3 model is checked against the shipped function at every width.
+
+Nothing shipped changes.  Proving a multi-step relation instead, which changes every key
+and proof, is TODO #497.
+
+TODOs #494–#496 now say to reproduce a paper's claim before acting on it.
+
+### Security — TODO #494: HCRED-KKW's seed tree checked against 2026's key recoveries
+
+Three 2026 preprints recover MPC-in-the-head signing keys through seed handling: MQOM v2
+from a repeatable root, MQOM v2.1 from a correlated seed tree, SDitH v2 across signatures.
+The new findings gate `SecurityProofsCode/kkw_seed_tree_audit.py` reproduces each
+mechanism with this suite's own code before judging it.  With the shipped
+`hcred_prove_kkw`, two proofs that share their roots give up the credential key `s`; a
+correlated toy tree gives up its hidden leaf.  The shipped code exposes neither:
+
+- every KKW root, ZKBoo tape and ZKB++ seed is a fresh draw, and none repeats within or
+  across proofs (Python, measured; C, Go and Java, read at the lines SecurityProofs-7.md
+  §11.10.11 cites, since no CLI reaches KKW);
+- a child node is HFSCX-256 of its parent, and the opened path never holds an ancestor of
+  the hidden leaf, for every N up to 64 and every hidden index.
+
+The tree has no per-proof salt, so one guess can be tested against many proofs.  With
+32-octet seeds that leaves 176.6 bits for 2^64 proofs at the production parameters, so the
+salt that would change every proof and pinned vector is not added.  Nothing shipped
+changes.
+
 ## [25.4.3] - 2026-12-30
 
 ### CI — TODO #492: package installs no longer time out on a slow mirror

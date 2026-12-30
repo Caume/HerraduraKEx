@@ -577,6 +577,22 @@ SAMPLED_GATES = {
         "Fermat-number prime factors), and §1 fails only if all 8 --quick trials "
         "are undecided, 9.0e-37.  §2 returns the key under a fresh nonce only "
         "by a ~2^-256 coincidence.  §3 and §4 are deterministic"),
+    "kkw_seed_tree_audit.py": ("negligible", None,
+        "RESTS ON AN ARGUMENT.  §1 and §4 are deterministic.  §2 searches at "
+        "most 64 message pairs for two cut-and-choose subsets that differ; at "
+        "the demo (M, tau) = (8, 4) a pair is identical with probability 1/70, "
+        "so all 64 fail with probability 70^-64.  Its control fails only if two "
+        "fresh-root proofs give the key by coincidence, about 2^-(n log2 q).  "
+        "§3 fails only on a repeated os.urandom value: under 2^-100 for its "
+        "16-octet ZKB++ seeds at the draw counts it runs"),
+    "zkp_nl_key_recovery.py": ("negligible", None,
+        "RESTS ON AN ARGUMENT.  Its fresh draws are random keys; z3 decides each "
+        "one and every sat answer is checked against the shipped F_1, so a wrong "
+        "answer cannot pass.  The only false failure is a solver timeout, and "
+        "the observed maximum is 0.2 s at n = 256 against a 60 s limit, so the "
+        "separation, not a tail probability, is the binding consideration.  "
+        "The unsat control is built exhaustively at n = 8 and does not sample.  "
+        "§5's timings are printed, never gated"),
     "hpks_schnorr_z3.py": ("exact", None,
         "z3 decides each drawn instance outright; a random width-n instance is "
         "proved or refuted, never estimated"),
