@@ -12,6 +12,8 @@
 #               count; one 219-round C signature verified at the default floor
 #   hpks-ring   a two-member ring, 4x4
 #   hpke-stern  every CLI refuses enc --algo hpke-stern (retired by TODO #413)
+#   warning     the stderr warning names the key's own N, never sends an N = 2304
+#               key to --level 128, and reads the same in every CLI (TODO #488)
 #   hcred       a long-form issuer's credential, issued by every CLI and checked
 #               by every CLI's cred-verify
 #
@@ -83,14 +85,14 @@ accepts() {   # label, then the verify argv
     local label="$1"; shift
     local out rc
     out=$("$@" 2>&1) && rc=0 || rc=$?
-    if [ "$rc" -eq 0 ] && echo "$out" | grep -q "OK"; then pass "$label"
+    if [ "$rc" -eq 0 ] && grep -q "OK" <<<"$out"; then pass "$label"
     else fail "$label (rc=$rc): $out"; fi
 }
 rejects() {   # label, then the verify argv — must exit non-zero with no "OK"
     local label="$1"; shift
     local out rc
     out=$("$@" 2>&1) && rc=0 || rc=$?
-    if [ "$rc" -ne 0 ] && ! echo "$out" | grep -q "Signature OK\|Credential OK"; then pass "$label"
+    if [ "$rc" -ne 0 ] && ! grep -q "Signature OK\|Credential OK" <<<"$out"; then pass "$label"
     else fail "$label: expected a refusal (rc=$rc): $out"; fi
 }
 
@@ -122,8 +124,8 @@ for s in "${LANGS[@]}"; do
     t_ref=""
     for v in "${LANGS[@]}"; do
         out=$(${CLI[$v]} pkey --in "$TMP/k_$s.pem" --text 2>/dev/null)
-        if ! echo "$out" | grep -q "^level *: 128\$"; then fail "$s's key: $v's --text has no 'level : 128'"; continue; fi
-        if ! echo "$out" | grep -q "^n *: $N\$"; then fail "$s's key: $v's --text does not say n = $N"; continue; fi
+        if ! grep -q "^level *: 128\$" <<<"$out"; then fail "$s's key: $v's --text has no 'level : 128'"; continue; fi
+        if ! grep -q "^n *: $N\$" <<<"$out"; then fail "$s's key: $v's --text does not say n = $N"; continue; fi
         if [ -z "$t_ref" ]; then t_ref="$out"
         elif [ "$out" = "$t_ref" ]; then pass "$s's key: $v's --text matches"
         else fail "$s's key: $v's --text differs"; fi
@@ -269,6 +271,54 @@ for s in "${LANGS[@]}"; do
            --out "$TMP/x.pem" >/dev/null 2>&1 || [ -e "$TMP/x.pem" ]; then
         fail "hpke-stern enc accepted, or wrote output ($s)"; rm -f "$TMP/x.pem"
     else pass "hpke-stern enc refused at N = $N ($s)"; fi
+done
+
+# ── The stderr warning names the key's own width (TODO #488) ─────────────────
+# One line, built from the key's N: below 2304 it gives that width's estimate and
+# points at --level 128; at 2304 it must not send the user to the option they just
+# used.  Asserting that it is printed at all is the accept-control for the absence
+# check, and the N = 256 and 64 rows are the control that the pattern can match.
+${CLI[c]} genpkey --algo hpks-stern --bits 64 --out "$TMP/k64.pem" 2>/dev/null
+cp "$TMP/k_c.pem" "$TMP/k2304.pem"
+${CLI[c]} genpkey --algo hcred --out "$TMP/whc.pem" 2>/dev/null
+for n in 64 256 2304; do
+    ${CLI[c]} pkey --in "$TMP/k$n.pem" --pubout --out "$TMP/w${n}_pub.pem" 2>/dev/null
+    ${CLI[c]} sign --algo hpks-stern --key "$TMP/k$n.pem" --in "$TMP/msg.bin" --rounds 4 \
+        --out "$TMP/w${n}_sig.pem" 2>/dev/null
+    w_ref=""
+    for s in "${LANGS[@]}"; do
+        for op in genpkey genpkey-hpke sign ring verify cred-issue; do
+            case $op in
+                genpkey)      set -- genpkey --algo hpks-stern --bits $n --out "$TMP/w.pem" ;;
+                genpkey-hpke) set -- genpkey --algo hpke-stern --bits $n --out "$TMP/w.pem" ;;
+                sign)    set -- sign --algo hpks-stern --key "$TMP/k$n.pem" --in "$TMP/msg.bin" \
+                             --rounds 4 --out "$TMP/w.pem" ;;
+                ring)    set -- sign --algo hpks-ring --key "$TMP/k$n.pem" \
+                             --ring "$TMP/w${n}_pub.pem,$TMP/w${n}_pub2.pem" --in "$TMP/msg.bin" \
+                             --rounds 4 --out "$TMP/w.pem"
+                         [ -e "$TMP/w${n}_pub2.pem" ] || {
+                             ${CLI[c]} genpkey --algo hpks-stern --bits $n --out "$TMP/w2.pem" 2>/dev/null
+                             ${CLI[c]} pkey --in "$TMP/w2.pem" --pubout --out "$TMP/w${n}_pub2.pem" 2>/dev/null; } ;;
+                verify)  set -- verify --algo hpks-stern --pubkey "$TMP/w${n}_pub.pem" \
+                             --in "$TMP/msg.bin" --sig "$TMP/w${n}_sig.pem" --min-rounds 4 ;;
+                cred-issue) set -- cred-issue --our "$TMP/k$n.pem" --in "$TMP/whc.pem" \
+                             --rounds 4 --out "$TMP/w.pem" ;;
+            esac
+            what="warning at N = $n, $op ($s)"
+            ${CLI[$s]} "$@" >/dev/null 2>"$TMP/w.err" || { fail "$what: the command failed: $(cat "$TMP/w.err")"; continue; }
+            w=$(grep '^WARNING: Stern-F' "$TMP/w.err" || true)
+            [ -n "$w_ref" ] || w_ref="$w"
+            if [ "$(grep -c '^WARNING: Stern-F' "$TMP/w.err" || true)" -ne 1 ]; then
+                fail "$what: expected one Stern-F warning, got: $(cat "$TMP/w.err")"
+            elif [[ "$w" != *"at N=$n is "* ]]; then fail "$what: does not name N=$n: $w"
+            elif [ $n -eq 2304 ] && grep -q -e '--level 128' "$TMP/w.err"; then
+                fail "$what: sends a 128-bit key to --level 128"
+            elif [ $n -ne 2304 ] && [[ "$w" != *"--level 128"* ]]; then
+                fail "$what: does not point at --level 128: $w"
+            elif [ "$w" != "$w_ref" ]; then fail "$what: worded differently: $w"
+            else pass "$what"; fi
+        done
+    done
 done
 
 # ── hcred: a long-form issuer ─────────────────────────────────────────────────

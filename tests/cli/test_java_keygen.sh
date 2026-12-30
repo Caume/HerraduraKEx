@@ -42,9 +42,9 @@ done
 
 # ── pkey --text: sanity-check field presence and hex width ─────────────────
 TEXT_OUT=$($CLI pkey --in "$TMP/hpks.pem" --text)
-if echo "$TEXT_OUT" | grep -q "^algorithm : hpks$" \
-    && echo "$TEXT_OUT" | grep -qE "^private   : [0-9a-f]{64}$" \
-    && echo "$TEXT_OUT" | grep -qE "^public    : [0-9a-f]{64}$"; then
+if grep -q "^algorithm : hpks$" <<<"$TEXT_OUT" \
+    && grep -qE "^private   : [0-9a-f]{64}$" <<<"$TEXT_OUT" \
+    && grep -qE "^public    : [0-9a-f]{64}$" <<<"$TEXT_OUT"; then
     echo "PASS pkey --text hpks"
     PASS=$((PASS+1))
 else

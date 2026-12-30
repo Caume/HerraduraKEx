@@ -216,14 +216,14 @@ for lang in "${LANGS[@]}"; do
         for t in ${accepts//,/ }; do
             [ "$t" = "$home" ] && continue
             run_cell "$lang" "$argv" "$(keyfile "$t" "$role")"
-            if echo "$OUT" | grep -q "wrong key type"; then fail "$id: family key $t refused: $OUT"
+            if grep -q "wrong key type" <<<"$OUT"; then fail "$id: family key $t refused: $OUT"
             else pass "$id: family key $t not refused by the label check"; fi
         done
         # TODO #397: the home key's envelope, refused by name (private slots)
         if [ "$role" = priv ] || [ "$other" = "" ]; then
             if [ -f "$F/${home}_enc.pem" ]; then
                 run_cell "$lang" "$argv" "$F/${home}_enc.pem"
-                if [ "$RC" -ne 0 ] && echo "$OUT" | grep -qF \
+                if [ "$RC" -ne 0 ] && grep -qF <<<"$OUT" \
                     "$TMP/w/k.pem is a passphrase-encrypted private key; decrypt it first with \`pkey --decrypt --passphrase ... --in $TMP/w/k.pem --out plain.pem\`"; then
                     pass "$id: encrypted $home key refused by name"
                 else fail "$id: encrypted $home key not refused by name (rc=$RC): $(echo "$OUT" | head -2)"; fi
@@ -240,7 +240,7 @@ for lang in "${LANGS[@]}"; do
             [ -n "$t" ] && [ -n "$rr" ] || continue
             src=$(keyfile "$t" "$rr"); [ -n "$src" ] || continue
             run_cell "$lang" "$argv" "$src"
-            if [ "$RC" -ne 0 ] && echo "$OUT" | grep -q "wrong key type: $flag holds"; then
+            if [ "$RC" -ne 0 ] && grep -q "wrong key type: $flag holds" <<<"$OUT"; then
                 pass "$id: $t $rr key refused"
             else fail "$id: $t $rr key not refused by the label check (rc=$RC): $(echo "$OUT" | head -2)"; fi
         done

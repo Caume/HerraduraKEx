@@ -26,7 +26,7 @@ LIBS="src/arduino/libraries"
 if ! command -v arduino-cli >/dev/null 2>&1; then
     echo "check_arduino_cli: arduino-cli not found; nothing checked" >&2; exit 2
 fi
-if ! arduino-cli core list 2>/dev/null | grep -q '^arduino:avr '; then
+if ! grep -q '^arduino:avr ' < <(arduino-cli core list 2>/dev/null); then
     echo "check_arduino_cli: the arduino:avr core is not installed" \
          "(arduino-cli core install arduino:avr); nothing checked" >&2; exit 2
 fi

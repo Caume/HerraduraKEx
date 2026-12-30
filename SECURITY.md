@@ -263,11 +263,11 @@ Please report suspected vulnerabilities privately using
 (repository **Security** tab → **Report a vulnerability**), rather than opening a public
 issue. This applies to implementation bugs (e.g. missing input validation, timing leaks,
 memory-safety issues) as well as cryptographic weaknesses not already documented in
-`SecurityProofs-1.md` through `-7.md`.
+`SecurityProofs-1.md` through `-10.md`.
 
 Please include:
 
-- Affected protocol(s) and language implementation(s) (C / Go / Python / assembly / Arduino).
+- Affected protocol(s) and language implementation(s) (C / Go / Python / Java / assembly / Arduino).
 - Steps to reproduce, or a minimal proof-of-concept.
 - Your assessment of impact, if known.
 

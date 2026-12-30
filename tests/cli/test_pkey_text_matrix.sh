@@ -161,7 +161,7 @@ for a in "${ALGOS[@]}"; do
         k="$TMP/${c}_$a.pem"; [ -s "$k" ] || continue
         out=$(${CLI[$c]} pkey --in "$k" --text 2>/dev/null)
         if [ -z "$row" ]; then
-            if printf '%s\n' "$out" | grep -q '^level  *:\|^security  *:'; then
+            if grep -q '^level  *:\|^security  *:' <<<"$out"; then
                 fail "pkey --text $a ($c): parameter lines on a key no row describes"
             else pass; fi
             continue

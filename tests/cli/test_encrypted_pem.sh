@@ -44,7 +44,7 @@ PASSPHRASE="correct horse battery staple"
 # ── Basic encrypt / decrypt round-trip (hkex-gf) ────────────────────────────
 $CLI genpkey --algo hkex-gf --passphrase "$PASSPHRASE" --out "$TMP/enc_gf.pem"
 
-if head -1 "$TMP/enc_gf.pem" | grep -q 'BEGIN HERRADURA ENCRYPTED PRIVATE KEY'; then
+if grep -q 'BEGIN HERRADURA ENCRYPTED PRIVATE KEY' < <(head -1 "$TMP/enc_gf.pem"); then
     check "encrypted PEM has distinct label" "ok"
 else
     check "encrypted PEM has distinct label" "unexpected label: $(head -1 "$TMP/enc_gf.pem")"
@@ -55,7 +55,7 @@ check_fail "direct use of encrypted PEM without --decrypt" \
 
 $CLI pkey --decrypt --in "$TMP/enc_gf.pem" --passphrase "$PASSPHRASE" --out "$TMP/plain_gf.pem"
 $CLI genpkey --algo hkex-gf --out "$TMP/plain_gf_direct.pem"   # cleartext reference for label check
-if head -1 "$TMP/plain_gf.pem" | grep -q 'BEGIN HERRADURA HKEX-GF PRIVATE KEY'; then
+if grep -q 'BEGIN HERRADURA HKEX-GF PRIVATE KEY' < <(head -1 "$TMP/plain_gf.pem"); then
     check "decrypted PEM has original cleartext label" "ok"
 else
     check "decrypted PEM has original cleartext label" "unexpected label: $(head -1 "$TMP/plain_gf.pem")"
@@ -63,7 +63,7 @@ fi
 
 # Decrypted key must work normally with any other subcommand.
 $CLI pkey --pubout --in "$TMP/plain_gf.pem" --out "$TMP/pub_gf.pem"
-if [ -s "$TMP/pub_gf.pem" ] && head -1 "$TMP/pub_gf.pem" | grep -q 'BEGIN HERRADURA HKEX-GF PUBLIC KEY'; then
+if [ -s "$TMP/pub_gf.pem" ] && grep -q 'BEGIN HERRADURA HKEX-GF PUBLIC KEY' < <(head -1 "$TMP/pub_gf.pem"); then
     check "decrypted key usable with pkey --pubout" "ok"
 else
     check "decrypted key usable with pkey --pubout" "pubout did not produce a valid public key PEM"
@@ -86,7 +86,7 @@ fi
 
 # ── Cleartext genpkey (no --passphrase) is unaffected ───────────────────────
 $CLI genpkey --algo hkex-gf --out "$TMP/plain_default.pem"
-if head -1 "$TMP/plain_default.pem" | grep -q 'BEGIN HERRADURA HKEX-GF PRIVATE KEY'; then
+if grep -q 'BEGIN HERRADURA HKEX-GF PRIVATE KEY' < <(head -1 "$TMP/plain_default.pem"); then
     check "default genpkey (no --passphrase) still produces cleartext PEM" "ok"
 else
     check "default genpkey (no --passphrase) still produces cleartext PEM" "unexpected label"

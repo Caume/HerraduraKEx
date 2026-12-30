@@ -67,7 +67,7 @@ for a in $ALGOS; do
                 --passphrase "$PHRASE" --kdf-iterations "$ITER" >/dev/null 2>"$TMP/err"; then
             fail "[$w] pkey --encrypt refused a $a key: $(tail -n1 "$TMP/err")"; continue
         fi
-        if head -1 "$env" | grep -q 'BEGIN HERRADURA ENCRYPTED PRIVATE KEY' \
+        if grep -q 'BEGIN HERRADURA ENCRYPTED PRIVATE KEY' < <(head -1 "$env") \
            && ! grep -q 'BEGIN HERRADURA [A-Z0-9 -]* PRIVATE KEY' <(grep -v ENCRYPTED "$env"); then
             :
         else

@@ -2199,11 +2199,22 @@ def _r3(nbits):
     return 5 * nbits // 8
 _STERN_ALGOS        = {'hpks-stern', 'hpke-stern'}
 
-_STERN_DEMO_WARNING = (
-    "WARNING: Stern-F at N=256 provides only ~24-38 bits of security "
-    "(demo parameters); the 128-bit set is N=2304 (genpkey --level 128). "
-    "Do not use for production."
-)
+
+def _stern_demo_warning(n):
+    """TODO #488: Stern-F's stderr warning, built from the key's own N and the
+    key_parameter_sets table; the same words in all four CLIs."""
+    rows = [r for r in _PARAM_SETS if r[0] == 'hpks-stern']
+    n128 = next(r[1] for r in rows if r[2] == '128')
+    if n >= n128:
+        msg = (f"WARNING: Stern-F at N={n} is the 128-bit parameter set, but the "
+               "implementation is demo-only (its secret-dependent steps are not all "
+               "constant-time). Do not use for production.")
+    else:
+        sec = next((r[5] for r in rows if r[1] == n), 'not estimated')
+        msg = (f"WARNING: Stern-F at N={n} is a demonstration parameter set "
+               f"(estimated security: {sec}); the 128-bit set is N={n128} "
+               "(genpkey --level 128). Do not use for production.")
+    print(msg, file=sys.stderr)
 
 
 def _encode_classical_privkey(priv_int, pub_int, nbits, algo):
@@ -3603,7 +3614,7 @@ def cmd_genpkey(args):
         pem_out = _encode_rnl_privkey(s, m_blind, n, n_a)
 
     elif algo in _STERN_ALGOS:
-        print(_STERN_DEMO_WARNING, file=sys.stderr)
+        _stern_demo_warning(bits)
         if _stern_long(bits):
             seed, e_int, syn = _suite_mod.stern_l_keygen(bits)
         else:
@@ -4515,8 +4526,8 @@ def cmd_sign(args):
         _write_file(args.out, _encode_schnorr_sig(s, R.uint, e.uint, nbits))
 
     elif algo == 'hpks-stern':
-        print(_STERN_DEMO_WARNING, file=sys.stderr)
         e_int, seed_int, n = our_ints
+        _stern_demo_warning(n)
         msg    = _stern_msg(in_bytes, n)
         rounds = args.rounds if args.rounds is not None else _STERN_CLI_ROUNDS
         if _stern_long(n):
@@ -4528,12 +4539,12 @@ def cmd_sign(args):
         _write_file(args.out, _pack_stern_sig(sig, n))
 
     elif algo == 'hpks-ring':
-        print(_STERN_DEMO_WARNING, file=sys.stderr)
         if our_algo != 'hpks-stern':
             sys.exit(f"hpks-ring sign: signer key must be hpks-stern, got {our_algo!r}")
         if not getattr(args, 'ring', None):
             sys.exit("hpks-ring sign: --ring (comma-separated member public keys) required")
         e_int, seed_int, n = our_ints
+        _stern_demo_warning(n)
         ring_keys, ring_n = _load_ring_pubkeys(args.ring)
         if ring_n != n:
             sys.exit(f"hpks-ring sign: signer n={n} != ring n={ring_n}")
@@ -4928,8 +4939,8 @@ def cmd_verify(args):
         sys.exit(0)
 
     elif algo == 'hpks-stern':
-        print(_STERN_DEMO_WARNING, file=sys.stderr)
         syn_int, seed_int, n = their_ints
+        _stern_demo_warning(n)
         seed = _stern_seed(seed_int, n)
         msg  = _stern_msg(in_bytes, n)
         commits, challenges, responses, _n = _unpack_stern_sig(sig_path)
@@ -5535,7 +5546,7 @@ def cmd_cred_issue(args):
     issuer_syn  = _stern_syn(seed_int, e_int, issuer_n)
 
     rounds = args.rounds if args.rounds is not None else _HCRED_SIGN_ROUNDS
-    print(_STERN_DEMO_WARNING, file=sys.stderr)
+    _stern_demo_warning(issuer_n)
     cred_sig = hcred_issue(m, C, seed_H, syndr, n,
                            e_int, issuer_seed, issuer_syn,
                            issuer_n=issuer_n, rounds=rounds)

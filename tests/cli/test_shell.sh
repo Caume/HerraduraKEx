@@ -182,7 +182,7 @@ EOF
     echo "$rc" > "$TMP/$name.rc"
 }
 plain() { python3 -c 'import re,sys; sys.stdout.write(re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x01\x02\r]", "", open(sys.argv[1], encoding="utf-8", errors="replace").read()))' "$1"; }
-has()   { plain "$TMP/$1.out" | grep -qF -- "$2"; }
+has()   { grep -qF -- "$2" < <(plain "$TMP/$1.out"); }
 P='herradura'          # every prompt starts with it and ends with "› "
 
 W="$TMP/w"; mkdir -p "$W"
@@ -230,15 +230,15 @@ check $? "the typed passphrase reaches the action intact"
 "${CLI[@]}" pkey --decrypt --passphrase-file <(printf 'PromptSecret3\n') --in "$W/e.pem" --out "$W/e.plain" 2>/dev/null
 check $? "the prompted passphrase is the one the key was encrypted under"
 ! has main "PromptSecret3"; check $? "a prompted passphrase is never echoed to the terminal"
-grep '↳' <(plain "$TMP/main.out") | grep -q 'genpkey --passphrase-file - --kdf-iterations 7 --out f.pem --algo hpks'
+grep -q 'genpkey --passphrase-file - --kdf-iterations 7 --out f.pem --algo hpks' < <(grep '↳' <(plain "$TMP/main.out"))
 check $? "the equivalent command shows --passphrase-file - in place of a typed secret"
-! grep '↳' <(plain "$TMP/main.out") | grep -q InlineSecret2
+! grep -q InlineSecret2 < <(grep '↳' <(plain "$TMP/main.out"))
 check $? "the equivalent command never shows the typed secret"
 grep -q InlineMarker "$HIST"; check $? "control: a non-secret line from the same session is in the history"
 ! grep -q -e InlineSecret2 -e PromptSecret3 -e 4242 "$HIST"
 check $? "no secret reaches the history file"
-[ -s "$W/g.pem" ] && grep '↳' <(plain "$TMP/main.out") | grep -q 'genpkey --passphrase-file - --kdf-iterations 7 --out g.pem' \
-    && ! grep '↳' <(plain "$TMP/main.out") | grep -q 4242
+[ -s "$W/g.pem" ] && grep -q 'genpkey --passphrase-file - --kdf-iterations 7 --out g.pem' < <(grep '↳' <(plain "$TMP/main.out")) \
+    && ! grep -q 4242 < <(grep '↳' <(plain "$TMP/main.out"))
 check $? "a secret argparse takes although it starts with '-' (-4242) is masked too"
 [ "$(stat -c %a "$HIST")" = 600 ]; check $? "the history file is narrowed to 0600"
 
@@ -256,14 +256,14 @@ session guide "$W" "{\"HERRADURA_HISTORY\": \"$TMP/h2\", \"TERM\": \"xterm\", \"
     "(number or name, empty cancels): |\n" \
     "› |\x04"
 [ "$(cat "$TMP/guide.rc")" = 0 ]; check $? "guided session ran, Ctrl-D exits 0"
-plain "$TMP/guide.out" | grep -F -- "--key" | grep -q "fits: a.pem"
+grep -q "fits: a.pem" < <(plain "$TMP/guide.out" | grep -F -- "--key")
 check $? "guided --key offers the private key that fits"
-! plain "$TMP/guide.out" | grep -F -- "fits:" | grep -q "one.pub"
+! grep -q "one.pub" < <(plain "$TMP/guide.out" | grep -F -- "fits:")
 check $? "guided --key does not offer a public key"
 has guide "cancelled; nothing ran"; check $? "an empty guided answer cancels without running"
 has guide "genpkey --algo hpks-wots"; check $? "Tab completes the subcommand and its --algo tag"
 has guide "/algo -"; check $? "Tab completes a slash command"
-plain "$TMP/guide.out" | grep -qE '[0-9]+\) hpks '; check $? "guided --algo lists the parser's choices, numbered"
+grep -qE '[0-9]+\) hpks ' < <(plain "$TMP/guide.out"); check $? "guided --algo lists the parser's choices, numbered"
 
 # ── 4. one-time state and overwrites ───────────────────────────────────────
 printf 'nonce-bytes\n' > "$W/n.pem"; printf 'old\n' > "$W/old.dg"
@@ -298,17 +298,17 @@ for t in true 256 16 none narrow; do
         "› |verify --algo hpks --pubkey one.pub --in m.txt --sig sh.sig\n" "› |/exit\n"
 done
 o() { cat "$TMP/look_$1.out"; }
-o true | grep -q $'\e\[38;2;' && ! o true | grep -q $'\e\[38;5;'
+grep -q $'\e\[38;2;' < <(o true) && ! grep -q $'\e\[38;5;' < <(o true)
 check $? "truecolor tier: 38;2 colours only"
-o 256 | grep -q $'\e\[38;5;' && ! o 256 | grep -q $'\e\[38;2;'
+grep -q $'\e\[38;5;' < <(o 256) && ! grep -q $'\e\[38;2;' < <(o 256)
 check $? "256 tier: 38;5 colours only"
-o 16 | grep -qE $'\e\[(3[0-7]|9[0-7])m' && ! o 16 | grep -qE $'\e\[38;[25];'
+grep -qE $'\e\[(3[0-7]|9[0-7])m' < <(o 16) && ! grep -qE $'\e\[38;[25];' < <(o 16)
 check $? "16 tier: basic colours only"
-! o none | grep -qE $'\e\[[0-9;]*m'; check $? "NO_COLOR: no colour escape at all"
+! grep -qE $'\e\[[0-9;]*m' < <(o none); check $? "NO_COLOR: no colour escape at all"
 has look_true "█▀█ ▄▀█"; check $? "logo: the wordmark on a wide colour terminal"
-has look_none "Herradura v" && ! o none | grep -qF "█"; check $? "logo: one-line banner under NO_COLOR"
-has look_narrow "Herradura v" && ! o narrow | grep -qF "█"; check $? "logo: one-line banner below 45 columns"
-o true | grep -q $'\e\[38;2;34;211;238mSignature OK'; check $? "the verdict keeps its text and takes the success colour"
+has look_none "Herradura v" && ! grep -qF "█" < <(o none); check $? "logo: one-line banner under NO_COLOR"
+has look_narrow "Herradura v" && ! grep -qF "█" < <(o narrow); check $? "logo: one-line banner below 45 columns"
+grep -q $'\e\[38;2;34;211;238mSignature OK' < <(o true); check $? "the verdict keeps its text and takes the success colour"
 
 # ── 6. bare launch and refusals ────────────────────────────────────────────
 session bare "$W" "{\"HERRADURA_HISTORY\": \"$TMP/h5\"}" 100 "› |/exit\n"
@@ -418,11 +418,11 @@ session esc "$W2" "{\"HERRADURA_HISTORY\": \"$TMP/h9b\", \"NO_COLOR\": \"1\", \"
 [ "$(cat "$TMP/esc.rc")" = 0 ]; check $? "the session with crafted names and labels ran every step"
 ! grep -qa $'\033]0;pwned' "$TMP/esc.out"
 check $? "no crafted OSC sequence (label or file name) reaches the terminal"
-plain "$TMP/esc.out" | grep -qF 'n\x1b]0;pwnedName\x07.pem'
+grep -qF 'n\x1b]0;pwnedName\x07.pem' < <(plain "$TMP/esc.out")
 check $? "/keys shows a file name's control bytes as \\xNN"
-plain "$TMP/esc.out" | grep -E '^  evil\.pub ' | grep -qF '(not a PEM)'
+grep -qF '(not a PEM)' < <(plain "$TMP/esc.out" | grep -E '^  evil\.pub ')
 check $? "/keys lists a label holding control bytes as (not a PEM)"
-plain "$TMP/esc.out" | grep -E '^  good\.pub ' | grep -qF 'HERRADURA HPKS PUBLIC KEY'
+grep -qF 'HERRADURA HPKS PUBLIC KEY' < <(plain "$TMP/esc.out" | grep -E '^  good\.pub ')
 check $? "accept-control: /keys still lists a genuine key's label"
 
 # ── 9c. the history file: narrowed first, never through a link, no HOME ───
@@ -439,7 +439,7 @@ session hwide "$W" "{\"HERRADURA_HISTORY\": \"$HW\", \"NO_COLOR\": \"1\", \"_arg
 [ "$(cat "$TMP/hwide.rc")" = 0 ]; check $? "the wide-history session ran every step"
 [ "$(head -n 1 "$TMP/hwide.out.modes" 2>/dev/null)" = 600 ]
 check $? "a 0644 history file is 0600 while the shell runs, before its first save"
-plain "$TMP/hwide.out" | grep -qF OldWideLine
+grep -qF OldWideLine < <(plain "$TMP/hwide.out")
 check $? "accept-control: the narrowed history file was read"
 grep -qF '/algo hpks' "$HW" && [ "$(stat -c %a "$HW")" = 600 ]
 check $? "accept-control: the session's lines are saved to it, still 0600"
@@ -455,9 +455,9 @@ session hlink "$W" "{\"HERRADURA_HISTORY\": \"$TMP/h_link\", \"NO_COLOR\": \"1\"
 check $? "a symlinked history file leaves its target's mode alone"
 [ "$(cat "$HT")" = TargetLine ]
 check $? "a symlinked history file's target is not written"
-! plain "$TMP/hlink.out" | grep -qF TargetLine
+! grep -qF TargetLine < <(plain "$TMP/hlink.out")
 check $? "a symlinked history file is not read"
-plain "$TMP/hlink.out" | grep -qF "h_link is a symbolic link: history is kept for this session only"
+grep -qF "h_link is a symbolic link: history is kept for this session only" < <(plain "$TMP/hlink.out")
 check $? "a symlinked history file is reported once at start"
 [ "$(plain "$TMP/hlink.out" | grep -cF 'is a symbolic link')" = 1 ]
 check $? "the symlink notice is said once, not per line"
@@ -470,7 +470,7 @@ session nohome "$NH" "{\"HOME\": null, \"HERRADURA_HISTORY\": null, \"NO_COLOR\"
 [ "$(cat "$TMP/nohome.rc")" = 0 ]; check $? "the HOME-unset session ran every step"
 [ -z "$(ls -A "$NH")" ]
 check $? "with HOME unset no history file is created in the working directory"
-plain "$TMP/nohome.out" | grep -qE '^  \/algo hpks$'
+grep -qE '^  \/algo hpks$' < <(plain "$TMP/nohome.out")
 check $? "accept-control: with HOME unset the session's own history still works"
 
 # ── 10. the transcript every shell must print the same (TODO #471) ─────────

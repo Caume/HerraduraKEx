@@ -3978,7 +3978,8 @@ PRIMITIVES = {
         "c": r"static int hcred_verify_kkw\(",
         "go": r"func HcredVerifyKkw\(",
         "python": r"^def hcred_verify_kkw\(",
-        "java": r"public static boolean verifyKkw\(",
+        # the form that takes n (TODO #490); the other is its n = 256 wrapper
+        "java": r"public static boolean verifyKkw\([^)]*HcredKkwProof proof, int n, byte\[\] msgBytes\)",
     },
     # The next three entries are TODO #261's first pass at extending the
     # manifest beyond its hcred-kkw seed (SecurityProofs-*.md's 78.x

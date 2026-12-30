@@ -512,11 +512,9 @@ public final class KatVerify {
     // reject each tampered variant.  Every KKW bug that has actually shipped was
     // a reader disagreement about a byte layout, which is exactly this.
     //
-    // Only the n256 set is consumable: Hcred.N is a compile-time constant of
-    // 256, as herradura.h's HCRED_N is, while Python and Go take the width as a
-    // runtime argument and demo at 32.  That asymmetry is a TODO #266 finding
-    // in its own right -- the four implementations have never proved the same
-    // statement size.
+    // Every set in the file is consumed, at its own n (TODO #490).  Until then
+    // only n256 was: Hcred.verifyKkw was fixed at 256, as herradura.h's KKW
+    // code still is (HCRED_N).
     //
     // The flat regex parser above cannot read this file: it is nested (the
     // online proofs carry an array of path arrays), so this section uses the
@@ -616,14 +614,23 @@ public final class KatVerify {
     }
 
     private static int verifyKkw(String text) {
-        Map<String, Object> root = obj(Json.parse(text));
-        Map<String, Object> sets = obj(root.get("sets"));
-        Map<String, Object> set = obj(sets.get("n256"));
-        if (set == null) {
-            System.out.println("FAIL hcred_kkw: set \"n256\" missing — Java is "
-                    + "compiled for n=256 only and cannot consume the n32 set");
-            return 1;
+        Map<String, Object> sets = obj(obj(Json.parse(text)).get("sets"));
+        int fails = 0;
+        // The two sets Go requires; a missing one is a failure, never a skip.
+        for (String name : new String[] {"n256", "n32"}) {
+            if (sets == null || !sets.containsKey(name)) {
+                System.out.println("FAIL hcred_kkw: set \"" + name + "\" missing");
+                fails++;
+            }
         }
+        if (sets == null) return fails;
+        for (Map.Entry<String, Object> e : sets.entrySet())
+            fails += verifyKkwSet("hcred_kkw[" + e.getKey() + "]", obj(e.getValue()));
+        return fails;
+    }
+
+    private static int verifyKkwSet(String name, Map<String, Object> set) {
+        int n = jint(obj(set.get("params")).get("n"));
         Map<String, Object> st = obj(set.get("statement"));
         int[] mPoly = unpackVec((String) st.get("m_poly"));
         int[] cPoly = unpackVec((String) st.get("C_poly"));
@@ -632,10 +639,10 @@ public final class KatVerify {
         byte[] msg = unhexBytes((String) st.get("msg"));
 
         int fails = 0;
-        if (Hcred.verifyKkw(mPoly, cPoly, seedH, y, buildKkwProof(set, null), msg)) {
-            System.out.println("PASS hcred_kkw[n256] (Java accepts the pinned Python transcript)");
+        if (Hcred.verifyKkw(mPoly, cPoly, seedH, y, buildKkwProof(set, null), n, msg)) {
+            System.out.println("PASS " + name + " (Java accepts the pinned Python transcript, n=" + n + ")");
         } else {
-            System.out.println("FAIL hcred_kkw[n256]: Java REJECTS the pinned Python "
+            System.out.println("FAIL " + name + ": Java REJECTS the pinned Python "
                     + "transcript — the implementations disagree on the wire format");
             fails++;
         }
@@ -650,13 +657,13 @@ public final class KatVerify {
                 tmsg = java.util.Arrays.copyOf(msg, msg.length + 1);
                 tmsg[msg.length] = '!';
             }
-            if (Hcred.verifyKkw(mPoly, cPoly, seedH, y, buildKkwProof(set, apply), tmsg)) {
-                System.out.println("FAIL hcred_kkw[n256] tamper \"" + tc.get("name") + "\" ACCEPTED");
+            if (Hcred.verifyKkw(mPoly, cPoly, seedH, y, buildKkwProof(set, apply), n, tmsg)) {
+                System.out.println("FAIL " + name + " tamper \"" + tc.get("name") + "\" ACCEPTED");
                 fails++;
             }
         }
         if (fails == 0)
-            System.out.println("PASS hcred_kkw[n256] tamper (" + tamper.size() + "/"
+            System.out.println("PASS " + name + " tamper (" + tamper.size() + "/"
                     + tamper.size() + " rejected)");
         return fails;
     }

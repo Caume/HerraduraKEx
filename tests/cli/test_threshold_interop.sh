@@ -79,14 +79,14 @@ nargs_threshold_sign() {
 
 verify_all() {
   local label="$1"
-  $PY verify --algo hpks-t --pubkey "$GROUP" --in "$MSG" --sig "$TMPDIR/result_sig.pem" | grep -q "Signature OK" \
+  { _po=$($PY verify --algo hpks-t --pubkey "$GROUP" --in "$MSG" --sig "$TMPDIR/result_sig.pem") && grep -q "Signature OK" <<<"$_po"; } \
     || fail "$label" "Python verify failed"
-  $C  verify --algo hpks-t --pubkey "$GROUP" --in "$MSG" --sig "$TMPDIR/result_sig.pem" | grep -q "Signature OK" \
+  { _po=$($C  verify --algo hpks-t --pubkey "$GROUP" --in "$MSG" --sig "$TMPDIR/result_sig.pem") && grep -q "Signature OK" <<<"$_po"; } \
     || fail "$label" "C verify failed"
-  $GO verify --algo hpks-t --pubkey "$GROUP" --in "$MSG" --sig "$TMPDIR/result_sig.pem" | grep -q "Signature OK" \
+  { _po=$($GO verify --algo hpks-t --pubkey "$GROUP" --in "$MSG" --sig "$TMPDIR/result_sig.pem") && grep -q "Signature OK" <<<"$_po"; } \
     || fail "$label" "Go verify failed"
   if [ "$HAVE_JAVA" -eq 1 ]; then
-    $JAVA verify --algo hpks-t --pubkey "$GROUP" --in "$MSG" --sig "$TMPDIR/result_sig.pem" | grep -q "Signature OK" \
+    { _po=$($JAVA verify --algo hpks-t --pubkey "$GROUP" --in "$MSG" --sig "$TMPDIR/result_sig.pem") && grep -q "Signature OK" <<<"$_po"; } \
       || fail "$label" "Java verify failed"
   fi
   pass "$label → Python/C/Go$([ "$HAVE_JAVA" -eq 1 ] && echo "/Java") verify"
@@ -386,7 +386,7 @@ for i in "${!CLIS[@]}"; do
     --out "$TMPDIR/i271_wide_$name.pem" 2>&1) || rc=$?
   [ "$rc" -ne 0 ] \
     || fail "pre-#271 refusal" "$name accepted a 4-byte-n aggregate (TODO #373 expects a refusal)"
-  printf '%s' "$out" | grep -qF "$WIDE_MSG" \
+  grep -qF "$WIDE_MSG" <<<"$out" \
     || fail "pre-#271 refusal" "$name refused with unexpected text: $out"
 done
 pass "pre-#271 control: the minimal aggregate is accepted in ${CLINAMES[*]}"
@@ -416,7 +416,7 @@ for a in hpks hpks-nl; do
       # Every CLI loads the key and refuses it by name (Java refused at load,
       # with its PEM width message, until TODO #384).
       want="threshold: the key is $nb-bit; threshold signing runs at 256 bits only"
-      printf '%s' "$out" | grep -qF "$want" \
+      grep -qF "$want" <<<"$out" \
         || fail "#388 refusal" "${CLINAMES[$i]} $a/$nb refused with unexpected text: $out"
     done
   done

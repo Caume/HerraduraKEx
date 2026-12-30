@@ -38,6 +38,7 @@ COMMANDS=(
   "python3 tools/check_rate_format.py"
   "python3 tools/check_ci_install_bounds.py"
   "python3 tools/check_action_pinning.py"
+  "python3 tools/check_grep_pipe.py"
   "python3 tools/check_python_package.py"
   "python3 tools/check_layout.py"
   "python3 KAT/generate_kat.py --check"

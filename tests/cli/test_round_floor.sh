@@ -66,14 +66,14 @@ accepts() {   # label, then the verify argv
     local label="$1"; shift
     local out rc
     out=$("$@" 2>&1) && rc=0 || rc=$?
-    if [ "$rc" -eq 0 ] && echo "$out" | grep -q "OK"; then pass "$label"
+    if [ "$rc" -eq 0 ] && grep -q "OK" <<<"$out"; then pass "$label"
     else fail "$label (rc=$rc): $out"; fi
 }
 floored() {   # label, then the verify argv — must be refused BY THE FLOOR
     local label="$1"; shift
     local out rc
     out=$("$@" 2>&1) && rc=0 || rc=$?
-    if [ "$rc" -ne 0 ] && echo "$out" | grep -q "below the --min-rounds floor"; then pass "$label"
+    if [ "$rc" -ne 0 ] && grep -q "below the --min-rounds floor" <<<"$out"; then pass "$label"
     else fail "$label: expected the round-floor refusal (rc=$rc): $out"; fi
 }
 refused() {   # label, then argv — any non-zero exit

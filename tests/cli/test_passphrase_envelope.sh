@@ -61,7 +61,7 @@ for w in $LANGS; do
     # envelope, not the default.
     ${CLI[$w]} genpkey --algo hkex-gf --passphrase "$PHRASE" --kdf-iterations 1000 \
         --out "$TMP/enc_$w.pem" >/dev/null 2>&1 || { fail "[$w] genpkey --passphrase"; continue; }
-    if head -1 "$TMP/enc_$w.pem" | grep -q 'BEGIN HERRADURA ENCRYPTED PRIVATE KEY'; then
+    if grep -q 'BEGIN HERRADURA ENCRYPTED PRIVATE KEY' < <(head -1 "$TMP/enc_$w.pem"); then
         pass "[$w] genpkey --passphrase writes the envelope label"
     else
         fail "[$w] genpkey --passphrase wrote the wrong label"; continue
@@ -77,7 +77,7 @@ for w in $LANGS; do
     for r in $LANGS; do
         if ${CLI[$r]} pkey --decrypt --passphrase "$PHRASE" \
               --in "$TMP/enc_$w.pem" --out "$TMP/pl_${w}_${r}.pem" >/dev/null 2>&1 \
-           && head -1 "$TMP/pl_${w}_${r}.pem" | grep -q 'BEGIN HERRADURA HKEX-GF PRIVATE KEY'; then
+           && grep -q 'BEGIN HERRADURA HKEX-GF PRIVATE KEY' < <(head -1 "$TMP/pl_${w}_${r}.pem"); then
             pass "envelope $w-write -> $r-read"
         else
             fail "envelope $w-write -> $r-read"; continue
@@ -107,7 +107,7 @@ for r in $LANGS; do
     out=$(${CLI[$r]} pkey --pubout --in "$TMP/enc_py.pem" --out /dev/null 2>&1) && rc=0 || rc=$?
     if [ "$rc" -eq 0 ]; then
         fail "[$r] read an ENCRYPTED PRIVATE KEY as though it were cleartext"
-    elif echo "$out" | grep -qi 'passphrase-encrypted'; then
+    elif grep -qi 'passphrase-encrypted' <<<"$out"; then
         pass "[$r] refuses an encrypted key and names the cause"
     else
         fail "[$r] refused, but the message does not name the cause: $(echo "$out" | tail -1)"
@@ -198,7 +198,7 @@ for r in $LANGS; do
         fail "[$r] a declared $what plaintext length hung — it must be bounded, not attempted"
     elif [ "$rc" -eq 0 ]; then
         fail "[$r] a declared $what plaintext length was ACCEPTED"
-    elif printf '%s' "$out" | grep -qiE "$want"; then
+    elif grep -qiE "$want" <<<"$out"; then
         pass "[$r] refuses a declared $what plaintext length, naming the field"
     else
         fail "[$r] refused a $what plaintext length but did not name the field: $(printf '%s' "$out" | tail -1)"
@@ -244,7 +244,7 @@ E8_CASES=(
 for r in $LANGS; do
     if ${CLI[$r]} pkey --decrypt --passphrase "$PHRASE" --in "$TMP/e8_same.pem" \
           --out "$TMP/e8_ok_$r.pem" >/dev/null 2>&1 \
-       && head -1 "$TMP/e8_ok_$r.pem" | grep -q 'BEGIN HERRADURA HKEX-GF PRIVATE KEY'; then
+       && grep -q 'BEGIN HERRADURA HKEX-GF PRIVATE KEY' < <(head -1 "$TMP/e8_ok_$r.pem"); then
         pass "[$r] the re-encoded control envelope decrypts"
     else
         fail "[$r] the re-encoded control envelope does not decrypt"
@@ -262,7 +262,7 @@ for r in $LANGS; do
     done
     want="$TMP/e8.pem is a passphrase-encrypted private key; decrypt it first with \`pkey --decrypt --passphrase ... --in $TMP/e8.pem --out plain.pem\`"
     out=$(${CLI[$r]} pkey --pubout --in "$TMP/e8.pem" --out "$TMP/e8_never.pem" 2>&1) && rc=0 || rc=$?
-    if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qF -- "$want"; then
+    if [ "$rc" -ne 0 ] && grep -qF -- "$want" <<<"$out"; then
         pass "[$r] fail-closed refusal names the path in the shared words"
     else
         fail "[$r] fail-closed refusal: rc=$rc, got '$(printf '%s' "$out" | head -1)'"

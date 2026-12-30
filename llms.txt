@@ -194,9 +194,8 @@ A DER-SEQUENCE PEM with the wrong number of items fails with "malformed PEM
 out-of-range width, ring dimension or field size fails with a one-line bound error.
 A peer GF value (public key, ciphertext R) of 0 or 1, or an HKEX-RNL peer C that is
 zero, sparse or clustered, is refused as a degenerate key.  GF keys, and hpks-stern /
-hpke-stern keys (hpks-ring too), run at 32/64/128/256 bits in the Python, C and Go CLIs
-(C since TODO #383 stages 1 and 2) and at 256 only in Java, which
-refuses any other declared width ("n is 128 (this CLI runs n = 256)").  A key used with a
+hpke-stern keys (hpks-ring too), run at 32/64/128/256 bits in all four CLIs (Stern keys
+also at 2304, genpkey --level 128); any other declared width is refused.  A key used with a
 peer key, ciphertext or signature of another width fails ("kex: their public key n is
 128, our private key n is 64").  Each artifact has one encoding:
 bytes after a DER SEQUENCE, a raw-body PEM's last field or an .hkx tag are refused, a
@@ -414,8 +413,8 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
   pake-demo --key FILE [--username U] [--password P | --password-file F]
     --username exists in Python and Java only; it is a lookup label, not bound into the
     record, so C and Go records are byte-comparable (spec cli_surface_gaps).
-    pake-register needs a non-empty --password in every CLI (Python alone may prompt
-    for it, twice, on a terminal); pake-demo defaults to "demo-password" but refuses ''
+    pake-register needs a non-empty --password in every CLI (left out on a terminal, each
+    CLI prompts for it, twice, with no echo); pake-demo defaults to "demo-password" but refuses ''
     (TODO #376).
   cred-issue --our FILE --in FILE [--rounds N] --out FILE
   cred-prove --in FILE [--msg STR] [--rounds N] --out FILE

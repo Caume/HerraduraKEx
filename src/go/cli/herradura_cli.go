@@ -2021,7 +2021,7 @@ func cmdGenpkey(args []string) {
 		pem, err = encodeRNLPriv(s, mBlind, n, nA)
 
 	case sternAlgos[*algo]:
-		fmt.Fprintln(os.Stderr, "WARNING: Stern-F at N=256 provides only ~24-38 bits of security (demo parameters); the 128-bit set is N=2304 (genpkey --level 128). Do not use for production.")
+		sternDemoWarning(n)
 		if SternIsLong(n) {
 			seed, e, _ := SternLKeygen(n)
 			pem, err = encodeSternLKey(e, seed, n, algoToPrivLbl[*algo])
@@ -2166,6 +2166,32 @@ func cmdGenpkey(args []string) {
 }
 
 // ── pkey ─────────────────────────────────────────────────────────────────────
+
+// sternDemoWarning (TODO #488) is Stern-F's stderr warning, built from the
+// key's own N and the paramSets table; the same words in all four CLIs.
+func sternDemoWarning(n int) {
+	sec, n128 := "not estimated", 0
+	for _, r := range paramSets {
+		if r.algo != "hpks-stern" {
+			continue
+		}
+		if r.level == "128" {
+			n128 = r.bits
+		}
+		if r.bits == n {
+			sec = r.security
+		}
+	}
+	if n >= n128 {
+		fmt.Fprintf(os.Stderr, "WARNING: Stern-F at N=%d is the 128-bit parameter set, but the "+
+			"implementation is demo-only (its secret-dependent steps are not all "+
+			"constant-time). Do not use for production.\n", n)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "WARNING: Stern-F at N=%d is a demonstration parameter set "+
+		"(estimated security: %s); the 128-bit set is N=%d "+
+		"(genpkey --level 128). Do not use for production.\n", n, sec, n128)
+}
 
 // printParamLines is `pkey --text`'s closing lines, from the key's generated
 // key_parameter_sets row (paramSets): `level` where the row has one, then
@@ -4468,7 +4494,6 @@ func cmdCredIssue(args []string) {
 		fmt.Fprintln(os.Stderr, "cred-issue: --our (hpks-stern private key) required")
 		hkxExit(1)
 	}
-	fmt.Fprintln(os.Stderr, "WARNING: Stern-F at N=256 provides only ~24-38 bits of security (demo parameters); the 128-bit set is N=2304 (genpkey --level 128). Do not use for production.")
 
 	cPoly, mPoly, seedH, syndr, n, lerr := loadHcredPubinfo(*in)
 	if lerr != nil {
@@ -4484,6 +4509,7 @@ func cmdCredIssue(args []string) {
 		hkxExit(1)
 	}
 	issuerN := sternWireN(ourInts[2], "cred-issue")
+	sternDemoWarning(issuerN)
 	r := rounds
 	if SternIsLong(issuerN) { // a long-form issuer key (TODO #382)
 		lsig := HcredIssueL(mPoly, cPoly, seedH, syndr, n,
@@ -5502,8 +5528,8 @@ func cmdSign(args []string) {
 		}
 
 	case "hpks-stern":
-		fmt.Fprintln(os.Stderr, "WARNING: Stern-F at N=256 provides only ~24-38 bits of security (demo parameters); the 128-bit set is N=2304 (genpkey --level 128). Do not use for production.")
 		n    := sternWireN(ourInts[2], "sign")
+		sternDemoWarning(n)
 		msg  := sternMsg(inBytes, n)
 		var pem string
 		if SternIsLong(n) {
@@ -5524,12 +5550,12 @@ func cmdSign(args []string) {
 		}
 
 	case "hpks-ring":
-		fmt.Fprintln(os.Stderr, "WARNING: Stern-F at N=256 provides only ~24-38 bits of security (demo parameters); the 128-bit set is N=2304 (genpkey --level 128). Do not use for production.")
 		if *ring == "" {
 			fmt.Fprintln(os.Stderr, "hpks-ring sign: --ring (comma-separated member public keys) required")
 			hkxExit(1)
 		}
 		n := sternWireN(ourInts[2], "sign")
+		sternDemoWarning(n)
 		e := sternLField(ourInts[0], n, "e", "sign")
 		seed := sternLField(ourInts[1], n, "seed", "sign")
 		var syn []byte
@@ -5887,8 +5913,8 @@ func cmdVerify(args []string) {
 		hkxExit(0)
 
 	case "hpks-stern":
-		fmt.Fprintln(os.Stderr, "WARNING: Stern-F at N=256 provides only ~24-38 bits of security (demo parameters); the 128-bit set is N=2304 (genpkey --level 128). Do not use for production.")
 		n       := sternWireN(theirInts[2], "verify")
+		sternDemoWarning(n)
 		msg     := sternMsg(inBytes, n)
 
 		_, sigInts, err := readPEMInts(*sig)

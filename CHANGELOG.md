@@ -2,6 +2,68 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.4.2] - 2026-12-29
+
+### Fixed — TODO #488: the Stern-F warning names the key's own width
+
+Python, C and Go printed one fixed sentence about N = 256 for every `hpks-stern` and
+`hpke-stern` key, so `genpkey --level 128` (N = 2304) told the user to pass
+`--level 128`, and a 64-bit key was described as a 256-bit one.  Java printed a
+different sentence.  All four CLIs now build one warning, in the same words, from the
+key's N and the generated `key_parameter_sets` table:
+
+- below N = 2304: that width, its estimated security from the table, and the pointer to
+  `genpkey --level 128`;
+- at N = 2304: that this is the 128-bit parameter set but the implementation is
+  demo-only, because its secret-dependent steps are not all constant-time (SECURITY.md).
+
+It is printed by `genpkey`, `sign` (`hpks-stern` and `hpks-ring`), `verify` and
+`cred-issue`, once the key has been read, so a command refused before that no longer
+prints it.  Java's `pkey` printed it too, alone of the four; it no longer does.
+Stderr only: no output byte, PEM or KAT changes.
+
+**Tests:** `tests/cli/test_stern_128.sh` runs those operations at N = 64, 256 and 2304
+in every CLI and asserts exactly one warning, naming the key's N, with `--level 128`
+below 2304 and without it at 2304, worded alike in every CLI.
+
+### Fixed — TODO #491: test scripts no longer pipe into `grep -q`
+
+`grep -q` exits at its first match, so in `echo "$out" | grep -q OK` the writer can be
+killed by SIGPIPE, and under `pipefail` the check fails although the text matched.
+`tests/cli/test_round_floor.sh` failed that way once, on a credential the CLI had
+accepted; in isolation the pattern failed about 0.4% of the time on two lines of output.
+A negated check (`! ... | grep -q`) had the opposite risk, a pass it had not earned.
+
+Every such pipe in the test, build and run scripts now reads a here-string or a process
+substitution instead.  Where the pipeline also held the verifier to exit 0, the output
+is captured first and that status is still required.  The new
+`tools/check_grep_pipe.py` fails the pipe form in any tracked script or workflow; it
+runs in CI and in `tools/check_fast.sh`.  No shipped code changes.
+
+### Documentation — TODO #489: stale statements corrected
+
+- `llms.txt`: GF and Stern keys run at 32/64/128/256 bits in Java too (since TODO #384),
+  and all four CLIs, not Python alone, prompt twice for `pake-register`'s password.
+- `SECURITY.md`, `docs/CRYPTOGRAPHY_BASICS.md` and `docs/INTRODUCTION.md` gave the proof
+  documents as parts 1 through 7; there are ten.  The new check H in
+  `spec/check_docs_consistency.py` holds every such range to the index in
+  `SecurityProofs.md`; it failed on all five old ranges.
+- `SECURITY.md`'s report template lists Java among the implementations.
+- `README.md`'s Known Limitations drops two bullets that were history (the `[FAIL]`
+  policy, now one line under Build & Run, and the Arduino CI job), says which prototype scripts are research code instead
+  of implying `hpke-stern-kem`'s decoder is unused, and points at `MIGRATING.md` without
+  a count of its breaking changes.
+
+### Tests — TODO #490: Java verifies both pinned HCRED-KKW sets
+
+`KatVerify` read only the n = 256 set of `KAT/hcred_kkw.json`, because
+`Hcred.verifyKkw` was fixed at that width.  It now has a form that takes n (the old one
+is its n = 256 wrapper), and `KatVerify` runs every set in the file: accept, then all six
+tamper cases rejected, at n = 256 and n = 32, as Go does.  A missing set fails.  Java's
+KKW prover stays at n = 256.  C still consumes n = 256 only, and
+`tests/kat/verify_kat_c.c` now records why.  The pinned transcripts are unchanged; only
+the file's `width_note` text is updated.
+
 ## [25.4.1] - 2026-12-28
 
 ### Security — TODO #486: owner-only files and link refusal on Windows

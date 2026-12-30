@@ -30,7 +30,8 @@ import java.util.Map;
  * The ZKBoo prover and verifier, the keygen, the syndrome and the issuer
  * credential run at any GF width n (32, 64, 128, 256) since TODO #384, as
  * Python's take n; the n-less forms are the n = 256 wrappers.  The KKW
- * variant below is still fixed at n = 256 (it has no CLI surface).
+ * verifier takes n too (TODO #490); the KKW prover is still fixed at n = 256
+ * (it has no CLI surface).
  *
  * TODO #261: the KKW preprocessing-model transcript variant
  * ({@code hcred_prove_kkw}/{@code hcred_verify_kkw} in Python,
@@ -1036,22 +1037,29 @@ public final class Hcred {
         }
     }
 
-    /** Verifies a KKW-encoded credential-presentation proof. */
+    /** Verifies a KKW-encoded credential-presentation proof at n = 256. */
     public static boolean verifyKkw(int[] mPoly, int[] cPoly, BigInteger seedH, BigInteger ySynd,
                                      HcredKkwProof proof, byte[] msgBytes) {
+        return verifyKkw(mPoly, cPoly, seedH, ySynd, proof, N, msgBytes);
+    }
+
+    /** Verifies a KKW-encoded credential-presentation proof at GF width n
+     * (32, 64, 128 or 256), as Go's and Python's take n (TODO #490). */
+    public static boolean verifyKkw(int[] mPoly, int[] cPoly, BigInteger seedH, BigInteger ySynd,
+                                     HcredKkwProof proof, int n, byte[] msgBytes) {
         int nPar = proof.nPar, m = proof.m, tau = proof.tau;
         if (nPar <= 0 || (nPar & (nPar - 1)) != 0 || tau < 1 || tau > m) return false;
-        if (proof.W < 1 || proof.W > W_MAX) return false;
+        if (proof.W < 1 || proof.W > wMaxFor(n)) return false;
         if (proof.pre.size() != m - tau || proof.online.size() != tau) return false;
 
-        int rows = ROWS, rowBits = ROW_BITS;
+        int rows = rowsFor(n), rowBits = rowBitsFor(n);
         int nb = rows * rowBits;
-        int nd = N * EPS_BITS;
-        int I = N + nb + nd;
-        int G = 2 * N + nb + nd;
-        KkwGate[] gates = kkwGates(N, nb, nd);
-        BigInteger[] hRows = Stern.sternBuildH(seedH, ROWS);
-        byte[] stmt = stmtHash(mPoly, cPoly, seedH, ySynd, N, msgBytes);
+        int nd = n * EPS_BITS;
+        int I = n + nb + nd;
+        int G = 2 * n + nb + nd;
+        KkwGate[] gates = kkwGates(n, nb, nd);
+        BigInteger[] hRows = Stern.sternBuildH(seedH, rows, n);
+        byte[] stmt = stmtHash(mPoly, cPoly, seedH, ySynd, n, msgBytes);
         int levels = kkwLevels(nPar);
         byte[] emTag = "HCRED-kkwem".getBytes(StandardCharsets.US_ASCII);
 
@@ -1161,10 +1169,10 @@ public final class Hcred {
         }
         byte[] hMsk = Hfscx256.hash(concat("HCRED-kkwmsk".getBytes(StandardCharsets.US_ASCII),
                                             concat(mskParts.toArray(new byte[0][]))));
-        int K = I + 1 + 2 * rows + N;
+        int K = I + 1 + 2 * rows + n;
         byte[] rhoSeed = Hfscx256.hash(concat("HCRED-kkwrho".getBytes(StandardCharsets.US_ASCII), stmt, hPre, hMsk));
         int[] rho = new HcredTape(rhoSeed).draws(K);
-        int[] targets = kkwTargets(proof.W, ySynd, cPoly, N, rows, rowBits);
+        int[] targets = kkwTargets(proof.W, ySynd, cPoly, n, rows, rowBits);
 
         List<byte[]> comOns = new ArrayList<>();
         byte[] onTag = "HCRED-kkwon".getBytes(StandardCharsets.US_ASCII);
@@ -1177,12 +1185,12 @@ public final class Hcred {
             java.util.Collections.sort(js);
             for (int j : js) {
                 KkwShares sh = em.shares.get(j);
-                int[] lo = kkwOutmap(sh.li, sh.lz, mPoly, hRows, N, rows, rowBits);
+                int[] lo = kkwOutmap(sh.li, sh.lz, mPoly, hRows, n, rows, rowBits);
                 long s = 0;
                 for (int k = 0; k < K; k++) s += (long) rho[k] * lo[k];
                 usum = ((usum + s) % RNLQ + RNLQ) % RNLQ;
             }
-            int[] zo = kkwOutmap(od.zin, em.zz, mPoly, hRows, N, rows, rowBits);
+            int[] zo = kkwOutmap(od.zin, em.zz, mPoly, hRows, n, rows, rowBits);
             long lhs = 0;
             for (int k = 0; k < K; k++) {
                 long diff = (((long) zo[k] - targets[k]) % RNLQ + RNLQ) % RNLQ;
@@ -1198,7 +1206,7 @@ public final class Hcred {
                 } else {
                     tv = em.tvec.get(j);
                     KkwShares sh = em.shares.get(j);
-                    int[] lo = kkwOutmap(sh.li, sh.lz, mPoly, hRows, N, rows, rowBits);
+                    int[] lo = kkwOutmap(sh.li, sh.lz, mPoly, hRows, n, rows, rowBits);
                     long s = 0;
                     for (int k = 0; k < K; k++) s += (long) rho[k] * lo[k];
                     uj = ((s % RNLQ) + RNLQ) % RNLQ;

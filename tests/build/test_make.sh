@@ -65,7 +65,7 @@ done
 GO=/nonexistent/go ./configure --prefix="$PFX" > "$TMP/configure_nogo.log" 2>&1
 grep -q '^go: go not found' config.skip
 check $? "a missing Go is turned off, with the reason, in config.skip"
-grep -E '^  go +no ' "$TMP/configure_nogo.log" | grep -q 'install'
+grep -q 'install' < <(grep -E '^  go +no ' "$TMP/configure_nogo.log")
 check $? "configure's summary names how to install the missing tool"
 "$MAKE" go GO=/nonexistent/go > "$TMP/make_nogo.log" 2>&1
 [ $? -ne 0 ] && grep -q 'not found' "$TMP/make_nogo.log"
@@ -123,7 +123,7 @@ for s in $CLIS; do
     "$PFX/bin/herradura_$s" sign --algo hpks --key k.pem --in m.txt --out "m_$s.sig" > /dev/null 2>&1 || { fail "installed $s signs"; continue; }
     ok=0
     for v in $CLIS; do
-        "$PFX/bin/herradura_$v" verify --algo hpks --pubkey k.pub --in m.txt --sig "m_$s.sig" 2>&1 | grep -q 'Signature OK' || ok=1
+        { _po=$("$PFX/bin/herradura_$v" verify --algo hpks --pubkey k.pub --in m.txt --sig "m_$s.sig" 2>&1) && grep -q 'Signature OK' <<<"$_po"; } || ok=1
     done
     check $ok "a signature by the installed $s CLI verifies with every installed CLI"
 done
@@ -156,11 +156,11 @@ fi
 if [ "$(uname -s)" = Darwin ]; then
     # macOS: the installed library's install_name is its installed path, so the
     # program finds it with no DYLD_LIBRARY_PATH (which SIP strips anyway).
-    otool -D "$PFX/lib/$SOV" | tail -n 1 | grep -qx "$PFX/lib/$SOV"
+    grep -qx "$PFX/lib/$SOV" < <(otool -D "$PFX/lib/$SOV" | tail -n 1)
     check $? "the installed dylib's install_name is its installed path"
-    cc -o ffi ffi.c $flags > "$TMP/ffi.log" 2>&1 && env -u DYLD_LIBRARY_PATH ./ffi | grep -q 'agree OK'
+    cc -o ffi ffi.c $flags > "$TMP/ffi.log" 2>&1 && { _po=$(env -u DYLD_LIBRARY_PATH ./ffi) && grep -q 'agree OK' <<<"$_po"; }
 else
-    cc -o ffi ffi.c $flags > "$TMP/ffi.log" 2>&1 && LD_LIBRARY_PATH="$PFX/lib" ./ffi | grep -q 'agree OK'
+    cc -o ffi ffi.c $flags > "$TMP/ffi.log" 2>&1 && { _po=$(LD_LIBRARY_PATH="$PFX/lib" ./ffi) && grep -q 'agree OK' <<<"$_po"; }
 fi
 check $? "a C program builds against the installed header and library, and runs"
 cd "$SRC" || exit 1
@@ -204,7 +204,7 @@ check $? "a staged launcher names PREFIX, not the staging directory"
 if command -v bmake > /dev/null 2>&1; then
     bmake c > "$TMP/bmake.log" 2>&1 && bmake lib-c >> "$TMP/bmake.log" 2>&1 &&
         bmake install PREFIX="$TMP/bpfx" >> "$TMP/bmake.log" 2>&1 &&
-        "$TMP/bpfx/bin/herradura_c" verify --algo hpks --pubkey "$W/k.pub" --in "$W/m.txt" --sig "$W/m_c.sig" 2>&1 | grep -q 'Signature OK' &&
+        { _po=$("$TMP/bpfx/bin/herradura_c" verify --algo hpks --pubkey "$W/k.pub" --in "$W/m.txt" --sig "$W/m_c.sig" 2>&1) && grep -q 'Signature OK' <<<"$_po"; } &&
         bmake uninstall PREFIX="$TMP/bpfx" >> "$TMP/bmake.log" 2>&1 && [ -z "$(leftover "$TMP/bpfx")" ]
     check $? "BSD make builds, installs and uninstalls the C target"
 else

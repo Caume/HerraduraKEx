@@ -1,4 +1,4 @@
-# Herradura Cryptographic Suite (v25.4.1)
+# Herradura Cryptographic Suite (v25.4.2)
 
 [![CI](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml/badge.svg)](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml)
 
@@ -126,6 +126,8 @@ The gap narrows for Go because native Go is already compiled; the FFI number the
 ---
 
 # Build & Run Instructions
+
+In every language's test program, every `[FAIL]` fails the build: none is expected.
 
 ## make: configure, build, install
 
@@ -586,25 +588,14 @@ visible without having to search `TODO_DONE.md`.
   constant (TODO #236). Every `verify` and `cred-verify` refuses an artifact declaring
   fewer than 219 rounds unless the verifier passes `--min-rounds N` (TODO #364). Raising rounds
   alone does not fix the N = 256 SD-hardness shortfall above.
-- **No test is FAIL-by-design; every `[FAIL]` fails the build (TODO #233, v3.0.8).** This
-  bullet used to say the opposite — that test `[4]` (bit-frequency bias) and C test `[18]`
-  (HPKE-Stern-F brute-force decap) were expected to report FAIL and should not be treated
-  as a build gate. Both were fixed in v3.0.8 and the harnesses were given an aggregate
-  exit status at the same time: all six targets now aggregate their own `[FAIL]` markers
-  and exit non-zero, with **no allow-list**. `[4]` scales its tolerance with the sample
-  size (`6 × 50/sqrt(N)`) and `[18]` distinguishes an ambiguous syndrome from a decoder
-  failure, so both assert what they measure. A `[FAIL]` in any language is a regression.
-- **Arduino/AVR CI is a required, blocking job (TODO #185, v2.0.6).** It ran
-  `continue-on-error: true` from its introduction (TODO #153, v1.9.120) until the
-  ATmega2560 SRAM overflow behind its only failures was fixed (TODO #155, v1.9.122);
-  it has passed 100% of runs since (0 failures across 74 runs as of this review) and
-  now blocks merges like the native and ARM/i386 jobs.
-- **The QC-MDPC BGF decoder and Ligero-lite IOP prototypes are research code**, not
-  wired into any CLI subcommand or production path (`SecurityProofsCode/`
-  `qc_mdpc_bgf_prototype.py`, `nl_fscx_ligero.py`).
+- **Two Python prototype scripts are research code only.**
+  `SecurityProofsCode/qc_mdpc_bgf_prototype.py` (a toy-scale QC-MDPC decoder) and
+  `SecurityProofsCode/nl_fscx_ligero.py` (a Ligero-lite IOP) back the analysis in
+  `SecurityProofs-5.md` and `SecurityProofs-7.md`, and no CLI uses them. The decoder
+  behind `hpke-stern-kem` is a separate implementation, in the suites.
 
-See [`MIGRATING.md`](MIGRATING.md) if you're upgrading from a version predating v1.9.36
-— three breaking changes in the suite's history are consolidated there.
+If you're upgrading from an earlier version, see [`MIGRATING.md`](MIGRATING.md): it
+covers every breaking change, by version.
 
 ---
 

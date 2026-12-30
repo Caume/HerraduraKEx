@@ -271,6 +271,9 @@ themselves, and **any `[FAIL]` fails the build**.
   is cross-verified BOTH WAYS with wrong-statement/tamper rejection asserted against the
   SHIPPED verifier — never only against the copy.  A pure agreement check is not enough: a
   bug both copies share passes it, which is exactly #409.
+- **Never pipe into `grep -q`** (#491): under `pipefail` the writer can die of SIGPIPE, so
+  a match reads as a failure and a negated check passes.  Use `grep -q X <<<"$out"` or
+  `grep -q X < <(cmd)`; `tools/check_grep_pipe.py` fails the pipe form.
 - **If a gate flakes, fix that gate's threshold** (replicate per #299) — never add
   `continue-on-error` to make a red run pass.
 - When a TODO adds or removes a test number or CLI subcommand, re-check this section and

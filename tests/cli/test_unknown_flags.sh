@@ -134,7 +134,7 @@ for l in "${LANGS[@]}"; do
     rm -f "$TMP/pp_$l.pem"
     if ${CLI[$l]} genpkey --algo hpks --passphrase hunter2 \
            --out "$TMP/pp_$l.pem" >/dev/null 2>&1; then
-        if head -1 "$TMP/pp_$l.pem" | grep -q "ENCRYPTED PRIVATE KEY"; then
+        if grep -q "ENCRYPTED PRIVATE KEY" < <(head -1 "$TMP/pp_$l.pem"); then
             pass "passphrase ($l): --passphrase accepted and the key is encrypted"
         else
             fail "passphrase ($l): --passphrase exited 0 but wrote $(head -1 "$TMP/pp_$l.pem") — CLEARTEXT"

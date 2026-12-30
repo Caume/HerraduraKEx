@@ -438,19 +438,17 @@ _KKW_N_PAR, _KKW_M, _KKW_TAU = 4, 8, 4
 _KKW_MSG = b"HCRED-KKW KAT vector (TODO #266)"
 
 # TWO SETS, and the reason is a four-language finding rather than a convenience
-# (TODO #266).  HCRED's bit width is a RUNTIME argument in Python and Go, whose
-# demos both use n = 32, but a COMPILE-TIME constant fixed at 256 in C
-# (herradura.h's HCRED_N) and in Java (Hcred.N = Herradura.N).  So the four
-# implementations have never proved the same statement size, and two of them
-# cannot run the size the other two demo at.  A vector every language can
-# consume must therefore be at n = 256; the n = 32 set is kept because it is
+# (TODO #266).  HCRED-KKW's bit width is a RUNTIME argument in Python and Go,
+# whose demos both use n = 32, and in Java's verifier since TODO #490, but a
+# COMPILE-TIME constant fixed at 256 in C (herradura.h's HCRED_N) and in Java's
+# prover.  A vector every language can consume must therefore be at n = 256; the n = 32 set is kept because it is
 # cheap enough to tamper-check exhaustively in the Python reference.
 #
 # Cost is why the two sets are checked differently.  One n = 256 verification is
 # ~70 s in Python, so a full accept-plus-six-rejections pass would add ~8 min to
 # CI's slowest job.  The split: Python checks n32 exhaustively and n256 for
 # ACCEPT only, while the compiled consumers (Go, C, Java) run the full tamper
-# matrix on n256 in well under a second.  Nothing is unchecked -- the expensive
+# matrix on n256 in well under a second (Go and Java on n32 as well).  Nothing is unchecked -- the expensive
 # matrix simply runs where it is cheap.
 _KKW_SETS = (("n256", 256), ("n32", 32))
 
@@ -589,16 +587,17 @@ def capture_kkw() -> dict:
                  "protocol's own 3-bytes-per-coefficient encoding, never JSON "
                  "numbers.  Demo-sized: production KKW is (N, M, tau) = "
                  "(64, 343, 27) for 2^-128 soundness."),
-        "width_note": ("n256 is the FOUR-LANGUAGE set.  HCRED's width is a "
-                       "runtime argument in Python and Go (both demo at n=32) "
-                       "but a compile-time constant fixed at 256 in C "
-                       "(HCRED_N) and Java (Hcred.N), so only n=256 is a width "
-                       "every implementation can run.  n32 is kept because it "
-                       "is cheap enough for the Python reference to "
-                       "tamper-check exhaustively: one n=256 verification is "
-                       "~70 s in Python, so the full accept-plus-six-rejections "
-                       "matrix runs there on n32 and in the compiled consumers "
-                       "on n256."),
+        "width_note": ("n256 is the FOUR-LANGUAGE set.  HCRED-KKW's width "
+                       "is a runtime argument in Python and Go, and in "
+                       "Java's verifier (TODO #490), but fixed at 256 in C"
+                       " (HCRED_N), so only n=256 is a width every "
+                       "implementation can run.  n32 is kept because it is"
+                       " cheap enough for the Python reference to "
+                       "tamper-check exhaustively: one n=256 verification "
+                       "is ~70 s in Python, so the full "
+                       "accept-plus-six-rejections matrix runs there on "
+                       "n32 and in the compiled consumers on n256 (Go and "
+                       "Java run it on both)."),
         "sets": {name: _capture_kkw_set(n) for name, n in _KKW_SETS},
     }
 
@@ -671,8 +670,8 @@ def _check_kkw_set(name: str, vec: dict, tamper: bool) -> int:
 # and `--check` does exactly that.  Editing the JSON without re-emitting the
 # header is therefore a failure, not a silent drift.
 #
-# Only the n256 set is emitted: herradura.h fixes HCRED_N at 256, so the n32 set
-# is not a width this build can represent at all.
+# Only the n256 set is emitted: herradura.h's KKW code is fixed at HCRED_N = 256
+# (tests/kat/verify_kat_c.c records why it stays so, TODO #490).
 _KKW_HDR_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "hcred_kkw_vector.h")
 
@@ -1432,7 +1431,7 @@ def gen_operation_replay() -> dict:
     # Hcred.proveKkw a `SecureRandom`, exactly as #297's five rows do.
     #
     # WIDTH IS NOT A CHOICE.  HCRED's n is a runtime argument in Python and Go
-    # but a COMPILE-TIME constant of 256 in C (HCRED_N) and Java (Hcred.N), so
+    # but fixed at 256 in C (HCRED_N) and in Java's KKW prover (Hcred.N), so
     # 256 is the only width all four can prove -- the same constraint that makes
     # hcred_kkw.json's n256 set the consumable one.
     #
