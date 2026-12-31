@@ -2,6 +2,49 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.4.5] - 2026-12-30
+
+### Security — TODO #498: would parallel noise hide Stern's shuffle? A leakage model
+
+The new findings gate `SecurityProofsCode/sca_hiding_model.py` simulates power leakage of
+the shipped Fisher–Yates generator: bit-weighted samples plus noise, against a profiled
+attacker.  SecurityProofs-7.md §11.13.2 records the result:
+
+- **Unprotected, the shuffle is broken in the model**: 2 bits of work at n = 64 and 16 at
+  n = 256.  This is the positive control.
+- **Noise in parallel with the moved values** raises a single-trace attack's work steeply,
+  then levels off: 4 dummy words bring n = 256 to about 96 of 128 bits.
+- **It leaves the swap index**, from which the permutation follows: the index leaks alone
+  give the key in 30 of 30 trials.
+- **It does not survive averaging.**  The long-term key enters every round, and 4096 traces
+  recover a byte that one trace hides.
+- **Code polymorphism**, with 16 equal-cost variants of the step chosen at random, still
+  gives the key from the index leaks (8 of 8): every variant processes the same value.
+- **Masks defined by polymorphic code**, variants that each XOR the index with their own
+  constant, close the index channel in the model when the code is identical apart from the
+  constant (0 of 6).  Under averaging, 16 constants still leak and 256 do not.  It rests on
+  the constants never leaking, which is untested, so it is a candidate for #499.
+
+So no noise or polymorphism countermeasure ships, and nothing shipped changes.  Masking the index, the
+PRNG and the key, and its cost on the embedded targets, is the new TODO #499.
+
+### Security — TODO #495: single-trace attacks on shuffles and fixed-weight samplers
+
+SecurityProofs-7.md §11.13, the power-analysis risk register, gains §11.13.1 for two 2026
+lines of work: a single-trace recovery of a Fisher–Yates permutation (ePrint 2026/2658),
+and power and memory-access attacks on fixed-weight samplers (2026/1462, 2026/1491,
+2026/2591).  Their leaks are cited as the papers report them on their own devices; none
+was measured on this suite's targets.
+
+What a leaked permutation would cost is demonstrated with the shipped signers.  The new
+findings gate `SecurityProofsCode/stern_perm_leak_key_recovery.py` records each round's
+permutation while signing.  From the signature, the public key and one challenge-0 round's
+permutation it recovers the Stern private key and signs a new message.  It does this for
+the short form (n = 64, 256), the long form (N = 512, 2304) and HPKS-Ring (n = 64, 256), where
+it also names the signer.  Its control, another round's permutation, gives a weight-t
+vector with the wrong syndrome.  SECURITY.md's Side-Channel Posture says so.  Nothing
+shipped changes.
+
 ## [25.4.4] - 2026-12-30
 
 ### Security — TODO #493: the ZKP-NL private key is recoverable from the public key

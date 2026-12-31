@@ -8,42 +8,6 @@
 
 New items go here with `Status: **OPEN**`; see CLAUDE.md.
 
-### #495: Power-analysis register: single-trace attacks on Fisher–Yates and fixed-weight samplers (documentation)
-
-**Problem.**  SecurityProofs-7.md §11.13 is the physical side-channel risk register.  Two
-2026 lines of work reach samplers the suite uses:
-- **Fisher–Yates, one trace** (ePrint 2026/2658): a practical single-trace recovery of a
-  software Fisher–Yates permutation.  Stern draws its per-round permutation that way
-  (`herradura.h`, the Fisher–Yates over the NL-FSCX PRNG and its Lemire successor).  A
-  round with challenge `b = 0` reveals `Π(r)` and `Π(y)`; knowing `π` gives `r` and `y`,
-  and `e = r ⊕ y` is the private key.  So one leaked permutation in one such round is a
-  key recovery, for HPKS-Stern-F, the long form and HPKS-Ring.
-- **Fixed-weight sampling** (ePrint 2026/1462, power; 2026/1491, load/store of sparse
-  vectors; 2026/2591, a masked sampler): HQC's sampler, the same class as Stern's weight-t
-  sampler and the QC-MDPC error sampler.
-
-The embedded targets (Arduino, ARM Thumb-2) are where a power trace is realistic.
-
-**Test what can be tested; cite the rest as reported.**  The papers measured their own
-targets (an ML-DSA shuffler, HQC on a Cortex-M4); nothing here shows our code leaks the
-same way, and without a power setup that cannot be tested.  So:
-- the CONSEQUENCE is ours to prove: a script that takes one real `b = 0` round of a shipped
-  signature, is given its `π`, and recovers `e`, verified against the key (short form, long
-  form, HPKS-Ring); and a control where a wrong `π` gives no key;
-- the LEAK is stated as the papers' reported result on their devices, with "not measured
-  on our targets" beside it.
-
-**Fix.**  Add both to §11.13 and SECURITY.md's Side-Channel Posture, per target: what
-leaks (as reported), what it gives (demonstrated, above), and what would close it
-(shuffling or masking, as 2026/1462 and 2026/2591 report).  No change to shipped code.
-
-**Tests:** the key-from-`π` script as a findings gate; `spec/check_docs_consistency.py`, `check_security_md.py`, `validate_katex.js` on
-any math added.
-
-**Version:** PATCH; documentation only.
-
-Status: **OPEN**
-
 ### #496: Grinding for the Fiat–Shamir challenges of Stern-F and ZKBoo (improvement)
 
 **Problem.**  HPKS-Stern-F (both forms), HPKS-Ring and ZKBoo/ZKB++ need 219 rounds for a
@@ -98,5 +62,43 @@ second at every width, so every `hpks-zkp-nl` key can be forged.  The proof syst
 the one-step relation kept as its positive control.
 
 **Version:** MAJOR if the relation changes (every key and proof); PATCH if only documented.
+
+Status: **OPEN**
+
+### #499: Mask Stern's shuffle, its PRNG and the key against power analysis (security, design)
+
+**Problem.**  TODO #495 showed that one leaked permutation gives the Stern key.  TODO #498's
+leakage model (SecurityProofs-7.md §11.13.2) showed that software noise in parallel with
+the shuffle does not stop it: the swap index j and the NL-FSCX PRNG that produces it stay
+exposed, and the long-term key e is averaged out of every signature.
+
+**Decide first.**  Pick one, for C and the embedded targets (Arduino, ARM Thumb-2, i386):
+1. **Masking:** Boolean shares through `nl_fscx_v1` (the PRNG), the Lemire map `j = (v ·
+   range) >> 32`, the swap, and `stern_apply_perm`/the syndrome on `e` and `y`.  This is
+   the principled fix.  It is costly: NL-FSCX's non-linear step needs a masked gadget, and
+   the Lemire multiply needs an arithmetic-to-Boolean conversion.
+   Polymorphic variants that each use a fresh random encoding of j are a form of this;
+   variants that only change the instruction sequence are not (§11.13.2, item 5).
+   **Masks defined by polymorphic code** (§11.13.2, item 6) are a candidate here: each
+   variant XORs with its own constant, identical code otherwise, chosen at random.  They
+   avoid a mask held as a data share, but rest on the constants and the code address never
+   leaking, and they still need masked gadgets for the multiply and the PRNG.
+2. **Hardware noise or a secure element** on the boards that need it: document it as a
+   deployment requirement and change no code.
+3. **Both**, with masking behind a build option.
+
+**Prototype before the suite** (the project's rule for shipped-code changes):
+- Build the masked shuffle in the scratchpad.
+- Extend `sca_hiding_model.py` with a masked variant.  It must pass a first-order
+  fixed-vs-random t-test that the unprotected copy fails, and its single-trace work must
+  be stated.
+- Measure cycles, code size and SRAM on AVR (under 2 KB of stack margin).
+- Outputs must stay byte-identical: KATs, `KAT/operation_replay.json` and the four-language
+  interop.  The masks come from a separate random stream, so the replayed streams are not
+  consumed.
+- Report, then wait for a go-ahead before editing `herradura.h` or the assembly.
+
+**Version:** PATCH for the prototype and the model; MINOR if masking ships behind an option
+with identical outputs.
 
 Status: **OPEN**

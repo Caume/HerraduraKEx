@@ -248,6 +248,20 @@ cache-timing or power instrumentation has been applied to any target.
 
 **Power and EM analysis** is treated separately as a risk register (SecurityProofs-7.md
 §11.13) rather than as an audit: no physical measurement has been performed on any target.
+Two 2026 single-trace attacks reach samplers the suite uses (§11.13.1, TODO #495): one on a
+Fisher–Yates shuffle and several on fixed-weight samplers.  Their leaks were reported on
+the authors' devices, not measured on ours.  The cost of the first is demonstrated: **one
+leaked Stern permutation, from one challenge-0 round of a signature, gives the signer's
+private key** (and, for HPKS-Ring, the signer), by
+`SecurityProofsCode/stern_perm_leak_key_recovery.py`.  The embedded targets (Arduino, ARM
+Thumb-2) are where that matters; none has a countermeasure.  A simulated leakage model
+(§11.13.2, TODO #498) finds that random noise run in parallel would slow a single-trace
+attack on the shuffle's data, but not stop it: it leaves the swap index, from which the
+permutation follows, and averaging recovers the long-term key through it.  Randomly chosen,
+functionally equal code variants (polymorphism) leave the swap index exposed too; variants
+that each mask it with their own constant close it in the model, if the constants never
+leak, which is untested.  So no
+noise or polymorphism countermeasure is shipped; the choice of a masking scheme is TODO #499.
 
 ## Supported Versions
 
