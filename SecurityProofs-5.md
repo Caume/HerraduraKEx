@@ -875,6 +875,52 @@ classification is unaffected.  All four language targets (C, Go, Python, Java)
 derive challenges identically, so the analysis applies to each; cross-language
 agreement is already enforced by `tests/cli/test_cross_lang_matrix.sh`.
 
+**Grinding the challenge (TODO #496).**  ePrint 2026/1625 proposes a proof of work
+on the Fiat-Shamir challenge: the signer searches a counter until w bits of a hash
+are zero, and the challenges are derived from that hash.  A forger then pays 2^w
+hash evaluations for every challenge vector it tries, so
+R = ceil((128 − w) / log2(3/2)) rounds would keep the 128-bit target.  That is the
+paper's argument; `SecurityProofsCode/stern_grinding_model.py` tests it before
+anything relies on it:
+
+- **The forger is real.**  A cheating prover with no private key, answering two of
+  three challenges per round, forges an R = 6 signature at n = 64 that the
+  SHIPPED `hpks_stern_f_verify` accepts.  The same signature on another message is
+  refused.
+- **Grinding in the shipped code path.**  With a prototype grinding hash spliced in
+  at the shipped signer's and verifier's challenge seed (n = 64, R = 4, w = 4), an
+  honest signature verifies, a counter without the w zero bits is refused, and the
+  forger's mean cost matches (3/2)^R · 2^w within its 99.9% interval.  Grinding
+  taxes the forger; it does not change soundness, and the forger still forges.
+- **The claim, measured** in the random-oracle model, 6,000 forgeries per cell:
+
+| design | R = 4 and 6, w = 0, 2, 4, 6 |
+|---|---|
+| counter feeds the challenges | cost is (3/2)^R · (2^w + 1) in all 8 cells: **w bits added** |
+| counter only proves work (control) | cost is (3/2)^R + 2^w in all 8 cells: the forger wins first, then grinds once, so **nothing is added** |
+
+  So the paper's claim holds, but only if the counter goes into the hash the
+  challenges come from.  A design that checks the work beside an unchanged
+  challenge adds 2^w to the forger's cost, not a factor of 2^w.
+
+**What it would buy.**  Measured on the reference host (aarch64; C CLI, short form):
+one HFSCX-256-DS call is 14.8 µs and a 219-round signature takes 0.13 s.
+
+| w | R | signature size vs R = 219 | honest signer's extra work (C) |
+|---|---|---|---|
+| 0 | 219 | — | none |
+| 8 | 206 | −5.9% | 3.8 ms |
+| 16 | 192 | −12.3% (47,515 → 41,671 B PEM) | 0.97 s, 7.5x the signature |
+| 24 | 178 | −18.7% | 248 s |
+
+HFSCX-256 is slow enough that w = 16 makes signing about eight times slower for a
+12% smaller signature; w = 8 is cheap but saves only 6%.  Adopting either changes
+the signature format (a counter in the signature, a work check in every verifier,
+`--min-rounds` accounting for w), so it is a MAJOR version and is left as a
+decision (TODO #500).  HPKS-Ring, the long form and ZKBoo/ZKB++ derive their
+challenges the same way, in one shot from one hash of every commitment, so the
+measurement applies to them as well.
+
 ---
 
 ### 11.8.9 HPKE-Stern-KEM parameter selection — the instance, costed (TODO #276)

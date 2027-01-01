@@ -104,6 +104,7 @@
   "stern_f_parameter_selection.py": 4,
   "stern_f_round_count_resolution.py": 14,
   "stern_f_weight_binding.py": 22,
+  "stern_grinding_model.py": 8,
   "stern_l_sieving_isd.py": 12,
   "stern_perm_leak_key_recovery.py": 25,
   "stern_ring_challenge_bias.py": 1,

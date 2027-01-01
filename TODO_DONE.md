@@ -32604,3 +32604,34 @@ to fire; the existing KAT, replay and interop suites unchanged; dudect on any C 
 an option without changing outputs; MAJOR only if it changes a wire format.
 
 Status: **DONE v25.4.5** — researched and modelled, not implemented: `SecurityProofsCode/sca_hiding_model.py` (a findings gate) and SecurityProofs-7.md §11.13.2.  Parallel noise slows a single-trace attack on the shuffle's moved values (n = 256: 16 → 96 of 128 bits at 4 dummy words), but leaves the swap index (the key from j alone in 30 of 30 trials), and averaging recovers the long-term key.  Code polymorphism (16 random equal-cost variants) also leaves the index (8 of 8); masks defined by polymorphic code close it in the model (0 of 6) if the constants never leak, untested.  So none ships; masking is TODO #499.
+
+### #496: Grinding for the Fiat–Shamir challenges of Stern-F and ZKBoo (improvement)
+
+**Problem.**  HPKS-Stern-F (both forms), HPKS-Ring and ZKBoo/ZKB++ need 219 rounds for a
+`(2/3)^R < 2^-128` soundness error, and the signature size is linear in R.  ePrint
+2026/1625 adds a proof of work to the challenge ("grinding"): a signer searches a counter
+until `w` bits of a hash are zero, which costs a forger `2^w` extra per attempt.  Then
+`R = ceil((128 − w) / log2(3/2))`: w = 16 gives 192 rounds, 27 fewer (12% smaller), for
+about 2^16 extra hashes per signature.
+
+**Verify the claim before relying on it.**  That grinding adds `w` bits against a forger
+is the paper's argument.  Reproduce it at a size where forging is feasible: a cheating
+prover against a toy Stern or ZKBoo instance at small R, with and without `w` bits of
+grinding, and check that its measured success falls by about `2^w` (SecurityProofs-7.md
+already runs a challenge-grinding cheat, §2.4b).  If it does not, stop here.
+
+**Fix.**
+1. Measure: signing time and size at w = 0, 8, 16, 24 in C, and a forger's cost model,
+   in a SecurityProofs section.
+2. If adopted: the counter goes in the signature, the verifier checks the `w` zero bits
+   before anything else, `--min-rounds` becomes a minimum on `R` with `w` accounted, and
+   the round count in the PEM stays authoritative (TODO #236, #364).  New signature format:
+   MAJOR, with a `MIGRATING.md` entry and new KAT rows.
+3. Keep the grinding hash domain-separated from the challenge hash (HFSCX-256-DS).
+
+**Tests:** a signature whose counter does not give `w` zero bits is refused (with an
+accept-control first); the soundness rate tables in `spec/` follow `w` as an expression.
+
+**Version:** PATCH for item 1; MAJOR if adopted.
+
+Status: **DONE v25.4.6** — measured, not adopted: the claim holds only if the counter feeds the challenges (SecurityProofsCode/stern_grinding_model.py, SecurityProofs-5.md §11.8.8); adoption is TODO #500

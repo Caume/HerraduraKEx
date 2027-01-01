@@ -2,6 +2,27 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [25.4.6] - 2027-01-01
+
+### Research — TODO #496: does grinding the Fiat–Shamir challenge add w bits? Measured
+
+The new findings gate `SecurityProofsCode/stern_grinding_model.py` tests ePrint 2026/1625's
+claim before anything relies on it.  SecurityProofs-5.md §11.8.8 records the result:
+
+- A cheating prover with no private key forges a reduced-round Stern-F signature that the
+  shipped verifier accepts, so the forger measured below is real.
+- Spliced into the shipped signer and verifier, prototype grinding verifies honest
+  signatures, refuses a counter without the w zero bits, and taxes the forger by
+  (3/2)^R · 2^w hashes, as claimed.
+- In the random-oracle model the claim holds only if the counter feeds the challenges.  If
+  the work is checked beside an unchanged challenge, the forger wins first and grinds
+  once, adding 2^w in total instead of a factor of 2^w; the gate's control shows it.
+- On the reference host, w = 16 would save 12.3% of a signature (219 → 192 rounds) and make
+  signing about 7.5x slower; w = 8 saves 5.9% for 3.8 ms.
+
+Nothing shipped changed.  Adoption changes the signature format, so it is left as a
+decision in the new TODO #500.
+
 ## [25.4.5] - 2026-12-30
 
 ### Security — TODO #498: would parallel noise hide Stern's shuffle? A leakage model

@@ -583,6 +583,13 @@ SAMPLED_GATES = {
         "is missing from 219 with probability (2/3)^219.  The control fails "
         "only if another round's permutation maps the opening to a vector with "
         "the key's syndrome, about 2^-(n/2): 2^-32 at the smallest width, n = 64"),
+    "stern_grinding_model.py": ("negligible", None,
+        "RESTS ON AN ARGUMENT.  The only fresh entropy is the honest "
+        "signature in §2's two exact checks: the signer grinds until its "
+        "counter has the w zero bits, so it verifies and a later counter "
+        "without them is refused whatever the sample.  Keys, forgers and the "
+        "§3 oracle model come from random.Random(literal) and SHA-256, so the "
+        "statistical verdicts are fixed outcomes, each against a 99.9% interval"),
     "kkw_seed_tree_audit.py": ("negligible", None,
         "RESTS ON AN ARGUMENT.  §1 and §4 are deterministic.  §2 searches at "
         "most 64 message pairs for two cut-and-choose subsets that differ; at "
