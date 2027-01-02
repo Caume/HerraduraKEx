@@ -3140,18 +3140,23 @@ static void rnl_agree(BitArray *out, const int32_t s[RNL_N],
  * CODE-BASED PQC: HPKS-Stern-F / HPKE-Stern-F  (v1.5.18)
  * Stern 3-challenge ZKP + Fiat-Shamir in QROM.
  * Security: EUF-CMA <= q_H/T_SD + eps_PRF  (Theorem 17, SecurityProofs-5.md §11.8.4).
- * N=KEYBITS=256, n_rows=128, t=16, rounds=32  (production: >=219).
+ * N=KEYBITS=256, n_rows=128, t=16, rounds=32  (production: >=206, with 8 bits of
+ * grinding; TODO #500).
  * ───────────────────────────────────────────────────────────────────────────── */
 
 #define SDF_N_ROWS          (KEYBITS / 2)  /* parity-check rows: 128             */
 #define SDF_T               (KEYBITS / 16) /* error weight: 16                   */
 #ifndef SDF_ROUNDS
-#define SDF_ROUNDS          32             /* ZKP rounds (demo; prod >= 219);
-                                             * override with -DSDF_ROUNDS=219 (or
+#define SDF_ROUNDS          32             /* ZKP rounds (demo; prod >= 206);
+                                             * override with -DSDF_ROUNDS=206 (or
                                              * any value >= SDF_PRODUCTION_ROUNDS)
                                              * for production soundness           */
 #endif
-#define SDF_PRODUCTION_ROUNDS 219          /* rounds for 128-bit soundness       */
+/* rounds for 128-bit soundness: ceil((128 - STERN_GRIND_BITS) / log2(3/2)),
+ * the challenge being ground by STERN_GRIND_BITS bits (TODO #500, v26.0.0;
+ * 219 before, with no grinding) */
+#define STERN_GRIND_BITS      8
+#define SDF_PRODUCTION_ROUNDS 206
 #define SDF_SYNBYTES        (SDF_N_ROWS / 8) /* syndrome bytes: 16               */
 
 /* TODO #383 stage 2: Stern-F runs at any listed width N in {32, 64, 128, 256}
@@ -3162,7 +3167,7 @@ static void rnl_agree(BitArray *out, const int32_t s[RNL_N],
 static int stern_t(int n) { int t = n * SDF_T / KEYBITS; return t > 2 ? t : 2; }
 
 #if SDF_ROUNDS < SDF_PRODUCTION_ROUNDS
-#pragma message("WARNING: SDF_ROUNDS < SDF_PRODUCTION_ROUNDS (219). " \
+#pragma message("WARNING: SDF_ROUNDS < SDF_PRODUCTION_ROUNDS (206). " \
     "Stern signatures have sub-128-bit soundness. For production use, " \
     "redefine SDF_ROUNDS to SDF_PRODUCTION_ROUNDS before including this header.")
 #endif
@@ -3399,15 +3404,68 @@ static void stern_f_keygen(BitArray *seed, BitArray *e, uint8_t *syndr,
     stern_syndrome(syndr, seed, e);
 }
 
-/* Derive Fiat-Shamir challenges from message and all round commits. */
-static void stern_fs_challenges(int *chals, int rounds,
-                                 const BitArray *msg,
-                                 const BitArray *c0,
-                                 const BitArray *c1,
-                                 const BitArray *c2)
+/* Grinding the Fiat-Shamir challenge (TODO #500, v26.0.0; SPEC.md §11).  The
+ * challenge seed S (the short form's N-bit ch_st, the long form's 256-bit state,
+ * the ring's D; len <= 32 bytes) is not used directly: the signer takes the
+ * smallest 32-bit counter g whose work hash has its top STERN_GRIND_BITS bits
+ * zero, and the challenges come from the seed hash of (S, g):
+ *   work(S, g) = HFSCX-256-DS(0x35, 0x00 || S || g_be32)
+ *   seed(S, g) = HFSCX-256-DS(0x35, 0x01 || S || g_be32)
+ * Both take g, so a forger pays 2^w work hashes per challenge vector it tries
+ * (SecurityProofsCode/stern_grinding_model.py). */
+#define STERN_GRIND_DS 0x35
+static void stern_grind_hash(uint8_t d[32], uint8_t which, const uint8_t *S, size_t len,
+                             uint32_t g)
+{
+    uint8_t buf[1 + 32 + 4];
+    if (len > 32) { fprintf(stderr, "stern_grind: seed too long\n"); exit(1); }
+    buf[0] = which;
+    memcpy(buf + 1, S, len);
+    buf[1 + len] = (uint8_t)(g >> 24); buf[2 + len] = (uint8_t)(g >> 16);
+    buf[3 + len] = (uint8_t)(g >> 8);  buf[4 + len] = (uint8_t)g;
+    hfscx_256_ds(STERN_GRIND_DS, buf, 5 + len, NULL, d);
+}
+
+/* 1 iff g's work hash over S has its top STERN_GRIND_BITS bits zero. */
+static int stern_grind_ok(const uint8_t *S, size_t len, uint32_t g)
+{
+    uint8_t d[32];
+    int i, w = STERN_GRIND_BITS;
+    stern_grind_hash(d, 0x00, S, len, g);
+    for (i = 0; w >= 8; i++, w -= 8) if (d[i]) return 0;
+    return w == 0 || (d[i] >> (8 - w)) == 0;
+}
+
+/* The 256-bit challenge seed for (S, g). */
+static void stern_grind_seed(uint8_t out[32], const uint8_t *S, size_t len, uint32_t g)
+{
+    stern_grind_hash(out, 0x01, S, len, g);
+}
+
+/* The signer's search: the smallest counter g with stern_grind_ok(S, g). */
+static uint32_t stern_grind(const uint8_t *S, size_t len)
+{
+    uint32_t g = 0;
+    while (!stern_grind_ok(S, len, g)) {
+        if (g == 0xFFFFFFFFu) { fprintf(stderr, "stern_grind: no counter\n"); exit(1); }
+        g++;
+    }
+    return g;
+}
+
+/* Derive Fiat-Shamir challenges from message and all round commits.  With
+ * search set, grind and store the counter in *grind (the signer); otherwise
+ * check *grind's work first (the verifier).  Returns 0 iff that check fails. */
+static int stern_fs_challenges(int *chals, int rounds,
+                                const BitArray *msg,
+                                const BitArray *c0,
+                                const BitArray *c1,
+                                const BitArray *c2,
+                                uint32_t *grind, int search)
 {
     BitArray ch_st = BA_INIT, *flat;
-    int i;
+    uint8_t gs[32];
+    int i, snb;
 
     /* ch_st = stern_hash(msg || c0[0] c1[0] c2[0] || ...), ds = 0 (TODO #348) */
     flat = (BitArray *)malloc((size_t)(1 + 3 * rounds) * sizeof(BitArray));
@@ -3418,6 +3476,13 @@ static void stern_fs_challenges(int *chals, int rounds,
     }
     stern_hash(&ch_st, flat, 1 + 3 * rounds, 0);
     free(flat);
+
+    /* TODO #500: ch_st becomes the high N bits of seed(ch_st, g) */
+    snb = ba_nbytes(&ch_st);
+    if (search) *grind = stern_grind(ch_st.b, (size_t)snb);
+    else if (!stern_grind_ok(ch_st.b, (size_t)snb, *grind)) return 0;
+    stern_grind_seed(gs, ch_st.b, (size_t)snb, *grind);
+    memcpy(ch_st.b, gs, (size_t)snb);
 
     for (i = 0; i < rounds; i++) {
         BitArray idx_ba = BA_INIT;
@@ -3436,6 +3501,7 @@ static void stern_fs_challenges(int *chals, int rounds,
           |  ch_st.b[nb - 1];
         chals[i] = (int)(v % 3u);
     }
+    return 1;
 }
 
 /* Signature structure for HPKS-Stern-F.
@@ -3449,6 +3515,7 @@ static void stern_fs_challenges(int *chals, int rounds,
  * Allocate with stern_sig_alloc() and release with stern_sig_free(). */
 typedef struct {
     int       rounds;
+    uint32_t  grind;   /* the grinding counter (TODO #500) */
     BitArray *c0, *c1, *c2;
     int      *b;
     BitArray *resp_a;  /* sr (b=0) or pi_seed (b=1,2) */
@@ -3536,7 +3603,7 @@ static void hpks_stern_f_sign(SternSig *sig, const BitArray *msg,
     }
 
     stern_fs_challenges(sig->b, rounds, msg,
-                        sig->c0, sig->c1, sig->c2);
+                        sig->c0, sig->c1, sig->c2, &sig->grind, 1);
 
     for (i = 0; i < rounds; i++) {
         int bv = sig->b[i];
@@ -3570,8 +3637,8 @@ static int hpks_stern_f_verify(const SternSig *sig, const BitArray *msg,
 
     stern_build_H(H_mat, seed);
 
-    stern_fs_challenges(chals, rounds, msg,
-                        sig->c0, sig->c1, sig->c2);
+    if (!stern_fs_challenges(chals, rounds, msg, sig->c0, sig->c1, sig->c2,
+                             (uint32_t *)&sig->grind, 0)) { free(chals); return 0; }
     for (i = 0; i < rounds; i++)
         if (chals[i] != sig->b[i]) { free(chals); return 0; }
     free(chals);
@@ -3848,6 +3915,7 @@ static void stern_l_keygen(uint8_t *seed, uint8_t *e, uint8_t *syn, int n, FILE 
  *   resp rounds x (resp_a || resp_b), N/8 bytes each */
 typedef struct {
     int      n, rounds;
+    uint32_t grind;    /* the grinding counter (TODO #500) */
     uint8_t *c;
     int     *b;
     uint8_t *resp;
@@ -3965,6 +4033,8 @@ static void hpks_stern_l_sign(SternLSig *sig, const uint8_t msg[32], const uint8
         stern_l_commit(sig->c + 96 * (size_t)i, s, H, e, n);
     }
     stern_l_fs_state(&st, msg, sig->c, (size_t)sig->rounds);
+    sig->grind = stern_grind(st.b, 32);                  /* TODO #500 */
+    stern_grind_seed(st.b, st.b, 32, sig->grind);
     for (i = 0; i < sig->rounds; i++) {
         sig->b[i] = stern_l_next_challenge(&st, i);
         stern_l_respond(sig->resp + (size_t)i * 2 * nb, sig->b[i], sec + (size_t)i * 5 * nb, n);
@@ -3980,6 +4050,8 @@ static int hpks_stern_l_verify(const SternLSig *sig, const uint8_t msg[32],
     BitArray st = BA_INIT;
     if (sig->rounds < 1) return 0;
     stern_l_fs_state(&st, msg, sig->c, (size_t)sig->rounds);
+    if (!stern_grind_ok(st.b, 32, sig->grind)) return 0;   /* TODO #500: the work first */
+    stern_grind_seed(st.b, st.b, 32, sig->grind);
     for (i = 0; i < sig->rounds; i++)
         if (stern_l_next_challenge(&st, i) != sig->b[i]) return 0;
     H = stern_l_build_H(seed, n);
@@ -4305,14 +4377,29 @@ static void ring_digest(uint8_t D[32], const SternRing *R, int rounds, const uin
     free(buf);
 }
 
-/* The byte length of a ring signature whose digest is D. */
-static size_t stern_ring_sig_len(const uint8_t D[32], int k, int n, int rounds)
+/* The ring's challenges for digest D and grinding counter g (TODO #500): the
+ * expander runs over seed(D, g), not D. */
+static void ring_challenges_g(int *b, const uint8_t D[32], uint32_t g, int rounds)
 {
-    size_t vlen = (size_t)k * (size_t)(n / 8) + (size_t)((k + 7) / 8), len = 32;
+    uint8_t gs[32];
+    stern_grind_seed(gs, D, 32, g);
+    ring_challenges(b, gs, rounds);
+}
+
+static uint32_t ring_get32(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+/* The byte length of a ring signature whose digest is D and grinding counter g:
+ * D, the 4-byte counter, then per round the unopened commitment and opening. */
+static size_t stern_ring_sig_len(const uint8_t D[32], uint32_t g, int k, int n, int rounds)
+{
+    size_t vlen = (size_t)k * (size_t)(n / 8) + (size_t)((k + 7) / 8), len = 36;
     int *b, i;
     if (rounds < 1 || rounds > 0xFFFF) return 0;
     b = (int *)ring_xmalloc(sizeof(int) * (size_t)rounds);
-    ring_challenges(b, D, rounds);
+    ring_challenges_g(b, D, g, rounds);
     for (i = 0; i < rounds; i++) len += 96 + (b[i] == 0 ? 2 * vlen : vlen);
     free(b);
     return len;
@@ -4371,14 +4458,18 @@ static uint8_t *stern_ring_sign(size_t *siglen, const uint8_t msg[32], const uin
     }
     {
         uint8_t D[32];
+        uint32_t g;
         ring_digest(D, &R, rounds, msg, commits);
-        *siglen = stern_ring_sig_len(D, k, n, rounds);
+        g = stern_grind(D, 32);                          /* TODO #500 */
+        *siglen = stern_ring_sig_len(D, g, k, n, rounds);
         sig = (uint8_t *)ring_xmalloc(*siglen);
         memcpy(sig, D, 32);
+        sig[32] = (uint8_t)(g >> 24); sig[33] = (uint8_t)(g >> 16);
+        sig[34] = (uint8_t)(g >> 8);  sig[35] = (uint8_t)g;
         b = (int *)ring_xmalloc(sizeof(int) * (size_t)rounds);
-        ring_challenges(b, D, rounds);
+        ring_challenges_g(b, D, g, rounds);
     }
-    pos = 32;
+    pos = 36;
     for (i = 0; i < rounds; i++) {
         uint8_t *r = st + per * (size_t)i, *y = r + vl, *u = y + vl, *v = u + vl;
         uint8_t *ps = v + vl, *s1 = ps + 32, *s2 = s1 + 32, *c = commits + 96 * (size_t)i;
@@ -4411,13 +4502,16 @@ static int stern_ring_verify(const uint8_t *sig, size_t siglen, const uint8_t ms
     int i, ok = 1, *b;
     uint8_t *commits, *hs, *pw, D[32];
     uint16_t *tau, *pis;
-    size_t vl, pos = 32;
-    if (rounds < 1 || rounds > 0xFFFF || !sig || siglen < 32) return 0;
+    size_t vl, pos = 36;
+    if (rounds < 1 || rounds > 0xFFFF || !sig || siglen < 36) return 0;
+    if (!stern_grind_ok(sig, 32, ring_get32(sig + 32))) return 0;   /* TODO #500: the work first */
     if (!stern_ring_init(&R, seeds, syns, k, n)) return 0;
-    if (siglen != stern_ring_sig_len(sig, k, n, rounds)) { stern_ring_free(&R); return 0; }
+    if (siglen != stern_ring_sig_len(sig, ring_get32(sig + 32), k, n, rounds)) {
+        stern_ring_free(&R); return 0;
+    }
     vl = R.vlen;
     b = (int *)ring_xmalloc(sizeof(int) * (size_t)rounds);
-    ring_challenges(b, sig, rounds);
+    ring_challenges_g(b, sig, ring_get32(sig + 32), rounds);
     commits = (uint8_t *)ring_xmalloc(96 * (size_t)rounds);
     hs = (uint8_t *)ring_xmalloc((size_t)k * R.sb);
     pw = (uint8_t *)ring_xmalloc(vl);

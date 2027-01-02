@@ -1231,7 +1231,8 @@ def _gen_ring_row(name: str, n: int, k: int, j: int, rounds: int, tag: bytes) ->
     with _replay(stream) as st:
         sig = suite.hpks_stern_ring_sign(msg, keys[j][1], j, ring, n, rounds)
     assert st.pos == len(stream), "operation replay: the ring stream is one exact read"
-    assert set(suite._ring_challenges(sig[:32], rounds)) == {0, 1, 2}, \
+    assert set(suite._ring_challenges(
+        suite._stern_grind_seed(sig[:32], int.from_bytes(sig[32:36], "big")), rounds)) == {0, 1, 2}, \
         ("operation replay: the %s stream must reach all three challenges" % name)
     assert suite.hpks_stern_ring_verify(msg, sig, ring, n, rounds), \
         "operation replay: the pinned ring signature does not verify"
@@ -1300,7 +1301,7 @@ def gen_operation_replay() -> dict:
             # rounds < 219 warns by design (production soundness).  A vector is
             # not a deployment; the round count is small so the row stays small.
             warnings.simplefilter("ignore", RuntimeWarning)
-            commits, challenges, responses = suite.hpks_stern_f_sign(
+            commits, challenges, responses, grind = suite.hpks_stern_f_sign(
                 sign_msg, sign_e, sign_seed, sign_syn, n, rounds)
     # The three challenge branches reveal three DIFFERENT pairs, so a stream
     # whose challenges miss a value leaves that branch unpinned.  Asserted, not
@@ -1327,6 +1328,7 @@ def gen_operation_replay() -> dict:
             # Every response is a pair of n-bit values whichever branch produced
             # it, so one uniform shape serves all three.
             "responses": [[_nbit_hex(a, n), _nbit_hex(b, n)] for a, b in responses],
+            "grind": grind,              # the grinding counter (TODO #500)
         },
         "consumed": st.pos,
     })
@@ -1820,11 +1822,11 @@ def _gen_stern_long_rows() -> list:
     # port that reads one byte more runs off the end.
     stream = det_bytes(b"op-sternl-sign", rounds * 2 * nb)
     with _replay(stream) as st:
-        commits, challenges, responses = suite.hpks_stern_l_sign(msg, e_int, seed, n, rounds)
+        commits, challenges, responses, grind = suite.hpks_stern_l_sign(msg, e_int, seed, n, rounds)
     assert set(challenges) == {0, 1, 2}, \
         ("operation replay: the long-form sign stream must produce all three "
          "challenge values; got %r" % (sorted(set(challenges)),))
-    assert suite.hpks_stern_l_verify(msg, (commits, challenges, responses), seed, syn, n), \
+    assert suite.hpks_stern_l_verify(msg, (commits, challenges, responses, grind), seed, syn, n), \
         "operation replay: the pinned long-form signature does not verify"
     out.append({
         "name": "hpks_stern_l_sign",
@@ -1836,7 +1838,8 @@ def _gen_stern_long_rows() -> list:
         "stream": stream.hex(),
         "expect": {"commits": [[_nbit_hex(c, 256) for c in tr] for tr in commits],
                    "challenges": list(challenges),
-                   "responses": [[_nbit_hex(a, n), _nbit_hex(b, n)] for a, b in responses]},
+                   "responses": [[_nbit_hex(a, n), _nbit_hex(b, n)] for a, b in responses],
+                   "grind": grind},
         "consumed": st.pos,
     })
 
@@ -1929,7 +1932,8 @@ def emit_operation_header(vec: dict) -> str:
           _c_bytes2("opr_sfs_c2", [hx(c[2]) for c in e["commits"]]),
           _c_int_list("opr_sfs_challenge", e["challenges"]),
           _c_bytes2("opr_sfs_resp_a", [hx(p[0]) for p in e["responses"]]),
-          _c_bytes2("opr_sfs_resp_b", [hx(p[1]) for p in e["responses"]]), ""]
+          _c_bytes2("opr_sfs_resp_b", [hx(p[1]) for p in e["responses"]]),
+          f"#define OPR_SFS_GRIND     {e['grind']}u", ""]
 
     emitted.add("hpks_stern_f_sign")
 
@@ -2217,7 +2221,8 @@ def emit_operation_header(vec: dict) -> str:
           _c_bytes("opr_sls_seed", hx(r["statement"]["seed"])),
           _c_bytes("opr_sls_c", b"".join(hx(c) for tr in e["commits"] for c in tr)),
           _c_int_list("opr_sls_challenge", e["challenges"]),
-          _c_bytes("opr_sls_resp", b"".join(hx(v) for pr in e["responses"] for v in pr)), ""]
+          _c_bytes("opr_sls_resp", b"".join(hx(v) for pr in e["responses"] for v in pr)),
+          f"#define OPR_SLS_GRIND     {e['grind']}u", ""]
     emitted.add("hpks_stern_l_sign")
 
     r = rows["hpks_stern_ring_sign_l"]

@@ -472,7 +472,7 @@ SECURITY = {
                        source=["CLAUDE.md", "SecurityProofs-7.md"]),
     "hpks-stern": dict(status="demo-only", quantum_resistant="conjectured",
                         classical_security_bits="~56-60 at shipped SDF_ROUNDS=32 (production requires "
-                                                  "SDF_PRODUCTION_ROUNDS=219 for 128-bit soundness)",
+                                                  "SDF_PRODUCTION_ROUNDS=206, with 8 bits of grinding, for 128-bit soundness)",
                         notes="Fiat-Shamir signature from the Stern identification protocol (syndrome decoding). "
                               "Shipped SDF_ROUNDS=32 is a demo parameter; herradura.h emits a #pragma message "
                               "warning at compile time when SDF_ROUNDS < SDF_PRODUCTION_ROUNDS. The round "
@@ -482,7 +482,7 @@ SECURITY = {
                               "SDF_ROUNDS, which is only the signing default (TODO #236). Before that the C "
                               "reader rejected any count != SDF_ROUNDS, so two C builds were mutually "
                               "unreadable and cross-language HCRED interop ran only at 32 rounds. Round "
-                              "count and instance hardness are independent axes -- 219 rounds over the "
+                              "count and instance hardness are independent axes -- 206 rounds over the "
                               "deployed N=256 is still ~24-38 bits and still demo-only.  The 128-bit "
                               "instance is the long form, N=2304 (genpkey --level 128, TODO #382; "
                               "SPEC.md 11.1): 256-bit commitments, ~2^133 classical by depth-3 BJMM (TODO #429).",
@@ -650,7 +650,7 @@ SECURITY = {
                              "block-diagonal statement diag([H_i | s_i]), proving that the signer knows one "
                              "member's weight-t error under a block and position shuffle that hides which. "
                              "Three valid openings of one round give a member's key, so a forger answers at "
-                             "most two challenges in three: (2/3)^219 < 2^-128 at the CLI's 219 rounds. The "
+                             "most two challenges in three: (2/3)^206 * 2^-8 < 2^-128 at the CLI's 206 rounds, each challenge vector costing 2^8 grinding hashes (TODO #500). The "
                              "challenge binds the message, the canonical (sorted) ring and every commitment; "
                              "salted commitments keep the signer hidden even from someone holding every "
                              "member's key. The OR-composition it replaces (signatures labelled HERRADURA "
@@ -2538,7 +2538,7 @@ PEM_DER_ITEMS = {
     # TODO #415: (n, k, rounds, D, blob).  The v1 label "HERRADURA HPKS-RING
     # SIGNATURE" (the forgeable OR-composition) has no row: verify names it and
     # refuses it before this table is consulted.
-    "HERRADURA HPKS-RING-V2 SIGNATURE": (5, 5),
+    "HERRADURA HPKS-RING-V2 SIGNATURE": (5, 6),   # 6 since TODO #500: + grind
     "HERRADURA OPRF PRIVATE KEY": (2, 2),
     "HERRADURA OPRF CLIENT STATE": (3, 3),
     "HERRADURA OPRF EVALUATION": (2, 2),
@@ -2548,13 +2548,13 @@ PEM_DER_ITEMS = {
     "HERRADURA HPKST AGGREGATE": (4, 4),
     "HERRADURA HPKST PARTIAL": (2, 2),
     "HERRADURA HPKST SIGNATURE": (4, 4),
-    "HERRADURA HCRED CREDENTIAL": (5, 5),
+    "HERRADURA HCRED CREDENTIAL": (5, 6),         # 6 since TODO #500: + grind
     "HERRADURA SESSION KEY": (2, 2),
     "HERRADURA DIGEST": (1, 1),
     "HERRADURA HDRBG STATE": (2, 2),
     "HERRADURA ENCRYPTED PRIVATE KEY": (6, 6),
     "HERRADURA CIPHERTEXT": (3, 6),
-    "HERRADURA SIGNATURE": (4, 5),
+    "HERRADURA SIGNATURE": (4, 6),                # 6: hpks-stern since TODO #500
 }
 
 
@@ -2941,6 +2941,11 @@ _GF_PUB = {0: "=f1/8", 1: "2"}                    # (pub, n)
 _STERN_KEY = {0: "=f2/8", 1: "=f2/8", 2: "2"}     # (e or syndrome, seed, n)
 # Commitments are min(n, 256) bits: 256 above N = 256, the long form (TODO #382).
 _STERN_SIG = {0: "2", 1: "2", 2: "=f1*3*min(f0/8, 32)", 3: "=(f1+3)/4", 4: "=f1*2*(f0/8)"}
+# TODO #500 (v26.0.0): (n, rounds, grind, commitments, challenges, responses).
+# The 5-field layout above predates the grinding counter; its row stays so the
+# loader gets far enough to name it and refuse it, in every CLI.
+_STERN_SIG_G = {0: "2", 1: "2", 2: "4", 3: "=f1*3*min(f0/8, 32)", 4: "=(f1+3)/4",
+                5: "=f1*2*(f0/8)"}
 # (K_B, C_B, hint, n, hint length[, n_B]): K_B is minimal, like a session key.
 _RNL_RESP = {0: "32", 1: "=f3*2", 2: "=f3/8", 3: "2", 4: "2", 5: "=32"}
 _RNL_Q = 65537        # parameters.hkex_rnl q
@@ -3037,6 +3042,10 @@ PEM_DER_FIELD_CAPS = [
     # rounds * (96 + 2 * vector), a vector being k * n/8 + ceil(k/8) bytes.
     ("HERRADURA HPKS-RING-V2 SIGNATURE", (5, 5), None,
      {0: "2", 1: "2", 2: "2", 3: "=32", 4: "f2*(96+2*(f1*(f0/8)+(f1+7)/8))"}),
+    # TODO #500: (n, k, rounds, D, grind, blob); the 5-field row above is the
+    # pre-v26.0.0 layout, kept so every CLI names it before refusing it.
+    ("HERRADURA HPKS-RING-V2 SIGNATURE", (6, 6), None,
+     {0: "2", 1: "2", 2: "2", 3: "=32", 4: "4", 5: "f2*(96+2*(f1*(f0/8)+(f1+7)/8))"}),
     ("HERRADURA OPRF PRIVATE KEY", (2, 2), None, _GF_PUB),
     ("HERRADURA OPRF CLIENT STATE", (3, 3), None, _GF_N),
     ("HERRADURA OPRF EVALUATION", (2, 2), None, _GF_PUB),
@@ -3047,6 +3056,7 @@ PEM_DER_FIELD_CAPS = [
     ("HERRADURA HPKST PARTIAL", (2, 2), None, _GF_PUB),
     ("HERRADURA HPKST SIGNATURE", (4, 4), None, {0: "=f3/8", 1: "=f3/8", 2: "=f3/8", 3: "2"}),
     ("HERRADURA HCRED CREDENTIAL", (5, 5), None, _STERN_SIG),
+    ("HERRADURA HCRED CREDENTIAL", (6, 6), None, _STERN_SIG_G),
     # The session key is minimal in every writer (max(1, bit_length) bytes).
     ("HERRADURA SESSION KEY", (2, 2), None, {0: "f1/8", 1: "2"}),
     ("HERRADURA DIGEST", (1, 1), None, {0: "=32"}),
@@ -3076,6 +3086,7 @@ PEM_DER_FIELD_CAPS = [
      {0: "1", 1: "=(f5+7)/8", 2: "6", 3: "=f2", 4: "=32", 5: "2"}),
     ("HERRADURA SIGNATURE", (4, 4), None, {0: "=f3/8", 1: "=f3/8", 2: "=f3/8", 3: "2"}),
     ("HERRADURA SIGNATURE", (5, 5), None, _STERN_SIG),
+    ("HERRADURA SIGNATURE", (6, 6), None, _STERN_SIG_G),
 ]
 
 _CAP_TOKEN = re.compile(r"\s*(?:(\d+)|f(\d+)|(min)|(<<|[-+*/(),]|==))")

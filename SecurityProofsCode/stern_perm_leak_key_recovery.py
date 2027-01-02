@@ -124,7 +124,7 @@ def short_form(hs, rep, n):
         warnings.simplefilter("ignore")
         with PermTap(hs) as tap:
             sig = hs.hpks_stern_f_sign(msg, e, seed, syn, n, rounds=ROUNDS)
-    commits, chs, resps = sig
+    commits, chs, resps, _grind = sig
     rep.check(len(tap.perms) == ROUNDS and hs.hpks_stern_f_verify(msg, sig, seed, syn, n),
               "n=%d accept-control: the signature verifies; %d permutations recorded" % (n, len(tap.perms)))
     i = chs.index(0)
@@ -151,7 +151,7 @@ def long_form(hs, rep, n):
     msg = hs.BitArray(256, int.from_bytes(os.urandom(32), "big"))
     with PermTap(hs) as tap:
         sig = hs.hpks_stern_l_sign(msg, e, seed, n, rounds=ROUNDS)
-    commits, chs, resps = sig
+    commits, chs, resps, _grind = sig
     rep.check(len(tap.perms) == ROUNDS and hs.hpks_stern_l_verify(msg, sig, seed, syn, n),
               "N=%d accept-control: the signature verifies; %d permutations recorded" % (n, len(tap.perms)))
     i = chs.index(0)
@@ -182,8 +182,10 @@ def ring(hs, rep, n, k=3):
               "ring n=%d k=%d accept-control: the signature verifies; %d permutations recorded"
               % (n, k, len(tap.perms)))
     # Parse the signature as the verifier does: only public data.
-    chs = hs._ring_challenges(sig[:32], ROUNDS)
-    vl, pos, opened = R.vlen(), 32, {}
+    # D, then the 4-byte grinding counter (TODO #500); the challenges come
+    # from the grinding seed of (D, counter).
+    chs = hs._ring_challenges(hs._stern_grind_seed(sig[:32], int.from_bytes(sig[32:36], "big")), ROUNDS)
+    vl, pos, opened = R.vlen(), 36, {}
     for r_i, b in enumerate(chs):
         pos += 96
         if b == 0:

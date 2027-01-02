@@ -248,6 +248,16 @@ def _prim_stern_hash(H, S, r):
             S._stern_hash(n, _ba(S, n, a), _ba(S, n, b), ds=1))
 
 
+def _prim_stern_grind(H, S, r):
+    # TODO #500: the grinding search, its work test and its seed, on a shared S.
+    # The search runs from 0, so comparing the counters compares every work
+    # test below it; the seed is compared at that counter and at a neighbour.
+    s = r.getrandbits(256).to_bytes(32, "big")
+    gh, gs = H._stern_grind(s), S._stern_grind(s)
+    return ((gh, H._stern_grind_ok(s, gh + 1), H._stern_grind_seed(s, gh), H._stern_grind_seed(s, gh + 1)),
+            (gs, S._stern_grind_ok(s, gs + 1), S._stern_grind_seed(s, gs), S._stern_grind_seed(s, gs + 1)))
+
+
 def _prim_stern_perm(H, S, r):
     n = 256
     seed = r.getrandbits(n)
@@ -281,6 +291,7 @@ PARITY_PRIMITIVES = {
     "hfscx_256": _prim_hfscx,
     "_stern_hash": _prim_stern_hash,
     "_stern_gen_perm": _prim_stern_perm,
+    "_stern_grind": _prim_stern_grind,
     "_rnl_poly_mul": _prim_rnl_poly_mul,
     "hske_nla3_aead_encrypt": _prim_a3_aead_encrypt,
 }
@@ -295,6 +306,8 @@ PARITY_TRANSITIVE = {
     "_m_inv": "inverse of the FSCX linear map M; exercised by nl_fscx_v2_inv",
     "_chi_row": "single chi row; exercised by nl_chi_v3",
     "_stern_apply_perm": "applies a permutation; exercised by _stern_gen_perm and the Stern verifier",
+    "_stern_grind_ok": "the grinding work test (TODO #500); exercised by _stern_grind parity",
+    "_stern_grind_seed": "the grinding challenge seed (TODO #500); exercised by _stern_grind parity",
     "_stern_syndrome": "H*e^T; exercised by hpks_stern_f_verify parity",
     "_stern_matrix_row": "one H row; exercised by hpks_stern_f_verify parity",
     "hpke_stern_f_decap": "decap from a known e'; exercised by the encap/verify path",

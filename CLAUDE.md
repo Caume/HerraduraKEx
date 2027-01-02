@@ -406,9 +406,11 @@ HPKS-NL, HPKE-NL) constructions are specified in `SPEC.md`.
 Stern identification protocol (ZKP for syndrome decoding)
 ├── HPKS-Stern-F — Fiat-Shamir signature (C/Go/Python: N=n=256, t=16; the suite
 │                  library's SDF_ROUNDS is a 32-round demo value, the CLIs sign at
-│                  219 for 128-bit Fiat-Shamir soundness).  The round count
-│                  travels in the PEM (TODO #236); every CLI verifier refuses
-│                  fewer than 219 unless given `--min-rounds N` (TODO #364), so
+│                  206 for 128-bit Fiat-Shamir soundness, with 8 bits of
+│                  grinding, TODO #500; SPEC.md §11).  The round count and the
+│                  grinding counter travel in the PEM (TODO #236); every CLI
+│                  verifier refuses fewer than 206 unless given `--min-rounds N`
+│                  (TODO #364; 219 for nl-zkboo/nl-zkbpp, which do not grind), so
 │                  tests/cli scripts that sign at reduced rounds pass it.
 │                  assembly/Arduino: N=32, t=2, rounds=4)
 │                  commit: c0=hash(π,H·r^T), c1=hash(σ(r)), c2=hash(σ(y))

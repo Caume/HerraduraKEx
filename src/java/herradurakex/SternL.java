@@ -193,13 +193,15 @@ public final class SternL {
             c0[i] = data[i][0]; c1[i] = data[i][1]; c2[i] = data[i][2];
             flat[3 * i] = c0[i]; flat[3 * i + 1] = c1[i]; flat[3 * i + 2] = c2[i];
         }
-        int[] ch = chain(fsState(msg, flat), rounds);
+        BitArray st = fsState(msg, flat);
+        long grind = Stern.grind(st.toBytes());                      // TODO #500
+        int[] ch = chain(BitArray.fromBytes(Stern.grindSeed(st.toBytes(), grind), W), rounds);
         BigInteger[] r0 = new BigInteger[rounds], r1 = new BigInteger[rounds];
         for (int i = 0; i < rounds; i++) {
             BigInteger[] rr = respond(ch[i], data[i]);
             r0[i] = rr[0]; r1[i] = rr[1];
         }
-        return new Stern.SternSignature(c0, c1, c2, ch, r0, r1);
+        return new Stern.SternSignature(c0, c1, c2, ch, r0, r1, grind);
     }
 
     public static boolean verify(BigInteger msg, Stern.SternSignature sig, BigInteger seed,
@@ -210,7 +212,9 @@ public final class SternL {
         for (int i = 0; i < rounds; i++) {
             flat[3 * i] = sig.c0[i]; flat[3 * i + 1] = sig.c1[i]; flat[3 * i + 2] = sig.c2[i];
         }
-        int[] ch = chain(fsState(msg, flat), rounds);
+        BitArray st = fsState(msg, flat);
+        if (!Stern.grindOk(st.toBytes(), sig.grind)) return false;   // TODO #500: the work first
+        int[] ch = chain(BitArray.fromBytes(Stern.grindSeed(st.toBytes(), sig.grind), W), rounds);
         for (int i = 0; i < rounds; i++) if (ch[i] != sig.challenges[i]) return false;
         BigInteger[] h = buildH(seed, n);
         for (int i = 0; i < rounds; i++)

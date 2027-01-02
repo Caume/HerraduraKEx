@@ -854,9 +854,22 @@ static const char *digest_value(const char *cmd, const char *digest)
  * challenges, and under Fiat-Shamir a forger grinds the commitment until the
  * challenge is one of those.  `verify` and `cred-verify` therefore refuse an
  * artifact declaring fewer than CLI_MIN_VERIFY_ROUNDS rounds, the 128-bit count
- * ((2/3)^219 < 2^-128), unless the verifier asks for less with --min-rounds.
+ * ((2/3)^219 < 2^-128; 206 for the Stern artifacts, which grind 8 bits, TODO #500),
+ * unless the verifier asks for less with --min-rounds.
  * Every signing default meets the floor, so default flags interoperate. */
-#define CLI_MIN_VERIFY_ROUNDS 219   /* == SDF_PRODUCTION_ROUNDS == ZKP_NL_PROD_ROUNDS */
+#define CLI_MIN_VERIFY_ROUNDS 219   /* == ZKP_NL_PROD_ROUNDS: nl-zkboo / nl-zkbpp / HCRED proof */
+/* hpks-stern, hpks-ring and the HCRED credential grind STERN_GRIND_BITS bits
+ * (TODO #500, v26.0.0), so 206 rounds reach the same 128 bits. */
+#define CLI_MIN_STERN_ROUNDS  206   /* == SDF_PRODUCTION_ROUNDS */
+
+/* A Stern-F signature, ring signature or HCRED credential from before v26.0.0
+ * has one DER item fewer: no grinding counter.  Named, then refused. */
+static void stern_pre_grind_refuse(const char *cmd, const char *what)
+{
+    fprintf(stderr, "%s: this %s was made before v26.0.0 and has no grinding counter "
+                    "(TODO #500); re-sign it with this release\n", cmd, what);
+    exit(1);
+}
 
 /* THE numeric-flag parser (TODO #375, #380): a decimal integer in [lo, hi],
  * digits only (no sign, space, 0x, _ or exponent), refused by name otherwise.
@@ -895,14 +908,22 @@ static int rounds_arg(int argc, char **argv, const char *flag, const char *cmd,
     return (int)num_arg(argc, argv, flag, cmd, 1, SDF_MAX_ROUNDS, (uint64_t)deflt);
 }
 
-static void require_rounds(int rounds, int floor, const char *what, const char *cmd)
+/* full: the round count that is 128-bit soundness for this artifact
+ * (CLI_MIN_STERN_ROUNDS with the grinding, TODO #500; CLI_MIN_VERIFY_ROUNDS). */
+static void require_rounds_full(int rounds, int floor, const char *what, const char *cmd,
+                                int full)
 {
     if (rounds >= floor) return;
     fprintf(stderr, "%s: %s declares %d rounds, below the --min-rounds floor of %d "
                     "(%d = 128-bit Fiat-Shamir soundness); pass --min-rounds %d to "
                     "accept it anyway\n",
-            cmd, what, rounds, floor, CLI_MIN_VERIFY_ROUNDS, rounds);
+            cmd, what, rounds, floor, full, rounds);
     exit(1);
+}
+
+static void require_rounds(int rounds, int floor, const char *what, const char *cmd)
+{
+    require_rounds_full(rounds, floor, what, cmd, CLI_MIN_VERIFY_ROUNDS);
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -4187,7 +4208,24 @@ static int stern_decode_rounds(const PemKey *pk, int *out)
     return 0;
 }
 
-/* Pack a SternSig into the five DER items and write them under `label`. */
+/* Item[i] as the 32-bit grinding counter (TODO #500).  Returns 0 on success. */
+static int stern_decode_grind(const PemKey *pk, int i, uint32_t *out)
+{
+    if (pk->vlens[i] > 4) return -1;
+    *out = (uint32_t)parse_be_uint(pk->vals[i], pk->vlens[i]);
+    return 0;
+}
+
+/* The command and the artifact's name for stern_pre_grind_refuse. */
+static void stern_refuse_if_pre_grind(const PemKey *pk, const char *label)
+{
+    if (pk->n_items != 5) return;
+    if (strcmp(label, PEM_HCRED_CRED) == 0) stern_pre_grind_refuse("cred-verify", "HCRED credential");
+    stern_pre_grind_refuse("verify", "hpks-stern signature");
+}
+
+/* Pack a SternSig into the six DER items and write them under `label`:
+ * (n, rounds, grind, commitments, challenges, responses). */
 static void stern_sig_pack_write_lbl(const SternSig *sig, const char *label,
                                      const char *out_path)
 {
@@ -4229,8 +4267,8 @@ static void stern_sig_pack_write_lbl(const SternSig *sig, const char *label,
     /* DER-encode each blob.  Rounds goes through der_i_uint rather than
      * der_i_byte: at SDF_MAX_ROUNDS the count does not fit in a uint8_t, and
      * Python's der_int(rounds) already emits the minimal multi-byte form. */
-    uint8_t in_der[8], ir_der[8];
-    size_t ln, lr;
+    uint8_t in_der[8], ir_der[8], ig_der[8];
+    size_t ln, lr, lg;
     size_t ic_sz  = DER_INT_LEN(cm_len);
     size_t ich_sz = DER_INT_LEN(ch_len);
     size_t irs_sz = DER_INT_LEN(rs_len);
@@ -4241,13 +4279,14 @@ static void stern_sig_pack_write_lbl(const SternSig *sig, const char *label,
     size_t lc, lch, lrs;
     der_i_uint((uint64_t)sn, in_der, &ln);
     der_i_uint((uint64_t)rounds, ir_der, &lr);
+    der_i_uint((uint64_t)sig->grind, ig_der, &lg);       /* TODO #500 */
     der_int_enc(commits, cm_len, ic_der,  &lc);
     der_int_enc(chal,    ch_len, ich_der, &lch);
     der_int_enc(resp,    rs_len, irs_der, &lrs);
 
-    const uint8_t *it[5] = {in_der, ir_der, ic_der, ich_der, irs_der};
-    size_t         il[5] = {ln,     lr,     lc,     lch,     lrs};
-    seq_and_write(it, il, 5, label, out_path);
+    const uint8_t *it[6] = {in_der, ir_der, ig_der, ic_der, ich_der, irs_der};
+    size_t         il[6] = {ln,     lr,     lg,     lc,     lch,     lrs};
+    seq_and_write(it, il, 6, label, out_path);
 
     free(commits); free(chal); free(resp);
     free(ic_der); free(ich_der); free(irs_der);
@@ -4268,8 +4307,10 @@ static int stern_sig_load_lbl(const char *path, const char *label, SternSig *sig
 {
     PemKey pk;
     int rounds;
+    uint32_t grind;
     pem_key_load(&pk, path);
-    if (strcmp(pk.label, label) != 0 || pk.n_items != 5)
+    if (strcmp(pk.label, label) == 0) stern_refuse_if_pre_grind(&pk, label);
+    if (strcmp(pk.label, label) != 0 || pk.n_items != 6)
         { pem_key_free(&pk); return -1; }
 
     int sn;
@@ -4280,7 +4321,8 @@ static int stern_sig_load_lbl(const char *path, const char *label, SternSig *sig
         sn = (int)got;
     }
     size_t nb = (size_t)sn / 8;
-    if (stern_decode_rounds(&pk, &rounds) != 0) { pem_key_free(&pk); return -1; }
+    if (stern_decode_rounds(&pk, &rounds) != 0 || stern_decode_grind(&pk, 2, &grind) != 0)
+        { pem_key_free(&pk); return -1; }
 
     size_t cm_len = STERN_COMMITS_BYTES_R(rounds, nb);
     size_t ch_len = STERN_CHAL_BYTES_R(rounds);
@@ -4289,7 +4331,7 @@ static int stern_sig_load_lbl(const char *path, const char *label, SternSig *sig
     /* Each blob must fit the round count the same PEM declares; a longer one
      * means the two disagree, which is a malformed signature rather than a
      * value to silently truncate. */
-    if (pk.vlens[2] > cm_len || pk.vlens[3] > ch_len || pk.vlens[4] > rs_len)
+    if (pk.vlens[3] > cm_len || pk.vlens[4] > ch_len || pk.vlens[5] > rs_len)
         { pem_key_free(&pk); return -1; }
 
     uint8_t *commits = malloc(cm_len);
@@ -4304,12 +4346,13 @@ static int stern_sig_load_lbl(const char *path, const char *label, SternSig *sig
     memcpy((uint8_t *)(dst) + (dlen) - _l, vp, _l); \
 } while (0)
 
-    RA_BUF(commits, cm_len, pk.vals[2], pk.vlens[2]);
-    RA_BUF(chal,    ch_len, pk.vals[3], pk.vlens[3]);
-    RA_BUF(resp,    rs_len, pk.vals[4], pk.vlens[4]);
+    RA_BUF(commits, cm_len, pk.vals[3], pk.vlens[3]);
+    RA_BUF(chal,    ch_len, pk.vals[4], pk.vlens[4]);
+    RA_BUF(resp,    rs_len, pk.vals[5], pk.vlens[5]);
 #undef RA_BUF
 
     stern_sig_alloc(sig, rounds);
+    sig->grind = grind;
 
     /* Unpack commits. */
     { int i;
@@ -4349,8 +4392,9 @@ static int stern_sig_load(const char *path, SternSig *sig)
 /* ─────────────────────────────────────────────────────────────────────────────
  * HPKS-Ring signature CLI helpers (TODO #415)
  *
- * PEM "HERRADURA HPKS-RING-V2 SIGNATURE": SEQ(n, k, rounds, D, blob) -- D the
- * 32-byte transcript digest, blob the rest of herradura.h's signature (per
+ * PEM "HERRADURA HPKS-RING-V2 SIGNATURE": SEQ(n, k, rounds, D, grind, blob) -- D the
+ * 32-byte transcript digest, grind the 32-bit grinding counter (TODO #500; a
+ * five-item signature predates it and is refused by name), blob the rest of herradura.h's signature (per
  * round the unopened commitment and the opening), minimal DER; its exact
  * length follows from the challenges D derives.  SPEC.md §11.2.  The v1 label
  * (the forgeable OR-composition) is named and refused.
@@ -4413,19 +4457,23 @@ static int ring_load(const char *ring_arg, uint8_t **seeds, uint8_t **syns, int 
 static void ring_sig_write(const uint8_t *sig, size_t siglen, int n, int k, int rounds,
                            const char *out_path)
 {
-    size_t bl = siglen - 32, off = 0, l[5];
-    uint8_t in[8], ik[8], ir[8], iD[DER_INT_LEN(32)], *ib;
-    while (off + 1 < bl && sig[32 + off] == 0) off++;      /* minimal DER */
+    /* SEQ(n, k, rounds, D, grind, blob) (grind: TODO #500) */
+    size_t bl = siglen - 36, off = 0, l[6];
+    uint8_t in[8], ik[8], ir[8], ig[8], iD[DER_INT_LEN(32)], *ib;
+    uint32_t g = ((uint32_t)sig[32] << 24) | ((uint32_t)sig[33] << 16) |
+                 ((uint32_t)sig[34] << 8) | sig[35];
+    while (off + 1 < bl && sig[36 + off] == 0) off++;      /* minimal DER */
     ib = (uint8_t *)malloc(DER_INT_LEN(bl));
     if (!ib) die("out of memory");
     der_i_uint((uint64_t)n, in, &l[0]);
     der_i_uint((uint64_t)k, ik, &l[1]);
     der_i_uint((uint64_t)rounds, ir, &l[2]);
     der_int_enc(sig, 32, iD, &l[3]);
-    der_int_enc(sig + 32 + off, bl - off, ib, &l[4]);
+    der_i_uint((uint64_t)g, ig, &l[4]);
+    der_int_enc(sig + 36 + off, bl - off, ib, &l[5]);
     {
-        const uint8_t *it[5] = { in, ik, ir, iD, ib };
-        seq_and_write(it, l, 5, PEM_HPKS_RING_SIG, out_path);
+        const uint8_t *it[6] = { in, ik, ir, iD, ig, ib };
+        seq_and_write(it, l, 6, PEM_HPKS_RING_SIG, out_path);
     }
     free(ib);
 }
@@ -4447,7 +4495,9 @@ static uint8_t *ring_sig_load(const char *path, size_t *siglen, int *n_out, int 
         exit(1);
     }
     pem_key_load(&pk, path);
-    if (strcmp(pk.label, PEM_HPKS_RING_SIG) != 0 || pk.n_items != 5)
+    if (strcmp(pk.label, PEM_HPKS_RING_SIG) == 0 && pk.n_items == 5)
+        stern_pre_grind_refuse("verify", "HPKS-Ring signature");      /* TODO #500 */
+    if (strcmp(pk.label, PEM_HPKS_RING_SIG) != 0 || pk.n_items != 6)
         dief("verify: expected HPKS-RING-V2 SIGNATURE PEM, got: %s", pk.label);
     sn = der_small(pk.vals[0], pk.vlens[0]);
     if (!stern_width_ok(sn)) gf_width_refuse(pk.label, sn);
@@ -4463,19 +4513,27 @@ static uint8_t *ring_sig_load(const char *path, size_t *siglen, int *n_out, int 
                 (unsigned long long)r_raw, SDF_MAX_ROUNDS);
         exit(1);
     }
+    if (pk.vlens[4] > 4) {
+        fprintf(stderr, "verify: grinding counter is %zu bytes (expected at most 4)\n",
+                pk.vlens[4]);
+        exit(1);
+    }
     {
         uint8_t D[32];
+        uint32_t g = (uint32_t)parse_be_uint(pk.vals[4], pk.vlens[4]);
         der_right_align(D, 32, pk.vals[3], pk.vlens[3]);
-        len = stern_ring_sig_len(D, (int)k_raw, (int)sn, (int)r_raw);
-        if (pk.vlens[4] > len - 32) {
+        len = stern_ring_sig_len(D, g, (int)k_raw, (int)sn, (int)r_raw);
+        if (pk.vlens[5] > len - 36) {
             fprintf(stderr, "verify: signature body is %zu bytes (expected at most %zu)\n",
-                    pk.vlens[4], len - 32);
+                    pk.vlens[5], len - 36);
             exit(1);
         }
         sig = (uint8_t *)malloc(len);
         if (!sig) die("out of memory");
         memcpy(sig, D, 32);
-        der_right_align(sig + 32, len - 32, pk.vals[4], pk.vlens[4]);
+        sig[32] = (uint8_t)(g >> 24); sig[33] = (uint8_t)(g >> 16);
+        sig[34] = (uint8_t)(g >> 8);  sig[35] = (uint8_t)g;
+        der_right_align(sig + 36, len - 36, pk.vals[5], pk.vlens[5]);
     }
     pem_key_free(&pk);
     *siglen = len; *n_out = (int)sn; *k_out = (int)k_raw; *rounds_out = (int)r_raw;
@@ -4518,23 +4576,25 @@ static void stern_l_sig_write(const SternLSig *sig, const char *label, const cha
     for (i = 0; i < sig->rounds; i++)
         chal[i / 4] |= (uint8_t)((sig->b[i] & 3) << ((i % 4) * 2));
     {
-        uint64_t lead[2] = { (uint64_t)sig->n, (uint64_t)sig->rounds };
+        uint64_t lead[3] = { (uint64_t)sig->n, (uint64_t)sig->rounds, (uint64_t)sig->grind };
         const uint8_t *blob[3] = { sig->c, chal, sig->resp };
         size_t blen[3] = { 96 * (size_t)sig->rounds, ch_len,
                            2 * (size_t)sig->rounds * (size_t)(sig->n / 8) };
-        stern_l_write_seq(lead, 2, blob, blen, 3, label, out_path);
+        stern_l_write_seq(lead, 3, blob, blen, 3, label, out_path);
     }
     free(chal);
 }
 
 /* The width item[0] of a Stern signature PEM declares, screened as a Stern-F
- * width; -1 if the PEM is not a five-item `label`. */
+ * width; -1 if the PEM is not a six-item `label` (a five-item one predates the
+ * grinding counter and is refused by name, TODO #500). */
 static int stern_sig_peek_n(const char *path, const char *label)
 {
     PemKey pk;
     long got;
     pem_key_load(&pk, path);
-    if (strcmp(pk.label, label) != 0 || pk.n_items != 5) { pem_key_free(&pk); return -1; }
+    if (strcmp(pk.label, label) == 0) stern_refuse_if_pre_grind(&pk, label);
+    if (strcmp(pk.label, label) != 0 || pk.n_items != 6) { pem_key_free(&pk); return -1; }
     got = der_small(pk.vals[0], pk.vlens[0]);
     pem_key_free(&pk);
     if (!stern_width_ok(got)) gf_width_refuse(label, got);
@@ -4546,21 +4606,24 @@ static int stern_l_sig_load(const char *path, const char *label, SternLSig *sig)
 {
     PemKey pk;
     int rounds, n, i;
+    uint32_t grind;
     pem_key_load(&pk, path);
-    if (strcmp(pk.label, label) != 0 || pk.n_items != 5) { pem_key_free(&pk); return -1; }
+    if (strcmp(pk.label, label) != 0 || pk.n_items != 6) { pem_key_free(&pk); return -1; }
     n = (int)der_small(pk.vals[0], pk.vlens[0]);
-    if (!stern_is_long(n) || !stern_width_ok(n) || stern_decode_rounds(&pk, &rounds) != 0)
+    if (!stern_is_long(n) || !stern_width_ok(n) || stern_decode_rounds(&pk, &rounds) != 0 ||
+        stern_decode_grind(&pk, 2, &grind) != 0)
         { pem_key_free(&pk); return -1; }
     size_t cm_len = 96 * (size_t)rounds, ch_len = STERN_CHAL_BYTES_R(rounds);
     size_t rs_len = 2 * (size_t)rounds * (size_t)(n / 8);
-    if (pk.vlens[2] > cm_len || pk.vlens[3] > ch_len || pk.vlens[4] > rs_len)
+    if (pk.vlens[3] > cm_len || pk.vlens[4] > ch_len || pk.vlens[5] > rs_len)
         { pem_key_free(&pk); return -1; }
     uint8_t *chal = (uint8_t *)malloc(ch_len);
     if (!chal) die("out of memory");
     stern_l_sig_alloc(sig, n, rounds);
-    der_right_align(sig->c, cm_len, pk.vals[2], pk.vlens[2]);
-    der_right_align(chal, ch_len, pk.vals[3], pk.vlens[3]);
-    der_right_align(sig->resp, rs_len, pk.vals[4], pk.vlens[4]);
+    sig->grind = grind;
+    der_right_align(sig->c, cm_len, pk.vals[3], pk.vlens[3]);
+    der_right_align(chal, ch_len, pk.vals[4], pk.vlens[4]);
+    der_right_align(sig->resp, rs_len, pk.vals[5], pk.vlens[5]);
     for (i = 0; i < rounds; i++) sig->b[i] = (chal[i / 4] >> ((i % 4) * 2)) & 3;
     free(chal);
     pem_key_free(&pk);
@@ -6437,6 +6500,9 @@ static void cmd_verify(int argc, char **argv)
     digest = digest_value("verify", digest);
     const int   min_rounds  = rounds_arg(argc, argv, "--min-rounds", "verify",
                                          CLI_MIN_VERIFY_ROUNDS);
+    /* the Stern artifacts grind, so their default floor is 206 (TODO #500) */
+    const int   stern_floor = rounds_arg(argc, argv, "--min-rounds", "verify",
+                                         CLI_MIN_STERN_ROUNDS);
     if (!algo)    die("verify: --algo required");
     if (!in_path) die("verify: --in required");
     if (!sig_path) die("verify: --sig required");
@@ -6545,7 +6611,8 @@ static void cmd_verify(int argc, char **argv)
         size_t siglen = 0;
         int k = ring_load(ring_arg, &seeds, &syns, &ring_n);
         rsig = ring_sig_load(sig_path, &siglen, &sig_n, &sig_k, &rr);
-        require_rounds(rr, min_rounds, "hpks-ring signature", "verify");
+        require_rounds_full(rr, stern_floor, "hpks-ring signature", "verify",
+                            CLI_MIN_STERN_ROUNDS);
         if (sig_n != ring_n) {
             fprintf(stderr, "hpks-ring verify: signature n=%d != ring n=%d\n", sig_n, ring_n);
             exit(1);
@@ -6712,7 +6779,8 @@ static void cmd_verify(int argc, char **argv)
             }
             if (stern_l_sig_load(sig_path, PEM_SIGNATURE, &lsig) != 0)
                 die("verify: cannot load Stern signature");
-            require_rounds(lsig.rounds, min_rounds, "hpks-stern signature", "verify");
+            require_rounds_full(lsig.rounds, stern_floor, "hpks-stern signature", "verify",
+                                CLI_MIN_STERN_ROUNDS);
             int ok = hpks_stern_l_verify(&lsig, msg_bytes, lseed, lsyn);
             stern_l_sig_free(&lsig);
             if (ok) { puts("Signature OK");        exit(0); }
@@ -6731,7 +6799,8 @@ static void cmd_verify(int argc, char **argv)
         SternSig sig;
         if (stern_sig_load(sig_path, &sig) != 0)
             die("verify: cannot load Stern signature");
-        require_rounds(sig.rounds, min_rounds, "hpks-stern signature", "verify");
+        require_rounds_full(sig.rounds, stern_floor, "hpks-stern signature", "verify",
+                            CLI_MIN_STERN_ROUNDS);
         if (sig.c0[0].nbits != sn) {   /* stage 1's text for hpks */
             fprintf(stderr, "verify: signature n is %d, public key n is %d\n",
                     sig.c0[0].nbits, sn);
@@ -7608,6 +7677,8 @@ static void cmd_cred_verify(int argc, char **argv)
     const char *rnd_arg     = get_arg(argc, argv, "--rounds");
     const int   min_rounds  = rounds_arg(argc, argv, "--min-rounds", "cred-verify",
                                          CLI_MIN_VERIFY_ROUNDS);
+    const int   stern_floor = rounds_arg(argc, argv, "--min-rounds", "cred-verify",
+                                         CLI_MIN_STERN_ROUNDS);     /* TODO #500 */
     if (!proof_path)  die("cred-verify: --proof required");
     if (!pubkey_path) die("cred-verify: --pubkey required");
 
@@ -7676,7 +7747,8 @@ static void cmd_cred_verify(int argc, char **argv)
             SternLSig lsig;
             if (stern_l_sig_load(cred_path, PEM_HCRED_CRED, &lsig) != 0)
                 die("cred-verify: cannot load credential from --cred");
-            require_rounds(lsig.rounds, min_rounds, "HCRED credential", "cred-verify");
+            require_rounds_full(lsig.rounds, stern_floor, "HCRED credential", "cred-verify",
+                                CLI_MIN_STERN_ROUNDS);
             PemKey lk;
             pem_key_load(&lk, issuer_path);
             if (strcmp(lk.label, PEM_HPKS_STERN_PUB) != 0 &&
@@ -7704,7 +7776,8 @@ static void cmd_cred_verify(int argc, char **argv)
         SternSig cred_sig;
         if (stern_sig_load_label(cred_path, PEM_HCRED_CRED, &cred_sig) != 0)
             die("cred-verify: cannot load credential from --cred");
-        require_rounds(cred_sig.rounds, min_rounds, "HCRED credential", "cred-verify");
+        require_rounds_full(cred_sig.rounds, stern_floor, "HCRED credential", "cred-verify",
+                            CLI_MIN_STERN_ROUNDS);
 
         /* Load issuer hpks-stern public key: DER SEQ(syndr_int, seed, n) */
         PemKey iss_k;

@@ -4623,9 +4623,48 @@ PRIMITIVES = {
             "hpks_stern_f_sign from _stern_hash rather than in a named helper. "
             "The derivation is a wire contract, pinned by "
             "KAT/classical_quartet.json and the 4x4 Stern matrix",
-        "c": r"static void stern_fs_challenges\(",
+        "c": r"static int stern_fs_challenges\(",
         "go": r"^func sternFsChallenges\(",
         "java": r"Stern.java::private static int\[\] deriveChallenges\(",
+    },
+    # ── Grinding the Stern Fiat-Shamir challenge (TODO #500; SPEC.md §11).
+    # KAT/operation_replay.json pins the counter of the short- and long-form
+    # rows and every byte of the two ring rows, in all four ports.
+    "stern-grind": {
+        "c": r"static uint32_t stern_grind\(",
+        "go": r"^func SternGrind\(",
+        "python": r"^def _stern_grind\(",
+        "java": r"Stern.java::static long grind\(",
+    },
+    "stern-grind-ok": {
+        "c": r"static int stern_grind_ok\(",
+        "go": r"^func SternGrindOK\(",
+        "python": r"^def _stern_grind_ok\(",
+        "java": r"Stern.java::static boolean grindOk\(",
+    },
+    "stern-grind-seed": {
+        "c": r"static void stern_grind_seed\(",
+        "go": r"^func SternGrindSeed\(",
+        "python": r"^def _stern_grind_seed\(",
+        "java": r"Stern.java::static byte\[\] grindSeed\(",
+    },
+    "stern-grind-hash": {
+        "acknowledged":
+            "Python writes HFSCX-256-DS(0x35, which || S || g) inline in "
+            "_stern_grind_ok and _stern_grind_seed rather than in a shared helper; "
+            "both are pinned by the stern-grind rows' KAT counters",
+        "c": r"static void stern_grind_hash\(",
+        "go": r"^func sternGrindHash\(",
+        "java": r"Stern.java::private static byte\[\] grindHash\(",
+    },
+    "hpks-ring-challenges-g": {
+        "acknowledged":
+            "Python composes _ring_challenges(_stern_grind_seed(D, g), rounds) "
+            "inline in hpks_stern_ring_sign / _verify / _sig_len; the two ring "
+            "rows of KAT/operation_replay.json pin every challenge",
+        "c": r"static void ring_challenges_g\(",
+        "go": r"^func ringChallengesG\(",
+        "java": r"SternRing.java::static int\[\] challengesG\(",
     },
     # ── HPKS-Ring (TODO #415): one Stern proof over the ring's block-diagonal
     # statement.  KAT/operation_replay.json's two whole-signature rows pin every
@@ -6060,6 +6099,9 @@ DECL_PATTERNS = {
 # it instead of quietly covering the next thing that matches.
 CENSUS_EXEMPT = {
     "c": [
+        (r"^ring_get32$",
+         "reads the ring signature's 4-byte big-endian grinding counter (TODO #500). "
+         "Byte plumbing: Go has ringBE32, Python int.from_bytes, Java SternRing.be32"),
         (r"^hkx_explicit_bzero$",
          "explicit_bzero for macOS, which lacks it (TODO #483): memset through a "
          "volatile function pointer, compiled only on __APPLE__ or with "
@@ -6155,6 +6197,9 @@ CENSUS_EXEMPT = {
                    "fixed-width stem is what the manifest names"),
     ],
     "go": [
+        (r"^ringBE32$",
+         "reads the ring signature's 4-byte big-endian grinding counter (TODO #500). "
+         "Byte plumbing: C has ring_get32, Python int.from_bytes, Java SternRing.be32"),
         (r"^(HpksSternRingChallenges|ringNOk)$",
          "HPKS-Ring (TODO #415): the exported wrapper around ringChallenges "
          "that the Go harness's [53] walks a signature with, and the width "
@@ -6649,7 +6694,13 @@ PARAMETERS = {
                         "accepts any count in [1, SDF_MAX_ROUNDS] (TODO #236)"),
     "sdf-rounds-prod": (["SDF_PRODUCTION_ROUNDS", "SdfProductionRounds",
                          "_STERN_F_PRODUCTION_ROUNDS", "Stern.STERN_F_PRODUCTION_ROUNDS"],
-                        "wire", "219 rounds for 128-bit Fiat-Shamir soundness (#217, #222)"),
+                        "wire", "206 rounds: with 8 bits of grinding, 128-bit Fiat-Shamir "
+                        "soundness (#217, #222; 219 before #500)"),
+    "sdf-grind-bits": (["STERN_GRIND_BITS", "SternGrindBits", "_STERN_GRIND_BITS",
+                        "Stern.STERN_GRIND_BITS"], "wire",
+                       "zero bits the Stern grinding counter's work hash must have (TODO #500)"),
+    "sdf-grind-ds": (["STERN_GRIND_DS", "sternGrindDS", "_STERN_GRIND_DS", "Stern.STERN_GRIND_DS"],
+                     "wire", "HFSCX-256-DS tag of the grinding work and seed hashes (TODO #500)"),
     "sdf-max-rounds": (["SDF_MAX_ROUNDS", "SdfMaxRounds", None, None], "local",
                        "bound on a round count decoded from a PEM.  Python and Java "
                        "keep it in their CLI and codec layers respectively "

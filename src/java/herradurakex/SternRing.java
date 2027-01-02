@@ -211,17 +211,30 @@ public final class SternRing {
         return out;
     }
 
-    /** The byte length of a ring signature whose digest is the first 32 bytes of d. */
-    public static int sigLen(byte[] d, int k, int n, int rounds) {
+    static long be32(byte[] p, int off) {
+        return ((p[off] & 0xffL) << 24) | ((p[off + 1] & 0xffL) << 16) | ((p[off + 2] & 0xffL) << 8)
+            | (p[off + 3] & 0xffL);
+    }
+
+    /** The challenges for digest d (its first 32 bytes) and grinding counter g:
+     *  the expander runs over seed(D, g) (TODO #500). */
+    static int[] challengesG(byte[] d, long g, int rounds) {
+        return challenges(Stern.grindSeed(Arrays.copyOf(d, 32), g), rounds);
+    }
+
+    /** The byte length of a ring signature whose digest is the first 32 bytes of
+     *  d and whose grinding counter is g: D, the 4-byte counter, then per round
+     *  the unopened commitment and the opening. */
+    public static int sigLen(byte[] d, long g, int k, int n, int rounds) {
         int vlen = k * (n / 8) + (k + 7) / 8;
-        int len = 32;
-        for (int b : challenges(d, rounds)) len += 96 + (b == 0 ? 2 * vlen : vlen);
+        int len = 36;
+        for (int b : challengesG(d, g, rounds)) len += 96 + (b == 0 ? 2 * vlen : vlen);
         return len;
     }
 
     /** Ring-sign the 32-byte msg as ring member j (secret e); the ring may be
-     * in any order.  Returns D, then per round the unopened commitment and the
-     * opening. */
+     * in any order.  Returns D, the 4-byte grinding counter, then per round the
+     * unopened commitment and the opening. */
     public static byte[] sign(byte[] msg, BigInteger e, int j, List<RingKey> ringKeys, int n, int rounds,
                               SecureRandom rng) {
         if (msg.length != 32) throw new IllegalArgumentException("hpks-ring: the message is a 256-bit digest");
@@ -257,9 +270,11 @@ public final class SternRing {
             System.arraycopy(h(T_C2, s2[i], vv[i]), 0, commits, 96 * i + 64, 32);
         }
         byte[] d = R.digest(rounds, msg, commits);
-        int[] b = challenges(d, rounds);
+        long g = Stern.grind(d);                                     // TODO #500
+        int[] b = challengesG(d, g, rounds);
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         out.write(d, 0, 32);
+        out.write(new byte[] { (byte) (g >>> 24), (byte) (g >>> 16), (byte) (g >>> 8), (byte) g }, 0, 4);
         for (int i = 0; i < rounds; i++) {
             if (b[i] == 0) {
                 out.write(commits, 96 * i, 32);
@@ -278,17 +293,19 @@ public final class SternRing {
     /** True iff sig is a ring signature on the 32-byte msg by some member of
      * the ring (any order) at width n and this round count. */
     public static boolean verify(byte[] msg, byte[] sig, List<RingKey> ringKeys, int n, int rounds) {
-        if (msg == null || msg.length != 32 || sig == null || sig.length < 32 || rounds < 1 || rounds > 0xFFFF)
+        if (msg == null || msg.length != 32 || sig == null || sig.length < 36 || rounds < 1 || rounds > 0xFFFF)
             return false;
+        long g = be32(sig, 32);
+        if (!Stern.grindOk(Arrays.copyOf(sig, 32), g)) return false;   // TODO #500: the work first
         Ring R;
         try {
             R = new Ring(ringKeys, n);
         } catch (IllegalArgumentException ex) {
             return false;
         }
-        if (sig.length != sigLen(sig, R.k, n, rounds)) return false;
-        int vl = R.vlen, pos = 32;
-        int[] b = challenges(sig, rounds);
+        if (sig.length != sigLen(sig, g, R.k, n, rounds)) return false;
+        int vl = R.vlen, pos = 36;
+        int[] b = challengesG(sig, g, rounds);
         byte[] commits = new byte[96 * rounds];
         for (int i = 0; i < rounds; i++) {
             byte[] a = Arrays.copyOfRange(sig, pos + 32, pos + 64), c = Arrays.copyOfRange(sig, pos + 64, pos + 96);

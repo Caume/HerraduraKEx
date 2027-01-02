@@ -579,7 +579,7 @@
       "security": {
         "status": "demo-only",
         "quantum_resistant": "conjectured",
-        "notes": "Redesigned in v20.0.0 (TODO #415): ONE Stern proof over the ring's block-diagonal statement diag([H_i | s_i]), proving that the signer knows one member's weight-t error under a block and position shuffle that hides which. Three valid openings of one round give a member's key, so a forger answers at most two challenges in three: (2/3)^219 < 2^-128 at the CLI's 219 rounds. The challenge binds the message, the canonical (sorted) ring and every commitment; salted commitments keep the signer hidden even from someone holding every member's key. The OR-composition it replaces (signatures labelled HERRADURA HPKS-RING SIGNATURE) was forgeable with no member's key and is refused by every CLI. Demo-only like hpks-stern: N = 256 is a ~24-38-bit instance; the 128-bit instance is the long form, N = 2304. Assembly/Arduino run the same construction as a 32-bit demo, N = 32, k = 2, 4 rounds (TODO #424).",
+        "notes": "Redesigned in v20.0.0 (TODO #415): ONE Stern proof over the ring's block-diagonal statement diag([H_i | s_i]), proving that the signer knows one member's weight-t error under a block and position shuffle that hides which. Three valid openings of one round give a member's key, so a forger answers at most two challenges in three: (2/3)^206 * 2^-8 < 2^-128 at the CLI's 206 rounds, each challenge vector costing 2^8 grinding hashes (TODO #500). The challenge binds the message, the canonical (sorted) ring and every commitment; salted commitments keep the signer hidden even from someone holding every member's key. The OR-composition it replaces (signatures labelled HERRADURA HPKS-RING SIGNATURE) was forgeable with no member's key and is refused by every CLI. Demo-only like hpks-stern: N = 256 is a ~24-38-bit instance; the 128-bit instance is the long form, N = 2304. Assembly/Arduino run the same construction as a 32-bit demo, N = 32, k = 2, 4 rounds (TODO #424).",
         "source": [
           "SPEC.md section 11.2",
           "TODO_DONE.md #415",
@@ -613,8 +613,8 @@
       "security": {
         "status": "demo-only",
         "quantum_resistant": "conjectured",
-        "classical_security_bits": "~56-60 at shipped SDF_ROUNDS=32 (production requires SDF_PRODUCTION_ROUNDS=219 for 128-bit soundness)",
-        "notes": "Fiat-Shamir signature from the Stern identification protocol (syndrome decoding). Shipped SDF_ROUNDS=32 is a demo parameter; herradura.h emits a #pragma message warning at compile time when SDF_ROUNDS < SDF_PRODUCTION_ROUNDS. The round count is a per-signature wire field (item[1] of the DER SEQUENCE), not a compile-time constant: all four CLIs accept `sign --rounds` and any reader accepts any count in [1, SDF_MAX_ROUNDS] regardless of its own SDF_ROUNDS, which is only the signing default (TODO #236). Before that the C reader rejected any count != SDF_ROUNDS, so two C builds were mutually unreadable and cross-language HCRED interop ran only at 32 rounds. Round count and instance hardness are independent axes -- 219 rounds over the deployed N=256 is still ~24-38 bits and still demo-only.  The 128-bit instance is the long form, N=2304 (genpkey --level 128, TODO #382; SPEC.md 11.1): 256-bit commitments, ~2^133 classical by depth-3 BJMM (TODO #429).",
+        "classical_security_bits": "~56-60 at shipped SDF_ROUNDS=32 (production requires SDF_PRODUCTION_ROUNDS=206, with 8 bits of grinding, for 128-bit soundness)",
+        "notes": "Fiat-Shamir signature from the Stern identification protocol (syndrome decoding). Shipped SDF_ROUNDS=32 is a demo parameter; herradura.h emits a #pragma message warning at compile time when SDF_ROUNDS < SDF_PRODUCTION_ROUNDS. The round count is a per-signature wire field (item[1] of the DER SEQUENCE), not a compile-time constant: all four CLIs accept `sign --rounds` and any reader accepts any count in [1, SDF_MAX_ROUNDS] regardless of its own SDF_ROUNDS, which is only the signing default (TODO #236). Before that the C reader rejected any count != SDF_ROUNDS, so two C builds were mutually unreadable and cross-language HCRED interop ran only at 32 rounds. Round count and instance hardness are independent axes -- 206 rounds over the deployed N=256 is still ~24-38 bits and still demo-only.  The 128-bit instance is the long form, N=2304 (genpkey --level 128, TODO #382; SPEC.md 11.1): 256-bit commitments, ~2^133 classical by depth-3 BJMM (TODO #429).",
         "source": [
           "herradura.h:1383-1392",
           "src/go/herradura/herradura.go:1108-1110",
@@ -2803,7 +2803,7 @@
       "n_rows": 128,
       "t": 16,
       "rounds_demo": 32,
-      "rounds_production": 219,
+      "rounds_production": 206,
       "syndrome_bytes": 16
     },
     "zkp_nl": {
@@ -3511,7 +3511,7 @@
     {
       "label": "HERRADURA HCRED CREDENTIAL",
       "min": 5,
-      "max": 5
+      "max": 6
     },
     {
       "label": "HERRADURA HDRBG STATE",
@@ -3631,7 +3631,7 @@
     {
       "label": "HERRADURA HPKS-RING-V2 SIGNATURE",
       "min": 5,
-      "max": 5
+      "max": 6
     },
     {
       "label": "HERRADURA HPKS-STERN PRIVATE KEY",
@@ -3731,7 +3731,7 @@
     {
       "label": "HERRADURA SIGNATURE",
       "min": 4,
-      "max": 5
+      "max": 6
     }
   ],
   "pem_der_field_caps": [
@@ -4628,6 +4628,45 @@
       "rules": []
     },
     {
+      "label": "HERRADURA HPKS-RING-V2 SIGNATURE",
+      "min_items": 6,
+      "max_items": 6,
+      "when": "",
+      "caps": [
+        {
+          "field": 0,
+          "cap": "2",
+          "exact": false
+        },
+        {
+          "field": 1,
+          "cap": "2",
+          "exact": false
+        },
+        {
+          "field": 2,
+          "cap": "2",
+          "exact": false
+        },
+        {
+          "field": 3,
+          "cap": "32",
+          "exact": true
+        },
+        {
+          "field": 4,
+          "cap": "4",
+          "exact": false
+        },
+        {
+          "field": 5,
+          "cap": "f2*(96+2*(f1*(f0/8)+(f1+7)/8))",
+          "exact": false
+        }
+      ],
+      "rules": []
+    },
+    {
       "label": "HERRADURA OPRF PRIVATE KEY",
       "min_items": 2,
       "max_items": 2,
@@ -4871,6 +4910,45 @@
         },
         {
           "field": 4,
+          "cap": "f1*2*(f0/8)",
+          "exact": true
+        }
+      ],
+      "rules": []
+    },
+    {
+      "label": "HERRADURA HCRED CREDENTIAL",
+      "min_items": 6,
+      "max_items": 6,
+      "when": "",
+      "caps": [
+        {
+          "field": 0,
+          "cap": "2",
+          "exact": false
+        },
+        {
+          "field": 1,
+          "cap": "2",
+          "exact": false
+        },
+        {
+          "field": 2,
+          "cap": "4",
+          "exact": false
+        },
+        {
+          "field": 3,
+          "cap": "f1*3*min(f0/8, 32)",
+          "exact": true
+        },
+        {
+          "field": 4,
+          "cap": "(f1+3)/4",
+          "exact": true
+        },
+        {
+          "field": 5,
           "cap": "f1*2*(f0/8)",
           "exact": true
         }
@@ -5245,6 +5323,45 @@
         },
         {
           "field": 4,
+          "cap": "f1*2*(f0/8)",
+          "exact": true
+        }
+      ],
+      "rules": []
+    },
+    {
+      "label": "HERRADURA SIGNATURE",
+      "min_items": 6,
+      "max_items": 6,
+      "when": "",
+      "caps": [
+        {
+          "field": 0,
+          "cap": "2",
+          "exact": false
+        },
+        {
+          "field": 1,
+          "cap": "2",
+          "exact": false
+        },
+        {
+          "field": 2,
+          "cap": "4",
+          "exact": false
+        },
+        {
+          "field": 3,
+          "cap": "f1*3*min(f0/8, 32)",
+          "exact": true
+        },
+        {
+          "field": 4,
+          "cap": "(f1+3)/4",
+          "exact": true
+        },
+        {
+          "field": 5,
           "cap": "f1*2*(f0/8)",
           "exact": true
         }

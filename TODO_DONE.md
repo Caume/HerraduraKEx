@@ -32635,3 +32635,32 @@ accept-control first); the soundness rate tables in `spec/` follow `w` as an exp
 **Version:** PATCH for item 1; MAJOR if adopted.
 
 Status: **DONE v25.4.6** — measured, not adopted: the claim holds only if the counter feeds the challenges (SecurityProofsCode/stern_grinding_model.py, SecurityProofs-5.md §11.8.8); adoption is TODO #500
+
+### #500: Adopt grinding for Stern-F, HPKS-Ring and ZKBoo, or not (improvement, design)
+
+**Background.**  TODO #496 showed, with a forger against the shipped verifier and in the
+random-oracle model, that grinding w bits raises a forger's cost by 2^w, but only if the
+counter goes into the hash the challenges are derived from (SecurityProofs-5.md §11.8.8,
+`SecurityProofsCode/stern_grinding_model.py`).  On the reference host one HFSCX-256-DS
+call is 14.8 µs in C, so w = 16 saves 12.3% of a signature (219 → 192 rounds) and makes
+signing about 7.5x slower (0.97 s on 0.13 s); w = 8 saves 5.9% (206 rounds) for 3.8 ms.
+
+**Decision needed:** adopt w = 8, w = 16, or neither.  Neither is a fine answer: the
+saving is small and HFSCX-256 makes the work expensive.
+
+**If adopted:**
+1. The counter goes in the signature and into the challenge hash,
+   g = HFSCX-256-DS(new tag, seed ‖ ctr), challenges derived from g; a new tag, not 0x31.
+2. Every verifier checks the w zero bits before anything else; the round count in the PEM
+   stays authoritative (TODO #236), and `--min-rounds` counts R · log2(3/2) + w.
+3. All four ports, the long form, HPKS-Ring and ZKBoo/ZKB++; new KAT rows; a MAJOR version
+   with a `MIGRATING.md` entry.
+4. Tests: a counter without the w zero bits is refused, after an accept-control; a
+   signature whose counter is outside the challenge hash is impossible by construction,
+   and the gate's flawed-design control keeps that lesson.
+
+Prototype first and measure in all four ports before editing shipped code.
+
+**Version:** MAJOR if adopted; PATCH to record a decision not to.
+
+Status: **DONE v26.0.0** — adopted at w = 8 for hpks-stern (both forms), hpks-ring and the HCRED credential: 206 rounds, a counter in the signature, pre-v26 artifacts refused by name; nl-zkboo/nl-zkbpp, the HCRED proof and the 32-bit demos unchanged (SPEC.md §11, MIGRATING.md section 69)

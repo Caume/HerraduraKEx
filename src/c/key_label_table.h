@@ -112,7 +112,7 @@ static const HkxDerItems HKX_DER_ITEMS[] = {
     {"HERRADURA CIPHERTEXT", 3, 6},
     {"HERRADURA DIGEST", 1, 1},
     {"HERRADURA ENCRYPTED PRIVATE KEY", 6, 6},
-    {"HERRADURA HCRED CREDENTIAL", 5, 5},
+    {"HERRADURA HCRED CREDENTIAL", 5, 6},
     {"HERRADURA HDRBG STATE", 2, 2},
     {"HERRADURA HKEX-GF PRIVATE KEY", 3, 3},
     {"HERRADURA HKEX-GF PUBLIC KEY", 2, 2},
@@ -136,7 +136,7 @@ static const HkxDerItems HKX_DER_ITEMS[] = {
     {"HERRADURA HPKS PUBLIC KEY", 2, 2},
     {"HERRADURA HPKS-NL PRIVATE KEY", 3, 3},
     {"HERRADURA HPKS-NL PUBLIC KEY", 2, 2},
-    {"HERRADURA HPKS-RING-V2 SIGNATURE", 5, 5},
+    {"HERRADURA HPKS-RING-V2 SIGNATURE", 5, 6},
     {"HERRADURA HPKS-STERN PRIVATE KEY", 3, 3},
     {"HERRADURA HPKS-STERN PUBLIC KEY", 3, 3},
     {"HERRADURA HPKS-WOTS PRIVATE KEY", 2, 2},
@@ -156,7 +156,7 @@ static const HkxDerItems HKX_DER_ITEMS[] = {
     {"HERRADURA OPRF PRIVATE KEY", 2, 2},
     {"HERRADURA PAKE RECORD", 3, 3},
     {"HERRADURA SESSION KEY", 2, 2},
-    {"HERRADURA SIGNATURE", 4, 5},
+    {"HERRADURA SIGNATURE", 4, 6},
 };
 static const int HKX_DER_ITEMS_N = (int)(sizeof(HKX_DER_ITEMS) / sizeof(HKX_DER_ITEMS[0]));
 
@@ -693,6 +693,21 @@ static int hkx_der_field_check(const char *label, int n, const uint8_t *const *v
             if (n > 4) HKX_MINIMAL(4);
             return 0;
         }
+        if (n >= 6 && n <= 6) {
+            if (n > 0) HKX_WIDE(0, 2LL);
+            if (n > 1) HKX_WIDE(1, 2LL);
+            if (n > 2) HKX_WIDE(2, 2LL);
+            if (n > 3) HKX_WIDE(3, 32LL);
+            if (n > 4) HKX_WIDE(4, 4LL);
+            if (n > 5) HKX_WIDE(5, F(2) * (96LL + 2LL * (F(1) * (F(0)/8LL) + (F(1) + 7LL)/8LL)));
+            if (n > 0) HKX_MINIMAL(0);
+            if (n > 1) HKX_MINIMAL(1);
+            if (n > 2) HKX_MINIMAL(2);
+            if (n > 3) HKX_EXACT(3, 32LL);
+            if (n > 4) HKX_MINIMAL(4);
+            if (n > 5) HKX_MINIMAL(5);
+            return 0;
+        }
         return 0;
     }
     if (strcmp(label, "HERRADURA OPRF PRIVATE KEY") == 0) {
@@ -815,6 +830,21 @@ static int hkx_der_field_check(const char *label, int n, const uint8_t *const *v
             if (n > 2) HKX_EXACT(2, F(1) * 3LL * HKX_MIN(F(0)/8LL, 32LL));
             if (n > 3) HKX_EXACT(3, (F(1) + 3LL)/4LL);
             if (n > 4) HKX_EXACT(4, F(1) * 2LL * (F(0)/8LL));
+            return 0;
+        }
+        if (n >= 6 && n <= 6) {
+            if (n > 0) HKX_WIDE(0, 2LL);
+            if (n > 1) HKX_WIDE(1, 2LL);
+            if (n > 2) HKX_WIDE(2, 4LL);
+            if (n > 3) HKX_WIDE(3, F(1) * 3LL * HKX_MIN(F(0)/8LL, 32LL));
+            if (n > 4) HKX_WIDE(4, (F(1) + 3LL)/4LL);
+            if (n > 5) HKX_WIDE(5, F(1) * 2LL * (F(0)/8LL));
+            if (n > 0) HKX_MINIMAL(0);
+            if (n > 1) HKX_MINIMAL(1);
+            if (n > 2) HKX_MINIMAL(2);
+            if (n > 3) HKX_EXACT(3, F(1) * 3LL * HKX_MIN(F(0)/8LL, 32LL));
+            if (n > 4) HKX_EXACT(4, (F(1) + 3LL)/4LL);
+            if (n > 5) HKX_EXACT(5, F(1) * 2LL * (F(0)/8LL));
             return 0;
         }
         return 0;
@@ -972,6 +1002,21 @@ static int hkx_der_field_check(const char *label, int n, const uint8_t *const *v
             if (n > 2) HKX_EXACT(2, F(1) * 3LL * HKX_MIN(F(0)/8LL, 32LL));
             if (n > 3) HKX_EXACT(3, (F(1) + 3LL)/4LL);
             if (n > 4) HKX_EXACT(4, F(1) * 2LL * (F(0)/8LL));
+            return 0;
+        }
+        if (n >= 6 && n <= 6) {
+            if (n > 0) HKX_WIDE(0, 2LL);
+            if (n > 1) HKX_WIDE(1, 2LL);
+            if (n > 2) HKX_WIDE(2, 4LL);
+            if (n > 3) HKX_WIDE(3, F(1) * 3LL * HKX_MIN(F(0)/8LL, 32LL));
+            if (n > 4) HKX_WIDE(4, (F(1) + 3LL)/4LL);
+            if (n > 5) HKX_WIDE(5, F(1) * 2LL * (F(0)/8LL));
+            if (n > 0) HKX_MINIMAL(0);
+            if (n > 1) HKX_MINIMAL(1);
+            if (n > 2) HKX_MINIMAL(2);
+            if (n > 3) HKX_EXACT(3, F(1) * 3LL * HKX_MIN(F(0)/8LL, 32LL));
+            if (n > 4) HKX_EXACT(4, (F(1) + 3LL)/4LL);
+            if (n > 5) HKX_EXACT(5, F(1) * 2LL * (F(0)/8LL));
             return 0;
         }
         return 0;

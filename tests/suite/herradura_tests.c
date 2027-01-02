@@ -3816,9 +3816,9 @@ static void test_stern_witness_binding(void)
     /* TODO #415: the signature carries D and, per round, ONE unopened
      * commitment; all RND + 1 must differ (fresh randomness every round). */
     if (rsig) {
-        ring_challenges(chal, rsig, RND);
+        ring_challenges_g(chal, rsig, ring_get32(rsig + 32), RND);   /* TODO #500 */
         un[0] = rsig;
-        for (i = 0, pos = 32; i < RND; i++) {
+        for (i = 0, pos = 36; i < RND; i++) {
             un[i + 1] = rsig + pos;
             pos += 96 + (chal[i] == 0 ? 2 * vlen : vlen);
         }

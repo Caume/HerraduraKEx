@@ -1,4 +1,4 @@
-# Herradura Cryptographic Suite (v25.4.6)
+# Herradura Cryptographic Suite (v26.0.0)
 
 [![CI](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml/badge.svg)](https://github.com/Caume/HerraduraKEx/actions/workflows/ci.yml)
 
@@ -92,7 +92,7 @@ The suite builds protocols on top of HKEX-GF, FSCX_REVOLVE, and the v1.5.0 NL-FS
 
 **Code-based PQC (v1.5.18)** — the signature and KEM here rest on a different post-quantum hardness assumption, syndrome decoding (SD), via the Stern zero-knowledge identification protocol made non-interactive (Fiat-Shamir):
 
-10. **HPKS-Stern-F** — Fiat-Shamir Stern ZKP signature. Security reduces to EUF-CMA ≤ SD($n$, $t$) + NL-FSCX v1 PRF — i.e. forging a signature ("EUF-CMA", existential unforgeability under chosen-message attack) would require either breaking syndrome decoding or the NL-FSCX v1 pseudorandom function ("PRF", an output indistinguishable from random without the key). Protocol: commit $(c_0, c_1, c_2)$; challenge $b \in \{0,1,2\}$ via NL-FSCX hash; response reveals permuted $r$, $y = e \oplus r$, or permutation $\pi$. Parameters (C/Go/Python): $N = n = 256$, $t = 16$, rounds $= 32$ (demo default; production needs 219, see the caveats section below — `herradura.h` emits a build warning at any count below `SDF_PRODUCTION_ROUNDS`; benchmarks use 4–8 rounds for throughput measurement). Assembly/Arduino: $N = 32$, $t = 2$, rounds $= 4$.
+10. **HPKS-Stern-F** — Fiat-Shamir Stern ZKP signature. Security reduces to EUF-CMA ≤ SD($n$, $t$) + NL-FSCX v1 PRF — i.e. forging a signature ("EUF-CMA", existential unforgeability under chosen-message attack) would require either breaking syndrome decoding or the NL-FSCX v1 pseudorandom function ("PRF", an output indistinguishable from random without the key). Protocol: commit $(c_0, c_1, c_2)$; challenge $b \in \{0,1,2\}$ via NL-FSCX hash; response reveals permuted $r$, $y = e \oplus r$, or permutation $\pi$. Parameters (C/Go/Python): $N = n = 256$, $t = 16$, rounds $= 32$ (demo default; production needs 206, with 8 bits of grinding, see the caveats section below — `herradura.h` emits a build warning at any count below `SDF_PRODUCTION_ROUNDS`; benchmarks use 4–8 rounds for throughput measurement). Assembly/Arduino: $N = 32$, $t = 2$, rounds $= 4$.
 11. **HPKE-Stern-F** — Niederreiter KEM: $\mathit{ct} = H \cdot e'^T$; $K = \text{hash}(\mathit{seed}, e')$. The CLI's `hpke-stern` tag no longer encrypts (its ciphertext carried $e'$, so anyone could decrypt it; TODO #413) and survives only as a Stern key type; the separate `hpke-stern-kem` algo tag uses a real Black-Gray-Flip (BGF) QC-MDPC syndrome decoder (`qcmdpc_keygen`/`qcmdpc_encap`/`qcmdpc_decap_bgf` in all three suites) and does not need the plaintext error vector at decap; it uses BIKE's $e = H(m)$ Fujisaki–Okamoto transform.
 
 Implementations are provided in C, Go, Python, ARM Thumb-2 assembly, NASM i386 assembly, and Arduino (all six targets at v1.5.19).
@@ -338,7 +338,7 @@ Benchmarks from `tests/suite/herradura_tests.{c,go,py}` with `-r 20 -t 1.5` (gcc
 `-O2`, Go 1.26, Python 3.14), single-threaded.  Columns are operand bit-widths; for HKEX-RNL
 they are the ring degree $n$ of the harness's **retired** test rings (the deployed ring is
 $n = 1024$, below), and for HPKS-Stern-F the code length $N = n$ at 8 Fiat-Shamir rounds (the
-CLIs sign at 219).  Treat the figures as relative: they are host-specific, and none of these
+CLIs sign at 206, with 8 bits of grinding).  Treat the figures as relative: they are host-specific, and none of these
 implementations is constant-time or tuned.
 
 ## Deployed configurations (C)
@@ -583,10 +583,11 @@ visible without having to search `TODO_DONE.md`.
   failure is now silent, surfacing as a shared secret the peer disagrees with rather than
   an error. See `SECURITY.md` and `SecurityProofs-5.md` §11.8.7. The
   round count is a separate, independent axis from N: `sign --algo hpks-stern`/`hpks-ring`
-  accepts `--rounds` in all four CLIs and defaults to 219, which reaches 128-bit
-  Fiat-Shamir soundness. The count is a per-signature PEM field, not a compile-time
-  constant (TODO #236). Every `verify` and `cred-verify` refuses an artifact declaring
-  fewer than 219 rounds unless the verifier passes `--min-rounds N` (TODO #364). Raising rounds
+  accepts `--rounds` in all four CLIs and defaults to 206, which reaches 128-bit
+  Fiat-Shamir soundness together with 8 bits of grinding (TODO #500). The count is a
+  per-signature PEM field, not a compile-time constant (TODO #236). Every `verify` and
+  `cred-verify` refuses a Stern artifact declaring fewer than 206 rounds, and a ZKP-NL one
+  fewer than 219, unless the verifier passes `--min-rounds N` (TODO #364). Raising rounds
   alone does not fix the N = 256 SD-hardness shortfall above.
 - **Two Python prototype scripts are research code only.**
   `SecurityProofsCode/qc_mdpc_bgf_prototype.py` (a toy-scale QC-MDPC decoder) and

@@ -196,7 +196,7 @@ _DER_ITEMS = {
     'HERRADURA CIPHERTEXT': (3, 6),
     'HERRADURA DIGEST': (1, 1),
     'HERRADURA ENCRYPTED PRIVATE KEY': (6, 6),
-    'HERRADURA HCRED CREDENTIAL': (5, 5),
+    'HERRADURA HCRED CREDENTIAL': (5, 6),
     'HERRADURA HDRBG STATE': (2, 2),
     'HERRADURA HKEX-GF PRIVATE KEY': (3, 3),
     'HERRADURA HKEX-GF PUBLIC KEY': (2, 2),
@@ -220,7 +220,7 @@ _DER_ITEMS = {
     'HERRADURA HPKS PUBLIC KEY': (2, 2),
     'HERRADURA HPKS-NL PRIVATE KEY': (3, 3),
     'HERRADURA HPKS-NL PUBLIC KEY': (2, 2),
-    'HERRADURA HPKS-RING-V2 SIGNATURE': (5, 5),
+    'HERRADURA HPKS-RING-V2 SIGNATURE': (5, 6),
     'HERRADURA HPKS-STERN PRIVATE KEY': (3, 3),
     'HERRADURA HPKS-STERN PUBLIC KEY': (3, 3),
     'HERRADURA HPKS-WOTS PRIVATE KEY': (2, 2),
@@ -240,7 +240,7 @@ _DER_ITEMS = {
     'HERRADURA OPRF PRIVATE KEY': (2, 2),
     'HERRADURA PAKE RECORD': (3, 3),
     'HERRADURA SESSION KEY': (2, 2),
-    'HERRADURA SIGNATURE': (4, 5),
+    'HERRADURA SIGNATURE': (4, 6),
 }
 
 
@@ -848,6 +848,32 @@ def _der_field_check(label, v, enc):
             if n > 4 and enc[4][1] == 1:
                 return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 4)
             return None
+        if 6 <= n <= 6:
+            if n > 0 and L[0] > (2):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 0, L[0], 2)
+            if n > 1 and L[1] > (2):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 1, L[1], 2)
+            if n > 2 and L[2] > (2):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 2, L[2], 2)
+            if n > 3 and L[3] > (32):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 3, L[3], 32)
+            if n > 4 and L[4] > (4):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 4, L[4], 4)
+            if n > 5 and L[5] > (F[2] * (96 + 2 * (F[1] * (F[0]//8) + (F[1] + 7)//8))):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 5, L[5], F[2] * (96 + 2 * (F[1] * (F[0]//8) + (F[1] + 7)//8)))
+            if n > 0 and enc[0][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 0)
+            if n > 1 and enc[1][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 1)
+            if n > 2 and enc[2][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 2)
+            if n > 3 and enc[3][0] != (32) and not (enc[3][1] == 2 and enc[3][0] + 1 == (32)) and not ((32) == 0 and enc[3][0] == 1 and L[3] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 3, enc[3][0], 32)
+            if n > 4 and enc[4][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 4)
+            if n > 5 and enc[5][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 5)
+            return None
     elif label == 'HERRADURA OPRF PRIVATE KEY':
         if 2 <= n <= 2:
             if n > 1 and L[1] > (2):
@@ -1005,6 +1031,32 @@ def _der_field_check(label, v, enc):
                 return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 3, enc[3][0], (F[1] + 3)//4)
             if n > 4 and enc[4][0] != (F[1] * 2 * (F[0]//8)) and not (enc[4][1] == 2 and enc[4][0] + 1 == (F[1] * 2 * (F[0]//8))) and not ((F[1] * 2 * (F[0]//8)) == 0 and enc[4][0] == 1 and L[4] == 0):
                 return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 4, enc[4][0], F[1] * 2 * (F[0]//8))
+            return None
+        if 6 <= n <= 6:
+            if n > 0 and L[0] > (2):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 0, L[0], 2)
+            if n > 1 and L[1] > (2):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 1, L[1], 2)
+            if n > 2 and L[2] > (4):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 2, L[2], 4)
+            if n > 3 and L[3] > (F[1] * 3 * min(F[0]//8, 32)):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 3, L[3], F[1] * 3 * min(F[0]//8, 32))
+            if n > 4 and L[4] > ((F[1] + 3)//4):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 4, L[4], (F[1] + 3)//4)
+            if n > 5 and L[5] > (F[1] * 2 * (F[0]//8)):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 5, L[5], F[1] * 2 * (F[0]//8))
+            if n > 0 and enc[0][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 0)
+            if n > 1 and enc[1][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 1)
+            if n > 2 and enc[2][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 2)
+            if n > 3 and enc[3][0] != (F[1] * 3 * min(F[0]//8, 32)) and not (enc[3][1] == 2 and enc[3][0] + 1 == (F[1] * 3 * min(F[0]//8, 32))) and not ((F[1] * 3 * min(F[0]//8, 32)) == 0 and enc[3][0] == 1 and L[3] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 3, enc[3][0], F[1] * 3 * min(F[0]//8, 32))
+            if n > 4 and enc[4][0] != ((F[1] + 3)//4) and not (enc[4][1] == 2 and enc[4][0] + 1 == ((F[1] + 3)//4)) and not (((F[1] + 3)//4) == 0 and enc[4][0] == 1 and L[4] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 4, enc[4][0], (F[1] + 3)//4)
+            if n > 5 and enc[5][0] != (F[1] * 2 * (F[0]//8)) and not (enc[5][1] == 2 and enc[5][0] + 1 == (F[1] * 2 * (F[0]//8))) and not ((F[1] * 2 * (F[0]//8)) == 0 and enc[5][0] == 1 and L[5] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 5, enc[5][0], F[1] * 2 * (F[0]//8))
             return None
     elif label == 'HERRADURA SESSION KEY':
         if 2 <= n <= 2:
@@ -1239,6 +1291,32 @@ def _der_field_check(label, v, enc):
                 return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 3, enc[3][0], (F[1] + 3)//4)
             if n > 4 and enc[4][0] != (F[1] * 2 * (F[0]//8)) and not (enc[4][1] == 2 and enc[4][0] + 1 == (F[1] * 2 * (F[0]//8))) and not ((F[1] * 2 * (F[0]//8)) == 0 and enc[4][0] == 1 and L[4] == 0):
                 return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 4, enc[4][0], F[1] * 2 * (F[0]//8))
+            return None
+        if 6 <= n <= 6:
+            if n > 0 and L[0] > (2):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 0, L[0], 2)
+            if n > 1 and L[1] > (2):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 1, L[1], 2)
+            if n > 2 and L[2] > (4):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 2, L[2], 4)
+            if n > 3 and L[3] > (F[1] * 3 * min(F[0]//8, 32)):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 3, L[3], F[1] * 3 * min(F[0]//8, 32))
+            if n > 4 and L[4] > ((F[1] + 3)//4):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 4, L[4], (F[1] + 3)//4)
+            if n > 5 and L[5] > (F[1] * 2 * (F[0]//8)):
+                return '%s: field %d is %d bytes (expected at most %d)' % (label, 5, L[5], F[1] * 2 * (F[0]//8))
+            if n > 0 and enc[0][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 0)
+            if n > 1 and enc[1][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 1)
+            if n > 2 and enc[2][1] == 1:
+                return '%s: field %d is encoded with a leading zero byte (expected minimal)' % (label, 2)
+            if n > 3 and enc[3][0] != (F[1] * 3 * min(F[0]//8, 32)) and not (enc[3][1] == 2 and enc[3][0] + 1 == (F[1] * 3 * min(F[0]//8, 32))) and not ((F[1] * 3 * min(F[0]//8, 32)) == 0 and enc[3][0] == 1 and L[3] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 3, enc[3][0], F[1] * 3 * min(F[0]//8, 32))
+            if n > 4 and enc[4][0] != ((F[1] + 3)//4) and not (enc[4][1] == 2 and enc[4][0] + 1 == ((F[1] + 3)//4)) and not (((F[1] + 3)//4) == 0 and enc[4][0] == 1 and L[4] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 4, enc[4][0], (F[1] + 3)//4)
+            if n > 5 and enc[5][0] != (F[1] * 2 * (F[0]//8)) and not (enc[5][1] == 2 and enc[5][0] + 1 == (F[1] * 2 * (F[0]//8))) and not ((F[1] * 2 * (F[0]//8)) == 0 and enc[5][0] == 1 and L[5] == 0):
+                return '%s: field %d is encoded in %d bytes (expected exactly %d)' % (label, 5, enc[5][0], F[1] * 2 * (F[0]//8))
             return None
     return None
 
@@ -1951,23 +2029,35 @@ _STERN_LONG_N   = 2304    # the long form's one listed N (TODO #382): suite STER
 # ((2/3)^219 < 2^-128); `verify` / `cred-verify --min-rounds N` lowers it, so a
 # weaker check is something the VERIFIER asks for.  The signing defaults below
 # meet it, so an artifact made with default flags verifies with default flags.
-_MIN_VERIFY_ROUNDS = 219  # == SDF_PRODUCTION_ROUNDS == ZKP_NL_PROD_ROUNDS
-_STERN_CLI_ROUNDS  = 219  # sign --algo hpks-stern / hpks-ring default (was SDFR = 32)
+_MIN_VERIFY_ROUNDS = 219  # == ZKP_NL_PROD_ROUNDS: nl-zkboo / nl-zkbpp / the HCRED proof
+# hpks-stern, hpks-ring and the HCRED credential grind 8 bits (TODO #500, v26.0.0),
+# so ceil((128 - 8) / log2(3/2)) = 206 rounds reach the same 128 bits.
+_MIN_STERN_ROUNDS  = 206  # == SDF_PRODUCTION_ROUNDS
+_STERN_CLI_ROUNDS  = 206  # sign --algo hpks-stern / hpks-ring default (219 before v26.0.0)
+
+# A Stern-F signature, ring signature or credential from before v26.0.0 has no
+# grinding counter: one DER field fewer (TODO #500).  Named, then refused.
+_STERN_PRE_GRIND = ("was made before v26.0.0 and has no grinding counter (TODO #500); "
+                    "re-sign it with this release")
 
 
-def _round_floor(args, where):
-    """The --min-rounds floor this run enforces, bounded like a wire round count."""
+def _round_floor(args, where, default=_MIN_VERIFY_ROUNDS):
+    """The --min-rounds floor this run enforces, bounded like a wire round count.
+    default: 219 for the ZKP-NL family, _MIN_STERN_ROUNDS (206) for the Stern
+    artifacts that grind (TODO #500)."""
     v = getattr(args, 'min_rounds', None)
     if v is None:
-        return _MIN_VERIFY_ROUNDS
+        return default
     return v   # already held to 1.._SDF_MAX_ROUNDS by its argparse type (TODO #380)
 
 
-def _require_rounds(rounds, floor, what, where):
-    """Refuse an artifact declaring fewer rounds than the floor (TODO #364)."""
+def _require_rounds(rounds, floor, what, where, full=_MIN_VERIFY_ROUNDS):
+    """Refuse an artifact declaring fewer rounds than the floor (TODO #364).
+    full: the round count that is 128-bit Fiat-Shamir soundness for this
+    artifact (206 with the Stern grinding, TODO #500; 219 without)."""
     if rounds < floor:
         sys.exit(f"{where}: {what} declares {rounds} rounds, below the --min-rounds "
-                 f"floor of {floor} ({_MIN_VERIFY_ROUNDS} = 128-bit Fiat-Shamir "
+                 f"floor of {floor} ({full} = 128-bit Fiat-Shamir "
                  f"soundness); pass --min-rounds {rounds} to accept it anyway")
 
 
@@ -3293,7 +3383,7 @@ def _decode_schnorr_sig(path):
 # ---------------------------------------------------------------------------
 
 def _pack_stern_sig(sig, n):
-    commits, challenges, responses = sig
+    commits, challenges, responses, grind = sig
     rounds  = len(commits)
     nbytes  = n // 8
     cbytes  = min(n, 256) // 8     # commitments: 256 bits above N = 256 (TODO #382)
@@ -3321,6 +3411,7 @@ def _pack_stern_sig(sig, n):
 
     der = der_seq(der_int(n),
                   der_int(rounds),
+                  der_int(grind),                     # TODO #500
                   der_int(c_int,  len(commits_ba)),
                   der_int(ch_int, len(chal_bytes)),
                   der_int(r_int,  len(resp_ba)))
@@ -3328,13 +3419,18 @@ def _pack_stern_sig(sig, n):
 
 
 def _unpack_stern_sig(path):
-    """Return (commits, challenges, responses, n) from a Stern-F signature PEM."""
+    """Return (commits, challenges, responses, grind, n) from a Stern-F signature PEM."""
     label, ints = _read_pem_ints(path)
     if label != _LABEL_SIG:
         raise ValueError(f"Expected SIGNATURE PEM, got {label!r}")
-    n, rounds, c_int, ch_int, r_int = ints
+    if len(ints) == 5:
+        sys.exit(f"verify: this hpks-stern signature {_STERN_PRE_GRIND}")
+    if len(ints) != 6:
+        raise ValueError(f"{label}: expected 6 fields, got {len(ints)}")
+    n, rounds, grind, c_int, ch_int, r_int = ints
     n      = _bounded_stern_n(n, 'verify')
     rounds = _bounded(rounds, 1, _SDF_MAX_ROUNDS, 'round count', 'verify')
+    grind  = _bounded(grind, 0, 0xFFFFFFFF, 'grinding counter', 'verify')
     nbytes = n // 8
     cw     = min(n, 256)
     cb     = cw // 8
@@ -3364,16 +3460,18 @@ def _unpack_stern_sig(path):
         else:
             responses.append((BitArray(n, v0), v1))
 
-    return commits, challenges, responses, n
+    return commits, challenges, responses, grind, n
 
 
 # ---------------------------------------------------------------------------
 # HPKS-Ring signature codec (TODO #415)
 #
-# PEM 'HERRADURA HPKS-RING-V2 SIGNATURE': SEQ(n, k, rounds, D, blob).  D is the
-# 32-byte transcript digest; blob is the rest of the suite's signature (per round
-# the unopened commitment and the opening), minimal DER, its exact length fixed
-# by the challenges D derives.  SPEC.md §11.2.
+# PEM 'HERRADURA HPKS-RING-V2 SIGNATURE': SEQ(n, k, rounds, D, grind, blob).  D is
+# the 32-byte transcript digest and grind the 32-bit grinding counter (TODO #500,
+# v26.0.0; a 5-field signature predates it and is refused by name); blob is the
+# rest of the suite's signature (per round the unopened commitment and the
+# opening), minimal DER, its exact length fixed by the challenges (D, grind)
+# derive.  SPEC.md §11.2.
 # ---------------------------------------------------------------------------
 
 _RING_V1_REFUSED = ("this is a version-1 HPKS-Ring signature (HERRADURA HPKS-RING SIGNATURE), "
@@ -3384,7 +3482,8 @@ _RING_V1_REFUSED = ("this is a version-1 HPKS-Ring signature (HERRADURA HPKS-RIN
 def _pack_ring_sig(sig, n, k, rounds):
     der = der_seq(der_int(n), der_int(k), der_int(rounds),
                   der_int(int.from_bytes(sig[:32], 'big'), 32),
-                  der_int(int.from_bytes(sig[32:], 'big')))
+                  der_int(int.from_bytes(sig[32:36], 'big')),
+                  der_int(int.from_bytes(sig[36:], 'big')))
     return pem_wrap(_LABEL_RING_SIG, der)
 
 
@@ -3396,12 +3495,18 @@ def _unpack_ring_sig(path):
     if label != _LABEL_RING_SIG:
         raise ValueError(f"Expected HPKS-RING-V2 SIGNATURE PEM, got {label!r}")
     ints = _der_items(label, der)
+    if len(ints) == 5:
+        sys.exit(f"verify: this HPKS-Ring signature {_STERN_PRE_GRIND}")
+    if len(ints) != 6:
+        raise ValueError(f"{label}: expected 6 fields, got {len(ints)}")
     n      = _bounded_stern_n(ints[0], 'verify')
     k      = _bounded(ints[1], 1, _RING_MAX_K,     'ring member count', 'verify')
     rounds = _bounded(ints[2], 1, _SDF_MAX_ROUNDS, 'round count',       'verify')
     D = _fit(ints[3], 32, 'digest', 'verify')
-    blen = _suite_mod.hpks_stern_ring_sig_len(D, k, n, rounds) - 32
-    return D + _fit(ints[4], blen, 'signature body', 'verify'), n, k, rounds
+    grind = _bounded(ints[4], 0, 0xFFFFFFFF, 'grinding counter', 'verify')
+    blen = _suite_mod.hpks_stern_ring_sig_len(D, grind, k, n, rounds) - 36
+    return (D + grind.to_bytes(4, 'big') + _fit(ints[5], blen, 'signature body', 'verify'),
+            n, k, rounds)
 
 
 def _load_ring_pubkeys(ring_arg):
@@ -4886,7 +4991,8 @@ def cmd_verify(args):
             sys.exit("hpks-ring verify: --ring (comma-separated member public keys) required")
         ring_keys, n = _load_ring_pubkeys(args.ring)
         sig, sig_n, k, rounds = _unpack_ring_sig(sig_path)
-        _require_rounds(rounds, _round_floor(args, 'verify'), 'hpks-ring signature', 'verify')
+        _require_rounds(rounds, _round_floor(args, 'verify', _MIN_STERN_ROUNDS),
+                        'hpks-ring signature', 'verify', _MIN_STERN_ROUNDS)
         if sig_n != n:
             sys.exit(f"hpks-ring verify: signature n={sig_n} != ring n={n}")
         if k != len(ring_keys):
@@ -4943,13 +5049,13 @@ def cmd_verify(args):
         _stern_demo_warning(n)
         seed = _stern_seed(seed_int, n)
         msg  = _stern_msg(in_bytes, n)
-        commits, challenges, responses, _n = _unpack_stern_sig(sig_path)
-        _require_rounds(len(commits), _round_floor(args, 'verify'),
-                        'hpks-stern signature', 'verify')
+        commits, challenges, responses, grind, _n = _unpack_stern_sig(sig_path)
+        _require_rounds(len(commits), _round_floor(args, 'verify', _MIN_STERN_ROUNDS),
+                        'hpks-stern signature', 'verify', _MIN_STERN_ROUNDS)
         # TODO #383 stage 2: another width failed inside _stern_hash
         if _n != n:
             sys.exit(f"verify: signature n is {_n}, public key n is {n}")
-        sig  = (commits, challenges, responses)
+        sig  = (commits, challenges, responses, grind)
         if _stern_long(n):
             ok = _suite_mod.hpks_stern_l_verify(msg, sig, seed, syn_int, n)
         else:
@@ -5517,7 +5623,7 @@ def cmd_pake_demo(args):
 # Sub-commands: cred-issue, cred-prove, cred-verify (TODO #128 Batch 5)
 # ---------------------------------------------------------------------------
 
-_HCRED_SIGN_ROUNDS = 219   # Stern-F rounds for issuer credential (prod soundness)
+_HCRED_SIGN_ROUNDS = 206   # Stern-F rounds for issuer credential: 128 bits with the 8-bit grinding (TODO #500)
 
 
 def _load_hcred_pubkey(path):
@@ -5598,8 +5704,9 @@ def cmd_cred_verify(args):
     # Optional issuer credential check
     if args.cred:
         raw_cred = _read_pem_text(args.cred)
-        commits_raw, challenges, responses, issuer_n = decode_hcred_credential(raw_cred)
-        _require_rounds(len(challenges), floor, 'HCRED credential', 'cred-verify')
+        commits_raw, challenges, responses, grind, issuer_n = decode_hcred_credential(raw_cred)
+        _require_rounds(len(challenges), _round_floor(args, 'cred-verify', _MIN_STERN_ROUNDS),
+                        'HCRED credential', 'cred-verify', _MIN_STERN_ROUNDS)
         # Wrap commit integers as BitArrays for hpks_stern_f_verify
         cw = min(issuer_n, 256)    # commitments: 256 bits above N = 256 (TODO #382)
         commits = [(BitArray(cw, c0), BitArray(cw, c1), BitArray(cw, c2))
@@ -5609,7 +5716,7 @@ def cmd_cred_verify(args):
             b = challenges[i]
             responses2.append((v0 if b == 0 or _stern_long(issuer_n)
                                else BitArray(issuer_n, v0), v1))
-        cred_sig = (commits, challenges, responses2)
+        cred_sig = (commits, challenges, responses2, grind)
 
         # Load issuer's public key (hpks-stern pub)
         issuer_algo, issuer_ints = _decode_pubkey(args.issuer)
@@ -5792,8 +5899,9 @@ def build_parser():
                          'the block size, so only its first bytes are signed')
     sg.add_argument('--rounds', type=_dec_type('sign', '--rounds', 1, _SDF_MAX_ROUNDS), default=None,
                     help='ZKP/Stern-F rounds (nl-zkboo, hpks-stern, hpks-ring; '
-                         'default: 219, the 128-bit count every verifier requires '
-                         'unless it passes --min-rounds; TODO #364)')
+                         'default: the 128-bit count every verifier requires '
+                         'unless it passes --min-rounds: 219 for nl-zkboo, 206 for '
+                         'hpks-stern/hpks-ring, which grind 8 bits; TODO #364, #500)')
 
     # verify
     vf = sub.add_parser('verify', help='Verify a signature or ZKP proof')
@@ -5810,7 +5918,8 @@ def build_parser():
                          '(default: hfscx-256; none = pad/truncate to 32 bytes)')
     vf.add_argument('--min-rounds', type=_dec_type('verify', '--min-rounds', 1, _SDF_MAX_ROUNDS), default=None, dest='min_rounds',
                     help='Refuse hpks-stern/hpks-ring/nl-zkboo/nl-zkbpp artifacts declaring fewer Fiat-Shamir rounds '
-                         '(default: 219, 128-bit soundness; TODO #364)')
+                         '(default: the 128-bit count, 219 for nl-zkboo/nl-zkbpp and 206 for '
+                         'hpks-stern/hpks-ring, which grind 8 bits; TODO #364, #500)')
 
     # threshold-commit
     tc = sub.add_parser('threshold-commit',
@@ -6043,7 +6152,8 @@ def build_parser():
                     help='Presentation nonce / message (must match cred-prove --msg)')
     cv.add_argument('--min-rounds', type=_dec_type('cred-verify', '--min-rounds', 1, _SDF_MAX_ROUNDS), default=None, dest='min_rounds',
                     help='Refuse a proof or credential declaring fewer Fiat-Shamir rounds '
-                         '(default: 219, 128-bit soundness; TODO #364)')
+                         '(default: the 128-bit count, 219 for the proof and 206 for the '
+                         'credential, which grinds 8 bits; TODO #364, #500)')
 
     return p
 

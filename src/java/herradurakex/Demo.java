@@ -607,7 +607,7 @@ public final class Demo {
                 challenges[i] = 0;
                 resp0[i] = rand(rng); resp1[i] = rand(rng);
             }
-            Stern.SternSignature eveSig = new Stern.SternSignature(c0, c1, c2, challenges, resp0, resp1);
+            Stern.SternSignature eveSig = new Stern.SternSignature(c0, c1, c2, challenges, resp0, resp1, 0);
             boolean forged = Stern.hpksSternFVerify(decoy, eveSig, sf.seed, sf.syndrome);
             out(forged ? "[FAIL] Eve forged HPKS-Stern-F (Eve wins)!"
                 : "- Eve cannot forge: Fiat-Shamir mismatch  (SD + PRF protection)");

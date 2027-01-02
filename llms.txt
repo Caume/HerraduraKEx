@@ -333,7 +333,9 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
          [--digest {hfscx-256,none}] [--min-rounds N]
     The round count travels in the artifact, so the verifier sets a floor:
     hpks-stern, hpks-ring, nl-zkboo and nl-zkbpp artifacts declaring fewer than
-    --min-rounds (default 219) are refused (TODO #364, v15.0.0).
+    --min-rounds are refused (TODO #364, v15.0.0).  The default is the 128-bit
+    count: 219 for nl-zkboo/nl-zkbpp, 206 for hpks-stern/hpks-ring, which grind
+    8 bits (TODO #500, v26.0.0; a pre-v26 Stern signature is refused by name).
   threshold-commit --key FILE --commit-out FILE --nonce-out FILE
   threshold-aggregate --commits FILE... --in FILE --out FILE [--digest {hfscx-256,none}]
   threshold-respond --key FILE --commits FILE... --aggregate FILE --nonce FILE --in FILE --out FILE [--digest {hfscx-256,none}]
@@ -420,8 +422,9 @@ used to default 19 --in/--out flags to stdin/stdout); stdin and stdout are spell
   cred-prove --in FILE [--msg STR] [--rounds N] --out FILE
   cred-verify --proof FILE --pubkey FILE [--msg STR] [--cred FILE --issuer FILE]
               [--min-rounds N]
-    Refuses a proof or credential declaring fewer than --min-rounds (default 219)
-    rounds (TODO #364).  See docs/TUTORIAL.md for the full HCRED flow.
+    Refuses a proof or credential declaring fewer than --min-rounds rounds
+    (default 219 for the proof, 206 for the credential, which grinds 8 bits;
+    TODO #364, #500).  See docs/TUTORIAL.md for the full HCRED flow.
 
 ## Language-specific notes for integrators
 - C: `#include "herradura.h"` directly; no separate compilation unit needed.

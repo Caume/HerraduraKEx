@@ -22,9 +22,9 @@ import java.util.List;
  * The QC-MDPC KEM has one parameter set and no width.
  *
  * Demo parameters (SecurityProofs-5.md Sec.11.8.4): N=256, t=16,
- * rounds=32 by default (~19-bit Fiat-Shamir soundness, illustration
- * only); production deployments need rounds &gt;= 219 for 128-bit
- * soundness. QC-MDPC toy parameters: r=523, d=15, t=18 (measured DFR
+ * rounds=32 by default (~27-bit Fiat-Shamir soundness with the 8-bit
+ * grinding, illustration only); production deployments need rounds
+ * &gt;= 206 for 128-bit soundness (TODO #500). QC-MDPC toy parameters: r=523, d=15, t=18 (measured DFR
  * &#8776;0.225%, TODO #195) — these are the values shipped by the C/Go/
  * Python suite, not BIKE production scale, and must not be "improved"
  * without breaking cross-language ciphertext compatibility.
@@ -42,7 +42,51 @@ public final class Stern {
     public static final int SDFNR = N / 2;         // 128 parity rows
     public static final int SDFT = Math.max(2, N / 16); // 16
     public static final int SDFR = 32;              // demo Fiat-Shamir rounds
-    public static final int STERN_F_PRODUCTION_ROUNDS = 219;
+    /** ceil((128 - STERN_GRIND_BITS) / log2(3/2)): 128 bits with the grinding
+     *  (TODO #500, v26.0.0; 219 before, with none). */
+    public static final int STERN_GRIND_BITS = 8;
+    public static final int STERN_F_PRODUCTION_ROUNDS = 206;
+
+    // Grinding the Fiat-Shamir challenge (TODO #500; SPEC.md §11).  The
+    // challenge seed S (the short form's n-bit chSt, the long form's 256-bit
+    // state, the ring's D) is not used directly: the signer takes the smallest
+    // 32-bit counter g whose work hash has its top STERN_GRIND_BITS bits zero,
+    // and the challenges come from the seed hash of (S, g):
+    //   work(S, g) = HFSCX-256-DS(0x35, 0x00 || S || g_be32)
+    //   seed(S, g) = HFSCX-256-DS(0x35, 0x01 || S || g_be32)
+    static final int STERN_GRIND_DS = 0x35;
+    static final long STERN_GRIND_MAX = 1L << 32;
+
+    private static byte[] grindHash(int which, byte[] s, long g) {
+        byte[] buf = new byte[1 + s.length + 4];
+        buf[0] = (byte) which;
+        System.arraycopy(s, 0, buf, 1, s.length);
+        buf[1 + s.length] = (byte) (g >>> 24); buf[2 + s.length] = (byte) (g >>> 16);
+        buf[3 + s.length] = (byte) (g >>> 8);  buf[4 + s.length] = (byte) g;
+        return Hfscx256.hashDs(STERN_GRIND_DS, buf);
+    }
+
+    /** True iff g is a 32-bit counter whose work hash over s has its top
+     *  STERN_GRIND_BITS bits zero. */
+    static boolean grindOk(byte[] s, long g) {
+        if (g < 0 || g >= STERN_GRIND_MAX) return false;
+        byte[] d = grindHash(0x00, s, g);
+        int w = STERN_GRIND_BITS, i = 0;
+        for (; w >= 8; i++, w -= 8) if (d[i] != 0) return false;
+        return w == 0 || ((d[i] & 0xff) >>> (8 - w)) == 0;
+    }
+
+    /** The 256-bit challenge seed for (s, g). */
+    static byte[] grindSeed(byte[] s, long g) { return grindHash(0x01, s, g); }
+
+    /** The signer's search: the smallest counter g with grindOk(s, g). */
+    static long grind(byte[] s) {
+        long g = 0;
+        while (!grindOk(s, g)) {
+            if (++g >= STERN_GRIND_MAX) throw new IllegalStateException("Stern grinding: no counter below 2^32");
+        }
+        return g;
+    }
 
     // BIKE-128, adopted verbatim (TODO #276).  These replace the toy set
     // r=523, d=15, t=18 that shipped through v6.7.3 and was worth ~2^21
@@ -232,10 +276,12 @@ public final class Stern {
         public final BigInteger[] c0, c1, c2;
         public final int[] challenges;
         public final BigInteger[] resp0, resp1;
+        public final long grind;   // the grinding counter (TODO #500)
         SternSignature(BigInteger[] c0, BigInteger[] c1, BigInteger[] c2,
-                        int[] challenges, BigInteger[] resp0, BigInteger[] resp1) {
+                        int[] challenges, BigInteger[] resp0, BigInteger[] resp1, long grind) {
             this.c0 = c0; this.c1 = c1; this.c2 = c2;
             this.challenges = challenges; this.resp0 = resp0; this.resp1 = resp1;
+            this.grind = grind;
         }
         public int rounds() { return challenges.length; }
     }
@@ -247,7 +293,7 @@ public final class Stern {
     /** Signs at width n (TODO #384). */
     public static SternSignature hpksSternFSign(BigInteger msg, BigInteger eInt, BigInteger seed, int rounds, int n, SecureRandom rng) {
         if (rounds < STERN_F_PRODUCTION_ROUNDS) {
-            double bits = rounds * (Math.log(1.5) / Math.log(2));
+            double bits = rounds * (Math.log(1.5) / Math.log(2)) + STERN_GRIND_BITS;   // TODO #500
             System.err.println(String.format(
                 "warning: HPKS-Stern-F: rounds=%d gives ~%.1f-bit soundness; "
                 + "production deployments require rounds >= %d for 128-bit soundness.",
@@ -283,7 +329,8 @@ public final class Stern {
             rArr[i] = r; yArr[i] = y; piArr[i] = piSeed; srArr[i] = sr; syArr[i] = sy;
         }
 
-        int[] challenges = deriveChallenges(msg, c0, c1, c2, rounds, n);
+        long[] grind = { -1 };
+        int[] challenges = deriveChallenges(msg, c0, c1, c2, rounds, n, grind);
 
         BigInteger[] resp0 = new BigInteger[rounds];
         BigInteger[] resp1 = new BigInteger[rounds];
@@ -294,7 +341,7 @@ public final class Stern {
                 default: resp0[i] = piArr[i]; resp1[i] = yArr[i]; break;
             }
         }
-        return new SternSignature(c0, c1, c2, challenges, resp0, resp1);
+        return new SternSignature(c0, c1, c2, challenges, resp0, resp1, grind[0]);
     }
 
     public static SternSignature hpksSternFSign(BigInteger msg, BigInteger eInt, BigInteger seed, SecureRandom rng) {
@@ -305,7 +352,10 @@ public final class Stern {
      * commits), then one NL-FSCX v1 step per round advances the state and
      * yields that round's trit — matches Python's chained
      * {@code ch_st = nl_fscx_v1(ch_st, BitArray(n, i))}. */
-    private static int[] deriveChallenges(BigInteger msg, BigInteger[] c0, BigInteger[] c1, BigInteger[] c2, int rounds, int n) {
+    /** grind[0] < 0: search and store the counter (the signer); otherwise
+     *  check its work first and return null if it fails (the verifier). */
+    private static int[] deriveChallenges(BigInteger msg, BigInteger[] c0, BigInteger[] c1, BigInteger[] c2, int rounds, int n,
+                                          long[] grind) {
         BigInteger[] flat = new BigInteger[1 + 3 * rounds];
         flat[0] = msg;
         for (int i = 0; i < rounds; i++) {
@@ -314,6 +364,10 @@ public final class Stern {
             flat[3 + 3 * i] = c2[i];
         }
         BitArray chSt = BitArray.fromBigInteger(sternHashN(n, 0, flat), n);
+        byte[] s = chSt.toBytes();                                  // TODO #500
+        if (grind[0] < 0) grind[0] = grind(s);
+        else if (!grindOk(s, grind[0])) return null;
+        chSt = BitArray.fromBytes(java.util.Arrays.copyOf(grindSeed(s, grind[0]), n / 8), n);
         int[] challenges = new int[rounds];
         BigInteger word32 = BigInteger.valueOf(0xFFFFFFFFL);
         for (int i = 0; i < rounds; i++) {
@@ -331,7 +385,8 @@ public final class Stern {
     public static boolean hpksSternFVerify(BigInteger msg, SternSignature sig, BigInteger seed, BigInteger syndrome, int n) {
         int rounds = sig.rounds();
         int t = tFor(n);
-        int[] expected = deriveChallenges(msg, sig.c0, sig.c1, sig.c2, rounds, n);
+        int[] expected = deriveChallenges(msg, sig.c0, sig.c1, sig.c2, rounds, n, new long[] { sig.grind });
+        if (expected == null) return false;                          // the work first (TODO #500)
         for (int i = 0; i < rounds; i++) {
             if (expected[i] != sig.challenges[i]) return false;
         }

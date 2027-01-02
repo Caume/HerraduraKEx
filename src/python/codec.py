@@ -913,9 +913,10 @@ def decode_hcred_pubkey(pem_text):
 def encode_hcred_credential(sig, issuer_n):
     """Encode HCRED issuer credential (Stern-F sig) as PEM.
 
-    sig = (commits, challenges, responses) as returned by hpks_stern_f_sign.
-    Uses same binary layout as encode_stern_sig but with HCRED CREDENTIAL label."""
-    commits, challenges, responses = sig
+    sig = (commits, challenges, responses, grind) as returned by hpks_stern_f_sign.
+    Uses same binary layout as encode_stern_sig but with HCRED CREDENTIAL label:
+    SEQ(n, rounds, grind, commitments, challenges, responses) (grind: TODO #500)."""
+    commits, challenges, responses, grind = sig
     rounds  = len(commits)
     nbytes  = issuer_n // 8
     cbytes  = min(issuer_n, 256) // 8   # commitments: 256 bits above N = 256 (TODO #382)
@@ -945,6 +946,7 @@ def encode_hcred_credential(sig, issuer_n):
     r_int  = int.from_bytes(resp_ba,    'big')
     der    = der_seq(der_int(issuer_n),
                      der_int(rounds),
+                     der_int(grind),
                      der_int(c_int,  len(commits_ba)),
                      der_int(ch_int, len(chal_bytes)),
                      der_int(r_int,  len(resp_ba)))
@@ -954,14 +956,22 @@ def encode_hcred_credential(sig, issuer_n):
 def decode_hcred_credential(pem_text):
     """Decode HCRED issuer credential PEM.
 
-    Returns (commits, challenges, responses, issuer_n) — same layout as
+    Returns (commits, challenges, responses, grind, issuer_n) — same layout as
     _unpack_stern_sig, compatible with hpks_stern_f_verify."""
     label, data = pem_unwrap(pem_text)
     if label != _HCRED_CRED_LBL:
         raise ValueError(f"Expected {_HCRED_CRED_LBL!r}, got {label!r}")
-    ints = _der_count(label, data, 5)
-    issuer_n, rounds, c_int, ch_int, r_int = (int(ints[0]), int(ints[1]),
-                                               ints[2], ints[3], ints[4])
+    count = len(der_parse_seq(data, label))
+    if count not in (5, 6):                 # the range PEM_DER_ITEMS declares
+        raise ValueError(f"malformed PEM '{label}': {count} DER items, expected 5..6")
+    if count == 5:
+        raise ValueError("cred-verify: this HCRED credential was made before v26.0.0 and has no "
+                         "grinding counter (TODO #500); re-sign it with this release")
+    ints = _der_count(label, data, 6)
+    issuer_n, rounds, grind, c_int, ch_int, r_int = (int(ints[0]), int(ints[1]), int(ints[2]),
+                                                     ints[3], ints[4], ints[5])
+    if not 0 <= grind <= 0xFFFFFFFF:
+        raise ValueError(f"{label}: grinding counter is not a 32-bit value")
     # TODO #367: n and rounds size every to_bytes below; an out-of-range one
     # (or a blob wider than they describe) was an OverflowError traceback.
     # 2304: the long-form issuer key (TODO #382)
@@ -1001,7 +1011,7 @@ def decode_hcred_credential(pem_text):
         responses.append((v0, v1))
 
     # Return commits as plain ints; caller wraps in BitArray as needed.
-    return commits, challenges, responses, issuer_n
+    return commits, challenges, responses, grind, issuer_n
 
 
 def encode_hcred_proof(proof, n):

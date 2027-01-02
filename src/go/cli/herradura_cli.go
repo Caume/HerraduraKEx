@@ -1785,16 +1785,17 @@ func encodeRingSig(sig []byte, n, k, rounds int) string {
 	kd, _ := derIntSmall(k)
 	rdd, _ := derIntSmall(rounds)
 	dd, _ := DerIntEnc(sig[:32])
-	body := new(big.Int).SetBytes(sig[32:]).Bytes()
+	gd, _ := derIntSmall(int(new(big.Int).SetBytes(sig[32:36]).Int64())) // TODO #500: the grinding counter
+	body := new(big.Int).SetBytes(sig[36:]).Bytes()
 	if len(body) == 0 {
 		body = []byte{0}
 	}
 	bd, _ := DerIntEnc(body)
-	seq, _ := DerSeqEnc(nd, kd, rdd, dd, bd)
+	seq, _ := DerSeqEnc(nd, kd, rdd, dd, gd, bd)
 	return PemWrap(lblRingSig, seq)
 }
 
-// decodeRingSig returns the signature bytes (D || blob) and its n, k, rounds.
+// decodeRingSig returns the signature bytes (D || grind || blob) and its n, k, rounds.
 func decodeRingSig(path string) ([]byte, int, int, int) {
 	if data, err := readFile(path); err == nil {
 		if label, _, err := PemUnwrap(string(data)); err == nil && label == lblRingSigV1 {
@@ -1810,12 +1811,17 @@ func decodeRingSig(path string) ([]byte, int, int, int) {
 		fmt.Fprintf(os.Stderr, "verify: expected HPKS-RING-V2 SIGNATURE PEM, got %q\n", label)
 		hkxExit(1)
 	}
+	if len(ints) == 5 {
+		sternPreGrindRefuse("verify", "HPKS-Ring signature") // TODO #500
+	}
 	n := boundedSternN(wireInt(ints[0], "n", "verify"), "verify")
 	k := bounded(wireInt(ints[1], "ring member count", "verify"), 1, ringMaxK, "ring member count", "verify")
 	rounds := bounded(wireInt(ints[2], "round count", "verify"), 1, SdfMaxRounds, "round count", "verify")
 	D := fitBytes(ints[3], 32, "digest", "verify")
-	blen := HpksSternRingSigLen(D, k, n, rounds) - 32
-	return append(D, fitBytes(ints[4], blen, "signature body", "verify")...), n, k, rounds
+	gb := fitBytes(ints[4], 4, "grinding counter", "verify")
+	blen := HpksSternRingSigLen(D, uint32(new(big.Int).SetBytes(gb).Uint64()), k, n, rounds) - 36
+	out := append(append(D, gb...), fitBytes(ints[5], blen, "signature body", "verify")...)
+	return out, n, k, rounds
 }
 
 // ── genpkey ──────────────────────────────────────────────────────────────────
@@ -3539,6 +3545,10 @@ func packSternSigLabel(sig *SternSig, n int, label string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	gDer, err := derIntSmall(int(sig.Grind)) // TODO #500
+	if err != nil {
+		return "", err
+	}
 	cDer, err := derIntBig(new(big.Int).SetBytes(commitsBuf), len(commitsBuf))
 	if err != nil {
 		return "", err
@@ -3551,7 +3561,7 @@ func packSternSigLabel(sig *SternSig, n int, label string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	seq, err := DerSeqEnc(nDer, rDer, cDer, chDer, resDer)
+	seq, err := DerSeqEnc(nDer, rDer, gDer, cDer, chDer, resDer)
 	if err != nil {
 		return "", err
 	}
@@ -3559,7 +3569,7 @@ func packSternSigLabel(sig *SternSig, n int, label string) (string, error) {
 }
 
 // packSternLSig is packSternSigLabel for the long form (TODO #382): the same
-// SEQ(n, rounds, commitments, challenges, responses), commitments 32 bytes.
+// SEQ(n, rounds, grind, commitments, challenges, responses), commitments 32 bytes.
 func packSternLSig(sig *SternLSig, n int, label string) (string, error) {
 	rounds := len(sig.Rounds)
 	var cBuf, rBuf []byte
@@ -3577,6 +3587,10 @@ func packSternLSig(sig *SternLSig, n int, label string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	gDer, err := derIntSmall(int(sig.Grind)) // TODO #500
+	if err != nil {
+		return "", err
+	}
 	cDer, err := derIntBig(new(big.Int).SetBytes(cBuf), len(cBuf))
 	if err != nil {
 		return "", err
@@ -3589,18 +3603,35 @@ func packSternLSig(sig *SternLSig, n int, label string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	seq, err := DerSeqEnc(nDer, rDer, cDer, chDer, resDer)
+	seq, err := DerSeqEnc(nDer, rDer, gDer, cDer, chDer, resDer)
 	if err != nil {
 		return "", err
 	}
 	return PemWrap(label, seq), nil
 }
 
+// sternPreGrindRefuse names and refuses a Stern-F signature, ring signature or
+// HCRED credential from before v26.0.0: one DER item fewer, no grinding
+// counter (TODO #500).
+func sternPreGrindRefuse(cmd, what string) {
+	fmt.Fprintf(os.Stderr, "%s: this %s was made before v26.0.0 and has no grinding counter "+
+		"(TODO #500); re-sign it with this release\n", cmd, what)
+	hkxExit(1)
+}
+
+// sternWireGrind reads item i as the 32-bit grinding counter.
+func sternWireGrind(raw []byte) uint32 {
+	return uint32(new(big.Int).SetBytes(fitBytes(raw, 4, "grinding counter", "verify")).Uint64())
+}
+
 // unpackSternSigAny decodes either form: the long form's (TODO #382) in the
-// second result.
-func unpackSternSigAny(ints [][]byte) (*SternSig, *SternLSig, int, error) {
-	if len(ints) != 5 {
-		return nil, nil, 0, checkDerItemsExact(lblSig, ints, 5)
+// second result.  cmd and what name a pre-grinding (5-item) artifact.
+func unpackSternSigAny(ints [][]byte, cmd, what string) (*SternSig, *SternLSig, int, error) {
+	if len(ints) == 5 {
+		sternPreGrindRefuse(cmd, what)
+	}
+	if len(ints) != 6 {
+		return nil, nil, 0, checkDerItemsExact(lblSig, ints, 6)
 	}
 	n := boundedSternN(wireInt(ints[0], "n", "verify"), "verify")
 	if !SternIsLong(n) {
@@ -3611,12 +3642,12 @@ func unpackSternSigAny(ints [][]byte) (*SternSig, *SternLSig, int, error) {
 		"round count", "verify")
 	nb := n / 8
 	cRaw := make([]byte, 3*rounds*32)
-	new(big.Int).SetBytes(ints[2]).FillBytes(cRaw)
+	new(big.Int).SetBytes(ints[3]).FillBytes(cRaw)
 	chRaw := make([]byte, (rounds+3)/4)
-	new(big.Int).SetBytes(ints[3]).FillBytes(chRaw)
+	new(big.Int).SetBytes(ints[4]).FillBytes(chRaw)
 	rRaw := make([]byte, 2*rounds*nb)
-	new(big.Int).SetBytes(ints[4]).FillBytes(rRaw)
-	sig := &SternLSig{Rounds: make([]SternLRound, rounds)}
+	new(big.Int).SetBytes(ints[5]).FillBytes(rRaw)
+	sig := &SternLSig{Rounds: make([]SternLRound, rounds), Grind: sternWireGrind(ints[2])}
 	for i := range sig.Rounds {
 		c := cRaw[i*96:]
 		sig.Rounds[i].C0 = NewFromBytes(c[0:32], 0, 256)
@@ -3631,8 +3662,8 @@ func unpackSternSigAny(ints [][]byte) (*SternSig, *SternLSig, int, error) {
 
 // unpackSternSig deserialises a *SternSig from DER-parsed integer fields.
 func unpackSternSig(ints [][]byte) (*SternSig, int, error) {
-	if len(ints) != 5 {
-		return nil, 0, checkDerItemsExact(lblSig, ints, 5)
+	if len(ints) != 6 {
+		return nil, 0, checkDerItemsExact(lblSig, ints, 6)
 	}
 	n := boundedN(wireInt(ints[0], "n", "verify"), "verify")
 	rounds := bounded(wireInt(ints[1], "round count", "verify"), 1, SdfMaxRounds,
@@ -3648,11 +3679,11 @@ func unpackSternSig(ints [][]byte) (*SternSig, int, error) {
 		return out
 	}
 
-	commitsRaw := padLeft(ints[2], 3*rounds*nb)
-	chalRaw    := padLeft(ints[3], (rounds+3)/4)
-	respRaw    := padLeft(ints[4], 2*rounds*nb)
+	commitsRaw := padLeft(ints[3], 3*rounds*nb)
+	chalRaw    := padLeft(ints[4], (rounds+3)/4)
+	respRaw    := padLeft(ints[5], 2*rounds*nb)
 
-	sig := &SternSig{Rounds: make([]SternRound, rounds)}
+	sig := &SternSig{Rounds: make([]SternRound, rounds), Grind: sternWireGrind(ints[2])}
 	for i := range sig.Rounds {
 		off := i * 3 * nb
 		sig.Rounds[i].C0 = NewBitArray(n, new(big.Int).SetBytes(commitsRaw[off:off+nb]))
@@ -4126,7 +4157,7 @@ func decodeZkpNlPpProof(body []byte) (proof []ZkpNlPpRound, n int, err error) {
 //       | 1B has_aux | if has_aux: n×3B aux_s | nb×3B aux_B | nd×3B aux_D
 
 const (
-	hcredSignRounds = 219 // Stern-F rounds for issuer credential (prod soundness)
+	hcredSignRounds = 206 // Stern-F rounds for issuer credential: 128 bits with the 8-bit grinding (TODO #500)
 	hcredCliRounds  = 219 // ZKBoo rounds for presentation proof (prod soundness)
 )
 
@@ -4481,7 +4512,7 @@ func cmdCredIssue(args []string) {
 	in := fs.String("in", "", "User HCRED public (or private) key PEM")
 	our := fs.String("our", "", "Issuer hpks-stern/hpke-stern private key PEM")
 	out := fs.String("out", "-", "HCRED CREDENTIAL PEM output")
-	roundsS := fs.String("rounds", "", "Stern-F rounds (1 to 4096; default: 219 for 128-bit soundness)")
+	roundsS := fs.String("rounds", "", "Stern-F rounds (1 to 4096; default: 206, 128-bit soundness with the 8-bit grinding, TODO #500)")
 	parseArgs(fs, args)
 	checkKeyLabels("cred-issue", fs) // TODO #366
 	rounds := numFlag(fs, "rounds", roundsS, 1, SdfMaxRounds, hcredSignRounds) // TODO #380
@@ -4591,6 +4622,10 @@ func cmdCredVerify(args []string) {
 	checkKeyLabels("cred-verify", fs) // TODO #366
 	rounds := numFlag(fs, "rounds", roundsS, 1, SdfMaxRounds, 0) // TODO #380; 0 = proof's own
 	minRounds := numFlag(fs, "min-rounds", minR, 1, SdfMaxRounds, cliMinVerifyRounds)
+	sternFloor := cliMinSternRounds // the credential grinds (TODO #500)
+	if isSet(fs, "min-rounds") {
+		sternFloor = minRounds
+	}
 
 	if *proofPath == "" {
 		fmt.Fprintln(os.Stderr, "cred-verify: --proof required")
@@ -4643,14 +4678,14 @@ func cmdCredVerify(args []string) {
 		if cerr != nil {
 			die("cred-verify", cerr)
 		}
-		credSig, credSigL, credN, uerr := unpackSternSigAny(credInts)
+		credSig, credSigL, credN, uerr := unpackSternSigAny(credInts, "cred-verify", "HCRED credential")
 		if uerr != nil {
 			die("cred-verify", uerr)
 		}
 		if credSigL != nil {
-			requireRounds(len(credSigL.Rounds), minRounds, "HCRED credential", "cred-verify")
+			requireRoundsFull(len(credSigL.Rounds), sternFloor, "HCRED credential", "cred-verify", cliMinSternRounds)
 		} else {
-			requireRounds(len(credSig.Rounds), minRounds, "HCRED credential", "cred-verify")
+			requireRoundsFull(len(credSig.Rounds), sternFloor, "HCRED credential", "cred-verify", cliMinSternRounds)
 		}
 
 		issLabel, issInts, ierr := readPEMInts(*issuerPath)
@@ -5395,11 +5430,12 @@ func cmdSign(args []string) {
 	out    := fs.String("out", "-", "Signature PEM output file")
 	ring   := fs.String("ring", "", "hpks-ring: comma-separated member public-key PEM paths")
 	roundsS := fs.String("rounds", "", "ZKP/Stern-F rounds, 1 to 4096 (nl-zkboo, nl-zkbpp, hpks-stern, hpks-ring; "+
-		"default: 219, the 128-bit count every verifier requires unless it passes "+
-		"--min-rounds; TODO #364)")
+		"default: the 128-bit count every verifier requires unless it passes "+
+		"--min-rounds: 219 for nl-zkboo/nl-zkbpp, 206 for hpks-stern/hpks-ring, "+
+		"which grind 8 bits; TODO #364, #500)")
 	parseArgs(fs, args)
 	checkKeyLabels("sign", fs) // TODO #366
-	// TODO #380: an explicit 0 used to read as omitted (219), and 5000 signed
+	// TODO #380: an explicit 0 used to read as omitted (the default), and 5000 signed
 	// a signature every verifier refuses.  0 here means "not given".
 	rounds := numFlag(fs, "rounds", roundsS, 1, SdfMaxRounds, 0)
 	digestValue("sign", digest)
@@ -5689,6 +5725,10 @@ func cmdVerify(args []string) {
 	checkKeyLabels("verify", fs) // TODO #366
 	digestValue("verify", digest)
 	minRounds := numFlag(fs, "min-rounds", minR, 1, SdfMaxRounds, cliMinVerifyRounds) // TODO #380
+	sternFloor := cliMinSternRounds // the Stern artifacts grind (TODO #500)
+	if isSet(fs, "min-rounds") {
+		sternFloor = minRounds
+	}
 
 	if *algo == "" || *sig == "" {
 		fmt.Fprintln(os.Stderr, "verify: --algo and --sig required")
@@ -5715,7 +5755,7 @@ func cmdVerify(args []string) {
 		}
 		members, n := loadRing(*ring)
 		rsig, sigN, sigK, sigRounds := decodeRingSig(*sig)
-		requireRounds(sigRounds, minRounds, "hpks-ring signature", "verify")
+		requireRoundsFull(sigRounds, sternFloor, "hpks-ring signature", "verify", cliMinSternRounds)
 		if sigN != n {
 			fmt.Fprintf(os.Stderr, "hpks-ring verify: signature n=%d != ring n=%d\n", sigN, n)
 			hkxExit(1)
@@ -5921,14 +5961,14 @@ func cmdVerify(args []string) {
 		if err != nil {
 			die("verify", err)
 		}
-		sternSig, sternSigL, sigN, err := unpackSternSigAny(sigInts)
+		sternSig, sternSigL, sigN, err := unpackSternSigAny(sigInts, "verify", "hpks-stern signature")
 		if err != nil {
 			die("verify", err)
 		}
 		if sternSigL != nil {
-			requireRounds(len(sternSigL.Rounds), minRounds, "hpks-stern signature", "verify")
+			requireRoundsFull(len(sternSigL.Rounds), sternFloor, "hpks-stern signature", "verify", cliMinSternRounds)
 		} else {
-			requireRounds(len(sternSig.Rounds), minRounds, "hpks-stern signature", "verify")
+			requireRoundsFull(len(sternSig.Rounds), sternFloor, "hpks-stern signature", "verify", cliMinSternRounds)
 		}
 		// TODO #383 stage 2: a signature of another width panicked in SternHash
 		if sigN != n {
@@ -6619,15 +6659,25 @@ func die(prefix string, err error) {
 // challenges, and under Fiat-Shamir a forger grinds the commitment until the
 // challenge is one of those.  219 is the 128-bit count ((2/3)^219 < 2^-128);
 // `verify` / `cred-verify --min-rounds N` lowers it.
-const cliMinVerifyRounds = 219 // == SdfProductionRounds == ZkpNlProdRounds
+const cliMinVerifyRounds = 219 // == ZkpNlProdRounds: nl-zkboo / nl-zkbpp / the HCRED proof
+
+// cliMinSternRounds: hpks-stern, hpks-ring and the HCRED credential grind
+// SternGrindBits bits (TODO #500), so 206 rounds reach the same 128 bits.
+const cliMinSternRounds = 206 // == SdfProductionRounds
 
 func requireRounds(rounds, floor int, what, cmd string) {
+	requireRoundsFull(rounds, floor, what, cmd, cliMinVerifyRounds)
+}
+
+// requireRoundsFull: full is the round count that is 128-bit soundness for
+// this artifact.
+func requireRoundsFull(rounds, floor int, what, cmd string, full int) {
 	if rounds >= floor {
 		return
 	}
 	fmt.Fprintf(os.Stderr, "%s: %s declares %d rounds, below the --min-rounds floor of %d "+
 		"(%d = 128-bit Fiat-Shamir soundness); pass --min-rounds %d to accept it anyway\n",
-		cmd, what, rounds, floor, cliMinVerifyRounds, rounds)
+		cmd, what, rounds, floor, full, rounds)
 	hkxExit(1)
 }
 
@@ -6755,7 +6805,7 @@ var derItems = map[string][2]int{
 	"HERRADURA CIPHERTEXT": {3, 6},
 	"HERRADURA DIGEST": {1, 1},
 	"HERRADURA ENCRYPTED PRIVATE KEY": {6, 6},
-	"HERRADURA HCRED CREDENTIAL": {5, 5},
+	"HERRADURA HCRED CREDENTIAL": {5, 6},
 	"HERRADURA HDRBG STATE": {2, 2},
 	"HERRADURA HKEX-GF PRIVATE KEY": {3, 3},
 	"HERRADURA HKEX-GF PUBLIC KEY": {2, 2},
@@ -6779,7 +6829,7 @@ var derItems = map[string][2]int{
 	"HERRADURA HPKS PUBLIC KEY": {2, 2},
 	"HERRADURA HPKS-NL PRIVATE KEY": {3, 3},
 	"HERRADURA HPKS-NL PUBLIC KEY": {2, 2},
-	"HERRADURA HPKS-RING-V2 SIGNATURE": {5, 5},
+	"HERRADURA HPKS-RING-V2 SIGNATURE": {5, 6},
 	"HERRADURA HPKS-STERN PRIVATE KEY": {3, 3},
 	"HERRADURA HPKS-STERN PUBLIC KEY": {3, 3},
 	"HERRADURA HPKS-WOTS PRIVATE KEY": {2, 2},
@@ -6799,7 +6849,7 @@ var derItems = map[string][2]int{
 	"HERRADURA OPRF PRIVATE KEY": {2, 2},
 	"HERRADURA PAKE RECORD": {3, 3},
 	"HERRADURA SESSION KEY": {2, 2},
-	"HERRADURA SIGNATURE": {4, 5},
+	"HERRADURA SIGNATURE": {4, 6},
 }
 
 // TODO #372 / #373: per DER-SEQUENCE label, each field's width cap
@@ -7609,6 +7659,45 @@ func derFieldCheck(label string, v [][]byte, ew []int, lz []uint8) string {
 			}
 			return ""
 		}
+		if n >= 6 && n <= 6 {
+			if c := int64(2); n > 0 && L(0) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 0, L(0), c)
+			}
+			if c := int64(2); n > 1 && L(1) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 1, L(1), c)
+			}
+			if c := int64(2); n > 2 && L(2) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 2, L(2), c)
+			}
+			if c := int64(32); n > 3 && L(3) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 3, L(3), c)
+			}
+			if c := int64(4); n > 4 && L(4) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 4, L(4), c)
+			}
+			if c := int64(F(2) * (96 + 2 * (F(1) * (F(0)/8) + (F(1) + 7)/8))); n > 5 && L(5) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 5, L(5), c)
+			}
+			if n > 0 && lz[0] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 0)
+			}
+			if n > 1 && lz[1] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 1)
+			}
+			if n > 2 && lz[2] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 2)
+			}
+			if c := int64(32); n > 3 && !(int64(ew[3]) == c || (lz[3] == 2 && int64(ew[3])+1 == c) || (c == 0 && ew[3] == 1 && L(3) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 3, ew[3], c)
+			}
+			if n > 4 && lz[4] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 4)
+			}
+			if n > 5 && lz[5] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 5)
+			}
+			return ""
+		}
 	case "HERRADURA OPRF PRIVATE KEY":
 		if n >= 2 && n <= 2 {
 			if c := int64(2); n > 1 && L(1) > c {
@@ -7838,6 +7927,45 @@ func derFieldCheck(label string, v [][]byte, ew []int, lz []uint8) string {
 			}
 			if c := int64(F(1) * 2 * (F(0)/8)); n > 4 && !(int64(ew[4]) == c || (lz[4] == 2 && int64(ew[4])+1 == c) || (c == 0 && ew[4] == 1 && L(4) == 0)) {
 				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 4, ew[4], c)
+			}
+			return ""
+		}
+		if n >= 6 && n <= 6 {
+			if c := int64(2); n > 0 && L(0) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 0, L(0), c)
+			}
+			if c := int64(2); n > 1 && L(1) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 1, L(1), c)
+			}
+			if c := int64(4); n > 2 && L(2) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 2, L(2), c)
+			}
+			if c := int64(F(1) * 3 * hkxMin(F(0)/8, 32)); n > 3 && L(3) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 3, L(3), c)
+			}
+			if c := int64((F(1) + 3)/4); n > 4 && L(4) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 4, L(4), c)
+			}
+			if c := int64(F(1) * 2 * (F(0)/8)); n > 5 && L(5) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 5, L(5), c)
+			}
+			if n > 0 && lz[0] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 0)
+			}
+			if n > 1 && lz[1] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 1)
+			}
+			if n > 2 && lz[2] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 2)
+			}
+			if c := int64(F(1) * 3 * hkxMin(F(0)/8, 32)); n > 3 && !(int64(ew[3]) == c || (lz[3] == 2 && int64(ew[3])+1 == c) || (c == 0 && ew[3] == 1 && L(3) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 3, ew[3], c)
+			}
+			if c := int64((F(1) + 3)/4); n > 4 && !(int64(ew[4]) == c || (lz[4] == 2 && int64(ew[4])+1 == c) || (c == 0 && ew[4] == 1 && L(4) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 4, ew[4], c)
+			}
+			if c := int64(F(1) * 2 * (F(0)/8)); n > 5 && !(int64(ew[5]) == c || (lz[5] == 2 && int64(ew[5])+1 == c) || (c == 0 && ew[5] == 1 && L(5) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 5, ew[5], c)
 			}
 			return ""
 		}
@@ -8183,6 +8311,45 @@ func derFieldCheck(label string, v [][]byte, ew []int, lz []uint8) string {
 			}
 			if c := int64(F(1) * 2 * (F(0)/8)); n > 4 && !(int64(ew[4]) == c || (lz[4] == 2 && int64(ew[4])+1 == c) || (c == 0 && ew[4] == 1 && L(4) == 0)) {
 				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 4, ew[4], c)
+			}
+			return ""
+		}
+		if n >= 6 && n <= 6 {
+			if c := int64(2); n > 0 && L(0) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 0, L(0), c)
+			}
+			if c := int64(2); n > 1 && L(1) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 1, L(1), c)
+			}
+			if c := int64(4); n > 2 && L(2) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 2, L(2), c)
+			}
+			if c := int64(F(1) * 3 * hkxMin(F(0)/8, 32)); n > 3 && L(3) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 3, L(3), c)
+			}
+			if c := int64((F(1) + 3)/4); n > 4 && L(4) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 4, L(4), c)
+			}
+			if c := int64(F(1) * 2 * (F(0)/8)); n > 5 && L(5) > c {
+				return fmt.Sprintf("%s: field %d is %d bytes (expected at most %d)", label, 5, L(5), c)
+			}
+			if n > 0 && lz[0] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 0)
+			}
+			if n > 1 && lz[1] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 1)
+			}
+			if n > 2 && lz[2] == 1 {
+				return fmt.Sprintf("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 2)
+			}
+			if c := int64(F(1) * 3 * hkxMin(F(0)/8, 32)); n > 3 && !(int64(ew[3]) == c || (lz[3] == 2 && int64(ew[3])+1 == c) || (c == 0 && ew[3] == 1 && L(3) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 3, ew[3], c)
+			}
+			if c := int64((F(1) + 3)/4); n > 4 && !(int64(ew[4]) == c || (lz[4] == 2 && int64(ew[4])+1 == c) || (c == 0 && ew[4] == 1 && L(4) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 4, ew[4], c)
+			}
+			if c := int64(F(1) * 2 * (F(0)/8)); n > 5 && !(int64(ew[5]) == c || (lz[5] == 2 && int64(ew[5])+1 == c) || (c == 0 && ew[5] == 1 && L(5) == 0)) {
+				return fmt.Sprintf("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 5, ew[5], c)
 			}
 			return ""
 		}

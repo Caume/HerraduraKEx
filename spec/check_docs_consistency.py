@@ -1075,9 +1075,9 @@ REQUIRED_CLAIMS = [
     (README, r"N = 2304 \(t = 144\) ships in all four CLIs",
      "#440: README must say the 128-bit Stern-F set (N = 2304, --level 128) "
      "ships, as SECURITY.md and SPEC.md section 11.1 do"),
-    (README, r"rounds \$= 32\$ \(demo default; production needs 219",
+    (README, r"rounds \$= 32\$ \(demo default; production needs 206",
      "#265/1: README must not call the demo round count a production default; "
-     "herradura.h warns below SDF_PRODUCTION_ROUNDS = 219"),
+     "herradura.h warns below SDF_PRODUCTION_ROUNDS = 206 (219 before TODO #500)"),
     (INTRO, r"\(2/3\)\^32",
      "#265/2: Stern's per-round soundness error is 2/3, not 1/3"),
     (INTRO, r"`--algo hpke-stern-kem`",

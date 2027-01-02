@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TODO #496: does grinding the Fiat-Shamir challenge add w bits against a forger?
+"""TODO #496 / #500: does grinding the Fiat-Shamir challenge add w bits against a forger?
 
 ePrint 2026/1625 proposes "grinding": the signer searches a counter until w
 bits of a hash are zero, and the challenges are derived from that hash.  A
@@ -7,26 +7,31 @@ forger then pays 2^w hash evaluations for every challenge vector it gets to
 try, so R = ceil((128 - w) / log2(3/2)) rounds keep 128 bits: 192 instead of
 219 at w = 16.  That is the paper's argument; this script tests it before
 anything relies on it, with the SHIPPED Stern-F signer and verifier where the
-sizes allow and a random-oracle model where they do not.
+sizes allow and a random-oracle model where they do not.  TODO #496 ran §1-§2
+against a prototype spliced into the signer; since v26.0.0 (TODO #500) the
+suite grinds w = _STERN_GRIND_BITS = 8 bits itself (SPEC.md §11), so §1-§2
+now test the SHIPPED construction.
 
 SECTIONS (each a verdict; what did not run is reported n/a):
 
   §1  A real forger.  A cheating prover with NO private key (a random weight-t
       vector in place of e) prepares each round to answer two of the three
-      challenges, and re-rolls one round until the Fiat-Shamir challenges avoid
-      every unanswerable one.  The SHIPPED hpks_stern_f_verify accepts its
-      signature at R = 6 (n = 64); it rejects the same signature on another
-      message (control).  So the cheat in §2-§3 is a real forgery, not a model.
+      challenges, grinds each commitment set as the shipped signer does, and
+      re-rolls one round until the challenges avoid every unanswerable one.
+      The SHIPPED hpks_stern_f_verify accepts its signature at R = 6 (n = 64);
+      it rejects the same signature on another message (control).  So the
+      cheat in §2-§3 is a real forgery, not a model.
 
-  §2  Grinding in the shipped code path, at n = 64, R = 4, w = 4.  The shipped
-      signer and verifier run with their challenge seed replaced by the
-      prototype grinding hash (PROTOTYPE_DS, a tag no shipped code uses):
-        g = HFSCX-256-DS(PROTOTYPE_DS, seed || ctr),  valid iff the top w bits
-        of g are zero; the challenge chain then starts from g.
-      Checks: an honest grinding signature verifies (accept-control); one whose
-      counter misses the w zero bits is refused; the §1 forger, made to grind,
-      still forges, and its mean hash count matches (3/2)^R * 2^w within its 99.9%
-      sampling interval.
+  §2  The shipped grinding, at n = 64:
+        work(S, g) = HFSCX-256-DS(0x35, 0x00 || S || g_be32), top w bits zero
+        seed(S, g) = HFSCX-256-DS(0x35, 0x01 || S || g_be32), the chain's start
+      Checks at the shipped w = 8: an honest signature verifies
+      (accept-control); the same signature with a counter that misses the w
+      zero bits is refused, and so is one with a DIFFERENT counter that passes
+      the work (its seed gives other challenges).  Then the forger's cost: at
+      R = 4 with the suite's w set to 4 for speed (the one knob this section
+      turns), the §1 forger's mean work-hash count matches (3/2)^R * 2^w
+      within its 99.9% sampling interval.
 
   §3  The claim, measured.  Forger cost per forgery, in hash evaluations, for
       R in {4, 6} and w in {0, 2, 4, 6}, in the random-oracle model (SHA-256
@@ -61,7 +66,6 @@ import warnings
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 Z = 3.29            # 99.9% two-sided interval: the verdicts are fixed outcomes, and a
                     # wide interval keeps a future change of seed from reading as a finding
-PROTOTYPE_DS = 0x3F     # prototype grinding tag; no shipped hfscx_256_ds site uses it
 
 
 def load_suite():
@@ -124,11 +128,21 @@ class Cheater:
         return dict(r=r, y=y, pi=pi_seed, sr=sr, sy=sy, bad=bad, c=c)
 
     def seed_of(self, msg):
-        """The shipped verifier's challenge seed: _stern_hash(n, msg, commits)."""
+        """The shipped verifier's grinding input S: _stern_hash(n, msg, commits)."""
         flat = [msg]
         for rd in self.rounds:
             flat += list(rd["c"])
         return self.hs._stern_hash(self.n, *flat)
+
+    def grind(self, S):
+        """Grind S as the shipped signer does; returns (counter, chain start,
+        work hashes spent)."""
+        hs, g = self.hs, 0
+        while not hs._stern_grind_ok(S.bytes, g):
+            g += 1
+        st = hs.BitArray(self.n, int.from_bytes(hs._stern_grind_seed(S.bytes, g), "big")
+                         >> (256 - self.n))
+        return g, st, g + 1
 
     def chain(self, st):
         hs, out = self.hs, []
@@ -153,67 +167,7 @@ class Cheater:
                 resp.append((rd["pi"], rd["r"]))
             else:
                 resp.append((rd["pi"], rd["y"]))
-        return ([rd["c"] for rd in self.rounds], chs, resp)
-
-
-# ---------------------------------------------------------------------------
-# The prototype grinding hash, spliced in at the shipped challenge seed
-# ---------------------------------------------------------------------------
-
-def grind_hash(hs, n, seed_ba, ctr):
-    """g = HFSCX-256-DS(PROTOTYPE_DS, seed || ctr); returns (top-w test int, g)."""
-    d = hs.hfscx_256_ds(PROTOTYPE_DS, seed_ba.bytes + ctr.to_bytes(8, "big"))
-    return int.from_bytes(d, "big"), hs.BitArray(n, int.from_bytes(d, "big") >> (256 - n))
-
-
-def pow_ok(gint, w):
-    return w == 0 or (gint >> (256 - w)) == 0
-
-
-class Splice:
-    """Replace the shipped signer's/verifier's challenge seed (the ONE call to
-    _stern_hash with ds = 0 over msg + 3R commitments) by the grinding hash.
-    Signing (ctr=None) searches the counter and records it; verifying checks
-    the counter's w zero bits and returns a seed that fails the challenge
-    check if they are missing."""
-
-    def __init__(self, hs, n, w, ctr=None):
-        self.hs, self.n, self.w, self.ctr, self.hashes = hs, n, w, ctr, 0
-        self.pow_passed = None
-
-    def __enter__(self):
-        self.orig = self.hs._stern_hash
-        hs, me = self.hs, self
-
-        def spliced(n, *items, ds=0):
-            out = me.orig(n, *items, ds=ds)
-            if ds != 0 or len(items) < 4:
-                return out
-            if me.ctr is None:                          # signer: grind
-                ctr = 0
-                while True:
-                    me.hashes += 1
-                    gint, g = grind_hash(hs, n, out, ctr)
-                    if pow_ok(gint, me.w):
-                        me.ctr = ctr
-                        return g
-                    ctr += 1
-            gint, g = grind_hash(hs, n, out, me.ctr)    # verifier
-            me.pow_passed = pow_ok(gint, me.w)
-            return g
-        self.hs._stern_hash = spliced
-        return self
-
-    def __exit__(self, *a):
-        self.hs._stern_hash = self.orig
-
-
-def grinding_verify(hs, msg, sig, seed, syn, n, w, ctr):
-    """Prototype verifier: the counter's w zero bits first, then the shipped
-    verifier with the grinding seed.  Returns (accepted, pow_passed)."""
-    with Splice(hs, n, w, ctr) as sp:
-        ok = hs.hpks_stern_f_verify(msg, sig, seed, syn, n=n)
-    return ok and bool(sp.pow_passed), sp.pow_passed
+        return ([rd["c"] for rd in self.rounds], chs, resp, self.g)
 
 
 # ---------------------------------------------------------------------------
@@ -241,7 +195,8 @@ def section1(hs, rep):
               "the forger's weight-t vector is not a key (its syndrome differs)")
     tries = 1
     while True:
-        chs = ch.chain(ch.seed_of(msg))
+        ch.g, st, _ = ch.grind(ch.seed_of(msg))
+        chs = ch.chain(st)
         if ch.wins(chs):
             break
         ch.reroll()
@@ -256,53 +211,52 @@ def section1(hs, rep):
 
 
 def section2(hs, rep, forgeries):
-    n, R, w = 64, 4, 4
-    print("\n§2  grinding spliced into the shipped signer/verifier (n = %d, R = %d, w = %d)" % (n, R, w))
+    n = 64
+    print("\n§2  the shipped grinding (n = %d, w = %d shipped)" % (n, hs._STERN_GRIND_BITS))
     rng = random.Random(4962)
     seed, e, syn = det_key(hs, rng, n)
     BA = hs.BitArray
     msg = BA(n, rng.getrandbits(n))
-    with Splice(hs, n, w) as sp:
-        sig = hs.hpks_stern_f_sign(msg, e, seed, syn, n=n, rounds=R)
-    ctr = sp.ctr
-    ok, _ = grinding_verify(hs, msg, sig, seed, syn, n, w, ctr)
-    rep.check(ok, "accept-control: an honest grinding signature verifies (counter %d)" % ctr)
-    st = hs._stern_hash(n, msg, *[c for c3 in sig[0] for c in c3])
-    bad = next(c for c in range(ctr + 1, ctr + 10000)
-               if not pow_ok(grind_hash(hs, n, st, c)[0], w))
-    ok_bad, powp = grinding_verify(hs, msg, sig, seed, syn, n, w, bad)
-    rep.check(not ok_bad and powp is False,
-              "a counter without the w zero bits is refused, at the work check")
-    rep.check(not hs.hpks_stern_f_verify(msg, sig, seed, syn, n=n),
-              "control fires: the grinding signature does not verify without the splice")
+    rep.check(hs._STERN_GRIND_BITS == 8, "the suite grinds w = 8 bits (TODO #500)")
+    sig = hs.hpks_stern_f_sign(msg, e, seed, syn, n=n, rounds=4)
+    ctr = sig[3]
+    rep.check(hs.hpks_stern_f_verify(msg, sig, seed, syn, n=n),
+              "accept-control: an honest signature verifies (counter %d)" % ctr)
+    S = hs._stern_hash(n, msg, *[c for c3 in sig[0] for c in c3]).bytes
+    bad = next(c for c in range(ctr + 1, ctr + 100000) if not hs._stern_grind_ok(S, c))
+    rep.check(not hs.hpks_stern_f_verify(msg, sig[:3] + (bad,), seed, syn, n=n),
+              "a counter without the w zero bits is refused")
+    other = next(c for c in range(ctr + 1, ctr + 100000) if hs._stern_grind_ok(S, c))
+    rep.check(not hs.hpks_stern_f_verify(msg, sig[:3] + (other,), seed, syn, n=n),
+              "another counter that passes the work is refused: the challenges follow the counter")
 
-    counts = []
-    for k in range(forgeries):
-        ch = Cheater(hs, rng, seed, syn, n, R)
-        hashes = 0
-        while True:
-            st = ch.seed_of(msg)
-            ctr = 0
-            while True:                     # grind this commitment set once
-                hashes += 1
-                gint, g = grind_hash(hs, n, st, ctr)
-                if pow_ok(gint, w):
+    R, w = 4, 4
+    saved = hs._STERN_GRIND_BITS
+    hs._STERN_GRIND_BITS = w                # the one knob: a cheaper w, for speed
+    try:
+        counts = []
+        for k in range(forgeries):
+            ch = Cheater(hs, rng, seed, syn, n, R)
+            hashes = 0
+            while True:
+                ch.g, st, spent = ch.grind(ch.seed_of(msg))
+                hashes += spent
+                chs = ch.chain(st)
+                if ch.wins(chs):
                     break
-                ctr += 1
-            chs = ch.chain(g)
-            if ch.wins(chs):
-                break
-            ch.reroll()
-        counts.append(hashes)
-        if k == 0:
-            ok0, _ = grinding_verify(hs, msg, ch.signature(chs), seed, syn, n, w, ctr)
-            rep.check(ok0, "the §1 forger, made to grind, still forges (grinding is not soundness)")
+                ch.reroll()
+            counts.append(hashes)
+            if k == 0:
+                rep.check(hs.hpks_stern_f_verify(msg, ch.signature(chs), seed, syn, n=n),
+                          "the §1 forger, made to grind, still forges (grinding is not soundness)")
+    finally:
+        hs._STERN_GRIND_BITS = saved
     mean = sum(counts) / len(counts)
     sd = (sum((c - mean) ** 2 for c in counts) / (len(counts) - 1)) ** 0.5
     th = 1.5 ** R * 2 ** w
     half = Z * sd / math.sqrt(len(counts))
-    print("      %d forgeries: mean %.1f grinding hashes, 99.9%% CI [%.1f, %.1f]; (3/2)^R*2^w = %.1f"
-          % (len(counts), mean, mean - half, mean + half, th))
+    print("      R = %d, w = %d, %d forgeries: mean %.1f work hashes, 99.9%% CI [%.1f, %.1f];"
+          " (3/2)^R*2^w = %.1f" % (R, w, len(counts), mean, mean - half, mean + half, th))
     rep.check(mean - half <= th <= mean + half,
               "the forger's measured cost matches (3/2)^R * 2^w in the shipped code path")
 
@@ -388,7 +342,7 @@ def section3(rep, trials):
 
 
 def section4():
-    print("\n§4  what it would cost and save (no verdict)")
+    print("\n§4  what it costs and saves (no verdict; TODO #500 adopted w = 8)")
     C_US = 14.8          # HFSCX-256-DS per call, C, reference host (SecurityProofs-5.md §11.8.8)
     SIGN_S = 0.13        # C CLI sign at R = 219, short form, same host
     print("      w |   R  | size vs R=219 | honest signer: 2^w hashes in C")

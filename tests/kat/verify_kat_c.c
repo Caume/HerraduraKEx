@@ -320,6 +320,13 @@ static void op_stern_sign(void)
     } else {
         ok("op hpks_stern_f_sign challenges");
     }
+    if (sig.grind != OPR_SFS_GRIND) {                  /* TODO #500 */
+        printf("FAIL op hpks_stern_f_sign: grinding counter is %u, vector says %u\n",
+               (unsigned)sig.grind, (unsigned)OPR_SFS_GRIND);
+        failures++;
+    } else {
+        ok("op hpks_stern_f_sign grinding counter");
+    }
 
     /* The three challenge values reveal three different pairs, and the
      * vector's stream is chosen so all three occur -- so this one comparison
@@ -897,6 +904,8 @@ static void op_stern_l_sign(void)
                bad_at, sig.b[bad_at], opr_sls_challenge[bad_at]);
         failures++;
     } else ok("op hpks_stern_l_sign challenges");
+    if (sig.grind != OPR_SLS_GRIND) bad("op hpks_stern_l_sign grinding counter");   /* TODO #500 */
+    else ok("op hpks_stern_l_sign grinding counter");
     if (memcmp(sig.resp, opr_sls_resp, sizeof opr_sls_resp)) bad("op hpks_stern_l_sign responses");
     else ok("op hpks_stern_l_sign responses");
     op_stern_l_check_consumed(f, OPR_SLS_CONSUMED, "hpks_stern_l_sign");

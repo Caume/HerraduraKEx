@@ -867,6 +867,8 @@ public final class KatVerify {
                 } else {
                     System.out.println("PASS op " + name + " challenges");
                 }
+                fails += replayCheck("op " + name + " grinding counter", Long.toString(sig.grind),   // TODO #500
+                        Long.toString(((Number) expect.get("grind")).longValue()));
                 // All three challenge values occur in this vector's stream, so
                 // this one comparison covers all three response branches.
                 bad = -1;
@@ -958,6 +960,8 @@ public final class KatVerify {
                 fails += replayCheck("op " + name + " commitments", gc.toString(), wc.toString());
                 fails += replayCheck("op " + name + " challenges", ge.toString(), we.toString());
                 fails += replayCheck("op " + name + " responses", gr.toString(), wr.toString());
+                fails += replayCheck("op " + name + " grinding counter", Long.toString(sig.grind),   // TODO #500
+                        Long.toString(((Number) expect.get("grind")).longValue()));
 
             } else if ("hpks_stern_ring_sign".equals(name) || "hpks_stern_ring_sign_l".equals(name)) {
                 // HPKS-Ring (TODO #415), at N = 256 and N = 2304: the whole

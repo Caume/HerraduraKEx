@@ -698,6 +698,22 @@ def stern_f_keygen(n: int):
     e_int  = _csprng_weight_t(n, t)
     return seed, e_int, _stern_syndrome(seed.uint, e_int, n, n_rows)
 
+# Grinding the Fiat-Shamir challenge (TODO #500; the suite's _stern_grind*):
+#   work(S, g) = HFSCX-256-DS(0x35, 0x00 || S || g_be32), top 8 bits zero
+#   seed(S, g) = HFSCX-256-DS(0x35, 0x01 || S || g_be32)
+def _stern_grind_ok(S, g):
+    d = _hfscx_256_ds(0x35, b'\x00' + bytes(S) + g.to_bytes(4, 'big'))
+    return 0 <= g < (1 << 32) and d[0] == 0
+
+def _stern_grind_seed(S, g):
+    return _hfscx_256_ds(0x35, b'\x01' + bytes(S) + g.to_bytes(4, 'big'))
+
+def _stern_grind(S):
+    g = 0
+    while not _stern_grind_ok(S, g):
+        g += 1
+    return g
+
 def hpks_stern_f_sign(msg, e_int, seed, syndrome, n, rounds):
     n_rows = n // 2
     t      = max(2, n // 16)
@@ -718,6 +734,8 @@ def hpks_stern_f_sign(msg, e_int, seed, syndrome, n, rounds):
     for c0, c1, c2 in commits:
         flat += [c0, c1, c2]
     ch_st = _stern_hash(n, *flat); challenges = []
+    grind = _stern_grind(ch_st.bytes)
+    ch_st = BitArray(n, int.from_bytes(_stern_grind_seed(ch_st.bytes, grind), 'big') >> (256 - n))
     for i in range(rounds):
         ch_st = nl_fscx_v1(ch_st, BitArray(n, i))
         challenges.append((ch_st.uint & 0xFFFFFFFF) % 3)  # low 32 bits, matching the suite (TODO #416)
@@ -727,15 +745,18 @@ def hpks_stern_f_sign(msg, e_int, seed, syndrome, n, rounds):
         if   b == 0: responses.append((sr, sy))
         elif b == 1: responses.append((pi_seed, r_int))
         else:        responses.append((pi_seed, y_int))
-    return (commits, challenges, responses)
+    return (commits, challenges, responses, grind)
 
 def hpks_stern_f_verify(msg, sig, seed, syndrome, n):
     n_rows = n // 2; t = max(2, n // 16)
-    commits, challenges, responses = sig
+    if len(sig) != 4: return False
+    commits, challenges, responses, grind = sig
     flat = [msg]
     for c0, c1, c2 in commits:
         flat += [c0, c1, c2]
     ch_st = _stern_hash(n, *flat)
+    if not _stern_grind_ok(ch_st.bytes, grind): return False     # the work first (TODO #500)
+    ch_st = BitArray(n, int.from_bytes(_stern_grind_seed(ch_st.bytes, grind), 'big') >> (256 - n))
     for i, b in enumerate(challenges):
         ch_st = nl_fscx_v1(ch_st, BitArray(n, i))
         if (ch_st.uint & 0xFFFFFFFF) % 3 != b: return False  # TODO #416: low 32 bits
@@ -893,8 +914,10 @@ def hpks_stern_ring_sign_local(msg, e_int, j, ring_keys, n, rounds):
                         _ring_h_local(3, s2, venc(v))))
         states.append((r, y, ps, s1, s2, u, v))
     D = _ring_digest_local(enc, n, k, rounds, msg, commits)
-    out = bytearray(D)
-    for b, c, (r, y, ps, s1, s2, u, v) in zip(_ring_challenges_local(D, rounds), commits, states):
+    g = _stern_grind(D)                                          # TODO #500
+    out = bytearray(D) + g.to_bytes(4, 'big')
+    for b, c, (r, y, ps, s1, s2, u, v) in zip(_ring_challenges_local(_stern_grind_seed(D, g), rounds),
+                                              commits, states):
         if b == 0:
             out += c[0] + s1 + s2 + venc(u) + venc(v)
         elif b == 1:
@@ -911,17 +934,19 @@ def hpks_stern_ring_verify_local(msg, sig, ring_keys, n, rounds):
         return False
     venc, perms, apply, htilde = _ring_ops_local(n, k, syns, H)
     vl = k * nb + kb
-    if len(sig) < 32:
+    if len(sig) < 36:
         return False
-    D = sig[:32]
-    chal = _ring_challenges_local(D, rounds)
-    if len(sig) != 32 + sum(96 + (2 * vl if b == 0 else vl) for b in chal):
+    D, g = sig[:32], int.from_bytes(sig[32:36], 'big')
+    if not _stern_grind_ok(D, g):                                 # TODO #500: the work first
+        return False
+    chal = _ring_challenges_local(_stern_grind_seed(D, g), rounds)
+    if len(sig) != 36 + sum(96 + (2 * vl if b == 0 else vl) for b in chal):
         return False
     def vdec(bs):
         v = ([int.from_bytes(bs[i * nb:(i + 1) * nb], 'big') for i in range(k)],
              int.from_bytes(bs[k * nb:], 'big'))
         return v if v[1] >> k == 0 else None
-    p, commits = 32, []
+    p, commits = 36, []
     for b in chal:
         un, a, c = sig[p:p + 32], sig[p + 32:p + 64], sig[p + 64:p + 96]
         p += 96
@@ -4703,8 +4728,9 @@ def test_stern_witness_binding():
     # TODO #415: the signature carries D and, per round, ONE unopened
     # commitment; all rounds + 1 must differ (fresh randomness every round).
     vlen = k * (n // 8) + (k + 7) // 8
-    unopened, p = [rsig[:32]], 32
-    for b in _ring_challenges_local(rsig[:32], rounds):
+    unopened, p = [rsig[:32]], 36                    # D, then the grinding counter (TODO #500)
+    for b in _ring_challenges_local(_stern_grind_seed(rsig[:32], int.from_bytes(rsig[32:36], 'big')),
+                                    rounds):
         unopened.append(rsig[p:p + 32])
         p += 96 + (2 * vlen if b == 0 else vlen)
     dups = len(unopened) - len(set(unopened))
