@@ -34,6 +34,45 @@ a different counter that passes the work is refused; `stern_f_multiround_fs.py` 
 `stern_f_round_count_resolution.py` measure the chain at 206 rounds.
 `qcmdpc_fo_hash.py`'s table of HFSCX-256-DS tags in use now lists `0x35`, the grinding tag.
 
+### Added — TODO #499: a masked Stern shuffle, prototyped; a deployment requirement
+
+Option 3 of TODO #499: the deployment requirement now, and first-order masking prototyped
+for a later build option.  No shipped code changes (SecurityProofs-7.md §11.13.3):
+
+- `SECURITY.md` states the requirement.  A device whose power or EM emissions can be
+  measured must not sign Stern-F, HPKS-Ring or HCRED from the shipped embedded code
+  without a hardware countermeasure.
+- `SecurityProofsCode/masked_shuffle32.h` (not included by any port) masks
+  `stern_gen_perm_32` and `stern_apply_perm_32`:
+  - Boolean shares through NL-FSCX v1, with Goubin's conversions around its addition;
+  - the swap index as two shares modulo the range, by a mask drawn uniformly from
+    [2^b, 2^63);
+  - a rotation-based swap with no index-dependent address, and XOR-masked entries.
+- `SecurityProofsCode/masked_shuffle32.py`, a new findings gate:
+  - it extracts the shipped functions from `Herradura32.h` and finds no mismatch in
+    100000 seeds;
+  - a build with one share corrupted does mismatch, so the check fires;
+  - it checks the prototype's remainder tables.
+- `masked_shuffle32.py --avr`, not run in CI, measures the ATmega2560 under simavr:
+  - 249847 cycles for the shuffle against 22916, 3904 bytes of flash against 472, and
+    128 bytes of stack against 16;
+  - 0 mismatches on the AVR itself;
+  - option 1b's copies take 2800 bytes each, so the 256 that averaging needs do not fit
+    in flash.
+- `sca_hiding_model.py` §8 masks the host shuffle in the leakage model and checks it
+  against `_stern_gen_perm` at n = 32, 64 and 256.  In a fixed-vs-random t-test over
+  every intermediate value and address, with a Bonferroni threshold, it passes (3.3
+  against 5.40), where the unprotected shuffle fails (140.0).  Three controls fire:
+  - the index recombined once;
+  - the index mask drawn with a forced bit, a flaw the test caught in the prototype's
+    first version;
+  - masks from 16 fixed streams (option 1b).
+
+  The gate's `--quick` time rises from about 30 s to about 70 s.
+
+TODO #499 stays open: porting the masked shuffle behind a build option waits for a
+go-ahead.
+
 ## [25.4.6] - 2027-01-01
 
 ### Research — TODO #496: does grinding the Fiat–Shamir challenge add w bits? Measured

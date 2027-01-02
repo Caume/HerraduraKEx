@@ -1033,6 +1033,68 @@ Median bits of work, at K = 4 and noise sigma 0.25.
 
 These choices, and their cost on the embedded targets, are TODO #499.  No shipped code changes here.
 
+### 11.13.3 Masking the shuffle, prototyped and measured (TODO #499, v26.0.0)
+
+TODO #499 chose option 3: a deployment requirement now, and first-order masking prototyped behind a future build option.  Nothing shipped changes here.  Two files hold the prototype and its tests:
+- `SecurityProofsCode/masked_shuffle32.h`: the masked shuffle for the 32-bit ports, which no port includes;
+- `SecurityProofsCode/masked_shuffle32.py`: a findings gate that holds it to the shipped functions, and measures it on AVR with `--avr`.
+
+`sca_hiding_model.py` §8 tests the same design, on the host shuffle, in the leakage model.
+
+**The design.**  Every intermediate value and every address is meant to be independent of the permutation seed, to first order:
+- **The PRNG.**  The NL-FSCX v1 state and key are held as two Boolean shares, refreshed with a fresh mask every draw.  NL-FSCX's linear part runs on each share separately.  Its addition goes through Goubin's conversions from Boolean to arithmetic shares and back (CHES 2001).
+- **The index.**  The host shuffle's multiply-shift (Lemire) runs on arithmetic shares, and the result returns to Boolean shares.  The index is then split into two shares modulo the range R: the value is masked with r, drawn uniformly from [2^b, 2^63), where b is its bit length.  Since r always exceeds the value, the relation to the arithmetic share is exact, and each share is within 2^-31 of independent of the index.  The 32-bit ports take the index as the state modulo R, so they enter this step directly.
+- **The swap.**  The unsettled part of the permutation is rotated by the first share, the two entries are swapped at positions that each depend on only one share, and the rotation is undone.  No address depends on the index itself.  Entries are stored XOR-masked.
+- **Applying the permutation.**  The output word is built at the masked positions, then each bit is moved to its true position with five delta swaps.  Outputs equal the shipped ones.
+
+**What the tests find.**
+
+| Test | Result |
+|---|---|
+| Masked output against shipped, 32-bit ports (gate, host) | 0 mismatches in 100000 seeds; a build with one share corrupted mismatches, so the comparison fires |
+| The same on the AVR itself, under simavr | 0 mismatches in 200 seeds, and in each of option 1b's 16 copies |
+| Masked output against shipped `_stern_gen_perm`, host shuffle | equal at n = N = 32, 64 and 256 |
+| First-order t-test, unprotected host shuffle, 3000 traces a class | largest t-value 140.0 over 155 points: leaks |
+| The same, masked | 3.3 over 14714 points, under the threshold of 5.40: no first-order leak |
+| Masked, with the index recombined once | 60.5: the test catches a single unmasked point |
+| Masks from 16 fixed streams (option 1b) | 32.0: leaks |
+
+The model's leakage is the Hamming weight of every value, with Gaussian noise of variance 1.  The threshold is Bonferroni-corrected for all points at a family-wise error of 1e-3.
+
+**A flaw the t-test caught in the prototype.**  The first version drew the index mask with one bit forced to 1, to guarantee that it exceeded the value.  That fixes a window in the low bits of the arithmetic share that moves with the index, a first-order leak.  At 4000 traces it showed as t-values around 5 at the same operation across different runs.  The gate keeps it as a control: at 20000 traces the forced-bit draw gives 12.3 and the uniform draw 1.4, against a threshold of 3.91.
+
+**Cost on the ATmega2560** (simavr, 16 MHz, avr-gcc 14.3 at -O2):
+
+| | Shipped | Masked (1a) | Ratio |
+|---|---|---|---|
+| Shuffle, cycles | 22916 | 249847 | 10.9 |
+| Apply permutation, cycles | 8729 | 9660 | 1.1 |
+| Shuffle, flash bytes | 472 | 3904, plus 132 bytes of tables | 8.3 |
+| Shuffle, stack bytes | 16 | 128 | 8.0 |
+
+A 4-round Arduino signature's shuffles and permutation applications go from about 10 ms to about 67 ms.
+- **Where the time goes:** each step spends about 2000 cycles in the masked NL-FSCX, of which 690 are the arithmetic-to-Boolean conversion.  On top come two byte-wise remainders and about 1900 cycles of fresh mask randomness.
+- **The remainder step:** the first version took 64-bit remainders through libgcc, at 2600 cycles each.  The prototype uses a table-driven multiply-shift instead, which is exact for every operand it forms (checked by the gate) and branch-free.
+- **Memory:** the tables sit in RAM, where a shipped version would move them to flash.
+
+**Option 1b, masks from polymorphic code, measured.**  Each of 16 copies seeds its mask generator from constants in its own code, with one copy chosen at random per call.
+- **Flash:** each copy takes 2800 bytes, 44.8 KB for 16.  256 copies, the number §11.13.2 found averaging needs, would take about 699 KB, nearly three times the ATmega2560's 256 KB of flash.
+- **The copies are not identical:** one compiled copy is 2 bytes shorter than the others, and the compiler chose different instructions for some constants.  So the identical-code condition of §11.13.2 would need hand-written assembly.
+- **Leakage:** with 16 fixed mask streams, the model's t-test leaks (32.0).
+
+So 1b is not pursued further.
+
+**Limits.**
+- **First order only.**  Two leaks combined, such as the two index shares, give the index.  Higher-order masking costs more again.
+- **The mask generator is a placeholder.**  The prototype's xorshift is not a source of masks.  A deployment needs a hardware random source, or a CSPRNG seeded from one.
+- **Values outside the shuffle stay unmasked.**  The long-term key e is not yet held in shares; y = e XOR r would be computed as (r XOR e1) XOR e2.  The permuted vectors are unmasked at the end, because they are hashed into the commitments; masking the hash is out of scope.
+- **The host long form is not covered.**  At N = 2304 the XOR mask on entries needs N to be a power of two, so it would need an arithmetic mask instead.
+- **A model is not a device.**  Hamming-weight leakage with added noise is not a measurement.  On silicon the prototype needs a real fixed-vs-random t-test with a probe.
+
+**The deployment requirement (option 2).**  Until a masked build ships, a device whose power or EM emissions an attacker can measure must not sign with Stern-F, HPKS-Ring or HCRED credentials from the shipped embedded code, unless the device itself supplies the countermeasure: a noise generator covering the whole operation, or a secure element that signs.  `SECURITY.md` states it.
+
+**Next, with a go-ahead:** port the masked shuffle behind a build option, off by default, with outputs unchanged, to `Herradura32.h` and the ARM and i386 cores.  Move its tables to flash, hold e in shares, and take masks from a hardware source.
+
 ---
 
 ## 11.15 NIST SP 800-227 (September 2025) Audit of KEM Usage (TODO #161)

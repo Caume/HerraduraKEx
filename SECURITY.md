@@ -261,7 +261,17 @@ permutation follows, and averaging recovers the long-term key through it.  Rando
 functionally equal code variants (polymorphism) leave the swap index exposed too; variants
 that each mask it with their own constant close it in the model, if the constants never
 leak, which is untested.  So no
-noise or polymorphism countermeasure is shipped; the choice of a masking scheme is TODO #499.
+noise or polymorphism countermeasure is shipped.
+
+**Deployment requirement (TODO #499).**  A device whose power or EM emissions an attacker
+can measure must not sign with Stern-F, HPKS-Ring or HCRED credentials from the shipped
+embedded code (Arduino, ARM Thumb-2, i386), unless the device supplies the countermeasure
+itself: a noise generator covering the whole operation, or a secure element that signs.
+A first-order masked shuffle is prototyped, not shipped (§11.13.3,
+`SecurityProofsCode/masked_shuffle32.h`).  Its output is identical and it passes a simulated
+first-order t-test that the shipped shuffle fails.  On the ATmega2560 it costs 10.9 times
+the cycles and 8 times the flash of the shuffle it replaces.  It covers first order only,
+and its masks need a hardware random source.
 
 ## Supported Versions
 

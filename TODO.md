@@ -70,5 +70,21 @@ exposed, and the long-term key e is averaged out of every signature.
 **Version:** PATCH for the prototype and the model; MINOR if masking ships behind an option
 with identical outputs.
 
+**Progress (v26.0.0).**  Option 3 chosen.  The deployment requirement is in `SECURITY.md`.
+The prototype, gate and measurements are in SecurityProofs-7.md §11.13.3:
+`SecurityProofsCode/masked_shuffle32.h` and `masked_shuffle32.py` (`--avr` for the
+ATmega2560 figures), and `sca_hiding_model.py` §8.
+- First-order masking passes the simulated t-test, and its output is identical.
+- On the ATmega2560 it costs 10.9x the cycles, 8x the flash and 8x the stack of the
+  shuffle.
+- Option 1b does not fit in flash at the 256 copies that averaging needs.
+
+**Remaining, after a go-ahead:**
+- Port the masked shuffle behind a build option, off by default, to `Herradura32.h` and
+  the ARM and i386 cores.
+- Move its tables to flash, and hold e in shares.
+- Take masks from a hardware random source.
+- Cover the host long form (N = 2304), which needs an arithmetic mask on entries.
+
 Status: **OPEN**
 
