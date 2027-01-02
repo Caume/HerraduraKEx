@@ -32,6 +32,7 @@ every byte of the two ring rows, checked by the C, Go and Java consumers (a wron
 counter fails).  `stern_grinding_model.py` now tests the shipped grinding, including that
 a different counter that passes the work is refused; `stern_f_multiround_fs.py` and
 `stern_f_round_count_resolution.py` measure the chain at 206 rounds.
+`qcmdpc_fo_hash.py`'s table of HFSCX-256-DS tags in use now lists `0x35`, the grinding tag.
 
 ## [25.4.6] - 2027-01-01
 
