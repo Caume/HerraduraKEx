@@ -2,8 +2,11 @@
 # -*- coding: utf-8 -*-
 """HPKS-Stern-F: forgery cost under multi-round Fiat-Shamir (TODO #217).
 
-The deployed production figure `_STERN_F_PRODUCTION_ROUNDS = 219` comes from
-the textbook parallel-repetition bound `(2/3)^r <= 2^-128`.  Recent work on
+The production figure comes from the textbook parallel-repetition bound
+`(2/3)^r <= 2^-(128 - w)`, where w = `_STERN_GRIND_BITS` is the proof of work
+grinding adds (TODO #500, v26.0.0).  TODO #217 derived r = 219 at w = 0; since
+v26.0.0 w = 8, so the deployed `_STERN_F_PRODUCTION_ROUNDS` is 206 and the
+rounds must supply 120 bits.  Every section below measures the deployed 206.  Recent work on
 multi-round Fiat-Shamir -- the CROSS security revision presented at the 6th
 NIST PQC standardization conference, and the fixed-weight-repetition forgery
 that improves on Kales-Zaverucha (KZ) -- shows that this bound overstates
@@ -13,11 +16,11 @@ assuming it, and audits the challenge expansion that feeds it.
 
 Sections
   1  Pin a fast reimplementation of the deployed challenge chain, bit-exact.
-  2  The parallel-repetition bound and what r = 219 actually buys.
+  2  The parallel-repetition bound and what r = 206 actually buys.
   3  Why the KZ splitting attack does not apply here: one-shot derivation.
   4  The mod-3 reduction bias, counted exactly rather than sampled.
   5  Challenge uniformity measured on the real chain.
-  6  The chain is a *non-bijective* map iterated 219 times -- collisions,
+  6  The chain is a *non-bijective* map iterated 206 times -- collisions,
      image contraction, and drift of the challenge distribution with depth.
   7  End-to-end forgery-probability validation at reduced round counts.
   8  Verdict.
@@ -34,8 +37,10 @@ from collections import Counter
 
 N        = 256                     # deployed KEYBITS for HPKS-Stern-F
 MASK     = (1 << N) - 1
-DEPLOYED = 219                     # _STERN_F_PRODUCTION_ROUNDS
+DEPLOYED = 206                     # _STERN_F_PRODUCTION_ROUNDS (219 before TODO #500)
 LAMBDA   = 128                     # target soundness, bits
+GRIND    = 8                       # _STERN_GRIND_BITS: bits the proof of work supplies
+ROUNDS_BITS = LAMBDA - GRIND       # what the rounds themselves must supply
 
 # ---------------------------------------------------------------------------
 # Fast reimplementation (pinned in section 1)
@@ -112,41 +117,46 @@ agree exactly, so they are compared here before anything is measured.
     print('  challenge chain   : %d/20 mismatches (60 rounds each)' % chain_bad)
 
     deployed_rounds = getattr(h, '_STERN_F_PRODUCTION_ROUNDS', None)
+    deployed_grind = getattr(h, '_STERN_GRIND_BITS', None)
     print('  _STERN_F_PRODUCTION_ROUNDS as shipped: %s' % deployed_rounds)
-    ok = (bad == 0 and chain_bad == 0 and deployed_rounds == DEPLOYED)
+    print('  _STERN_GRIND_BITS as shipped         : %s' % deployed_grind)
+    ok = (bad == 0 and chain_bad == 0 and deployed_rounds == DEPLOYED
+          and deployed_grind == GRIND)
     print('\n  %s' % ('PINNED - measurements below describe the deployed construction.'
                       if ok else 'PIN FAILED - measurements would not describe the deployed code.'))
     return ok
 
 
 def section2_bound():
-    rule('2  The parallel-repetition bound, and what r = 219 buys')
+    rule('2  The parallel-repetition bound, and what r = %d buys' % DEPLOYED)
     print("""
 A cheating prover who does not know the witness e can, for each round,
 prepare a commitment triple that answers two of the three challenges -- but
 never all three, since answering all three would let an extractor recover a
 weight-t solution to the syndrome instance.  Per round the cheat succeeds
 with probability 2/3, so over r independent uniform challenges the forgery
-probability is (2/3)^r and the expected work is (3/2)^r.
-""")
+probability is (2/3)^r and the expected work is (3/2)^r.  Grinding (TODO
+#500) multiplies every attempt by 2^%d hashes, so the rounds must supply
+%d - %d = %d bits.
+""" % (GRIND, LAMBDA, GRIND, ROUNDS_BITS))
     per_round = math.log2(1.5)
     print('  log2(3/2) = %.6f bits of soundness per round' % per_round)
-    exact = LAMBDA / per_round
+    exact = ROUNDS_BITS / per_round
     print('  rounds needed for %d bits: %d / %.6f = %.4f  ->  ceil = %d'
-          % (LAMBDA, LAMBDA, per_round, exact, math.ceil(exact)))
+          % (ROUNDS_BITS, ROUNDS_BITS, per_round, exact, math.ceil(exact)))
     print()
-    print('   rounds |  soundness (bits) | margin vs %d' % LAMBDA)
+    print('   rounds |  soundness (bits) | margin vs %d' % ROUNDS_BITS)
     print('  --------+-------------------+-------------')
-    for r in (128, 200, 218, DEPLOYED, 220, 256):
+    for r in (128, 200, DEPLOYED - 1, DEPLOYED, 219, 256):
         b = r * per_round
-        mark = '   <-- deployed' if r == DEPLOYED else ''
-        print('   %6d |  %16.3f | %+11.3f%s' % (r, b, b - LAMBDA, mark))
+        mark = '   <-- deployed' if r == DEPLOYED else ('   (TODO #217, no grinding)' if r == 219 else '')
+        print('   %6d |  %16.3f | %+11.3f%s' % (r, b, b - ROUNDS_BITS, mark))
     print("""
   So %d is the correct ceiling for the naive bound, with %.3f bits of
   margin -- %d would fall %.3f bits short.  The rest of this script asks
   whether the naive bound is the right bound."""
-          % (DEPLOYED, DEPLOYED * per_round - LAMBDA,
-             DEPLOYED - 1, LAMBDA - (DEPLOYED - 1) * per_round))
+          % (DEPLOYED, DEPLOYED * per_round - ROUNDS_BITS,
+             DEPLOYED - 1, ROUNDS_BITS - (DEPLOYED - 1) * per_round))
     return math.ceil(exact)
 
 
@@ -162,14 +172,16 @@ commitment set -- either a per-round derivation, or a second challenge phase
 
 HPKS-Stern-F derives every challenge from one hash of msg || all commitments:
 
-    ch_st = _stern_hash(n, msg, c0_1, c1_1, c2_1, ..., c0_r, c1_r, c2_r)
+    S     = _stern_hash(n, msg, c0_1, c1_1, c2_1, ..., c0_r, c1_r, c2_r)
+    ch_st = high n bits of seed(S, g)        # grinding, TODO #500
     for i in range(rounds):
         ch_st = nl_fscx_v1(ch_st, BitArray(n, i))
         challenges.append((ch_st & 0xFFFFFFFF) % 3)
 
-Touching any single commitment therefore re-randomises the entire challenge
-vector, so no subset of rounds can be held fixed while others are reground.
-Measured below: flip one bit of one commitment and count how many of the 219
+seed(S, g) is a hash of S, so it only spreads a change further; the
+measurement below starts the chain at S, which is the stricter test.  Touching
+any single commitment therefore re-randomises the entire challenge vector, so no subset of rounds can be held fixed while others are reground.
+Measured below: flip one bit of one commitment and count how many of the 206
 challenges change.  Independent re-randomisation predicts 2/3 of them.
 """)
     rnd = random.Random(7)
@@ -242,7 +254,7 @@ Counted exactly rather than sampled:
     print('  soundness lost            : %.3e bits' % math.log2(total))
     print("""
   The reduction bias is ~2^-33 per round and costs well under 2^-24 bits of
-  soundness across all 219 rounds.  It is negligible, and no rejection
+  soundness across all 206 rounds.  It is negligible, and no rejection
   sampling is needed on this path.  (Note this is the bias of the *reduction*
   given a uniform word; whether the chain delivers a uniform word is section
   5's question, and it is the one that actually matters.)""")
@@ -341,7 +353,7 @@ samples drawn exactly as the signer draws them.
 
 
 def section6_nonbijective(trials, rounds):
-    rule('6  The chain is a non-bijective map, iterated 219 times')
+    rule('6  The chain is a non-bijective map, iterated 206 times')
     print("""
 nl_fscx_v1 is not injective in its first argument, and the challenge
 expansion chains it %d times.  The TODO asks whether that can be steered
@@ -396,7 +408,7 @@ into short cycles or low-entropy runs.  Three things are checked.
     print('    max drift between halves : %.5f' % drift)
     print("""
   No collapse and no drift: the %d-bit state stays effectively injective at
-  this sample size, and the challenge distribution at depth 219 is
+  this sample size, and the challenge distribution at depth 206 is
   indistinguishable from the distribution at depth 1.  The image contraction
   that makes nl_fscx_v1 non-bijective (TODO #215 measured it at roughly 2/r
   of the space for an r-step revolve) does not reach the low 32 bits that
@@ -411,9 +423,9 @@ Sections 4-6 audit the challenge expansion piecewise.  This section tests
 the conclusion directly: fix an attacker's cheat pattern (two answerable
 challenges per round, chosen in advance), draw commitment sets at random,
 and count how often the derived challenge vector falls entirely inside the
-answerable set.  Theory says (2/3)^r.  219 rounds is unreachable by
+answerable set.  Theory says (2/3)^r.  206 rounds is unreachable by
 sampling, so the model is validated where it *can* be measured and the
-extrapolation to 219 rests on rounds being independent, which section 6
+extrapolation to 206 rests on rounds being independent, which section 6
 supports.
 """)
     rnd = random.Random(99)
@@ -445,7 +457,8 @@ def section8_verdict(needed, bias_bits, unif_bits):
     rule('8  Verdict')
     print("""
   Derived, not assumed: the forgery cost for HPKS-Stern-F as deployed is
-  (3/2)^r, and r = 219 is confirmed as the correct production figure.
+  (3/2)^r per attempt, each attempt costing 2^%d grinding hashes, and
+  r = %d is confirmed as the correct production figure at that grinding.
 
   Why the multi-round-FS discount does not bite here:
 
@@ -457,25 +470,18 @@ def section8_verdict(needed, bias_bits, unif_bits):
       makes partial re-grinding impossible.
 
     * The two candidate leaks in the expansion itself are both far below the
-      noise floor: the mod-3 reduction costs %.3e bits over 219 rounds
+      noise floor: the mod-3 reduction costs %.3e bits over %d rounds
       (section 4, counted exactly), and the non-bijective chain shows no
       state collapse, no cycles and no drift (section 6).
 
-  Recommended action: none.  _STERN_F_PRODUCTION_ROUNDS stays at %d, and the
-  C CLI's -DSDF_ROUNDS=219 guidance stays as documented.
+  Recommended action: none.  _STERN_F_PRODUCTION_ROUNDS stays at %d.
 
-  One caveat on that recommendation, stated plainly.  219 rounds gives
-  128.107 bits under the derived bound, a margin of 0.107 bits, which is
-  *smaller* than what this experiment can resolve about challenge
-  uniformity (section 5 bounds the forger's gain at %.4f bits, limited by
-  sample size rather than by observed bias).  So the experiment cannot by
-  itself certify 128.000 bits at r = 219; it can only say that no bias
-  large enough to matter is detectable.  Closing that gap empirically
-  would take roughly 30x the samples.  A maintainer who wants margin
-  against the measurement floor rather than against a measured effect can
-  set r = 220 for 128.692 bits at a 0.5%% cost in signature size and time;
-  that is a judgement call about how much to trust a finite experiment,
-  not a defect this analysis found.
+  One caveat on that recommendation, stated plainly.  %d rounds give
+  %.3f bits under the derived bound, a margin of %.3f bits over the %d
+  the rounds must supply; section 5 bounds the forger's gain from
+  challenge non-uniformity at %.4f bits, a sample-size limit rather than
+  an observed bias.  TODO #222's stern_f_round_count_resolution.py
+  measures harder to resolve it.
 
   What this does NOT establish:
 
@@ -484,17 +490,19 @@ def section8_verdict(needed, bias_bits, unif_bits):
       the *repetition and challenge-expansion* layer on top of it.
 
     * The round count is independent of the N parameter problem (128 bits at N >= 2144, TODO #382)
-      tracked separately.  219 rounds on a 24-38-bit syndrome-decoding
+      tracked separately.  %d rounds on a 24-38-bit syndrome-decoding
       instance is still a demo-only signature: raising rounds does not
       raise the hardness of the underlying instance, and HPKS-Stern-F's
       SECURITY.md classification is unaffected by this result.
 
     * The empirical uniformity bound (section 5) caps the forger's total
-      gain at %.4f bits across all 219 rounds, which is what the sample
+      gain at %.4f bits across all %d rounds, which is what the sample
       size supports rather than a measurement of real structure.  A bias
       below that floor would need an algebraic argument, not a bigger
       experiment.
-""" % (bias_bits, DEPLOYED, unif_bits, unif_bits))
+""" % (GRIND, DEPLOYED, bias_bits, DEPLOYED, DEPLOYED, DEPLOYED,
+       DEPLOYED * math.log2(1.5), DEPLOYED * math.log2(1.5) - ROUNDS_BITS, ROUNDS_BITS,
+       unif_bits, DEPLOYED, unif_bits, DEPLOYED))
 
 
 def main():

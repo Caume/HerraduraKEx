@@ -291,8 +291,10 @@ def _walk(sig, k, rounds):
     """The signature's unopened commitments (D first) and each b = 0 opening's
     (Pi(r), Pi(y)) bytes, by the suite's own challenge derivation."""
     vlen = k * (N // 8) + (k + 7) // 8
-    unopened, b0, pos = [bytes(sig[:32])], [], 32
-    for b in H._ring_challenges(sig[:32], rounds):
+    # D, then the 4-byte grinding counter (TODO #500)
+    unopened, b0, pos = [bytes(sig[:32])], [], 36
+    for b in H._ring_challenges(H._stern_grind_seed(sig[:32], int.from_bytes(sig[32:36], "big")),
+                                rounds):
         unopened.append(bytes(sig[pos:pos + 32]))
         if b == 0:
             u = sig[pos + 96:pos + 96 + vlen]

@@ -36,6 +36,12 @@ a 99% one-sided limit on the excess turned into a bound on the forger's gain.
 The challenge expansion is imported from stern_f_multiround_fs.py rather than
 reimplemented, so the two cannot drift.
 
+Since v26.0.0 (TODO #500) the deployed figure is r = 206 with 8 bits of
+grinding, so the rounds must supply 120 bits: (3/2)^206 gives 120.502, a
+margin of 0.502 bits.  ROUNDS and TARGET_BITS below follow the deployed
+values through stern_f_multiround_fs.py, so every figure this script prints
+is for 206; the 219 / 0.107 story above is why the script exists.
+
 Runtime: ~25 min at the default 3,000,000 seeds across 8 workers; --quick runs
 200,000 (~20 s) and reproduces the shape but not the verdict.
 """
@@ -62,7 +68,7 @@ def _load_217():
 
 S = _load_217()
 ROUNDS = S.DEPLOYED
-TARGET_BITS = 128.0
+TARGET_BITS = float(S.ROUNDS_BITS)   # 128 - the grinding bits (TODO #500)
 MARGIN = ROUNDS * math.log2(1.5) - TARGET_BITS
 
 
@@ -102,7 +108,7 @@ def section1():
   2.33*sqrt(2*df) = {null_excess:.1f}, and that converts to a bound on the forger's gain
   which falls as 1/sqrt(seeds):
 """)
-    print(f"    {'seeds':>12} {'resolution floor':>18}   {'vs the 0.107-bit margin':>24}")
+    print(f"    {'seeds':>12} {'resolution floor':>18}   {'vs the margin':>24}")
     print('    ' + '-' * 60)
     for n in (48_000, 200_000, 500_000, 1_000_000, 1_400_000, 3_000_000):
         _, lb = loss_bits_for(n, null_excess)
@@ -201,11 +207,9 @@ def section3(loss, floor, mean_z, se, quick):
   and the pooled 99% limit supports a soundness floor of {floor:.3f} bits — above
   {TARGET_BITS:.0f}.
 
-  **Keep r = {ROUNDS}.**  The case for moving to 220 rested entirely on TODO #217
-  being unable to resolve the margin; at this sample size it can, and there is
-  nothing there.  Moving a deployed parameter to compensate for an experiment's
-  sample size would have been the wrong response, and 220 buys nothing measurable
-  for its ~0.5% cost in signature size and verification time.
+  **Keep r = {ROUNDS}.**  (TODO #222 asked this at r = 219 with no grinding,
+  where the case for 220 rested on being unable to resolve a 0.107-bit margin;
+  it could, and there was nothing there.  Since TODO #500 the margin is wider.)
 
   What this does NOT establish: that no bias exists, only that none above
   {loss:.4f} bits does.  An adversarial bias engineered below that is still

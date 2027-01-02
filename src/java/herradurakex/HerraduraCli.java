@@ -2222,8 +2222,8 @@ public final class HerraduraCli {
             Codec.SternPubKey pub = Codec.decodeSternPubKey(pubPem, pubBlock.label);
             sternDemoWarning(pub.nbits);
             Codec.SternSigDecoded sig = Codec.decodeSternSig(readString(sigPath));
-            requireRounds(sig.sig.challenges.length, minRounds(opt, "verify"),
-                          "hpks-stern signature", "verify");
+            requireRounds(sig.sig.challenges.length, sternMinRounds(opt, "verify"),
+                          "hpks-stern signature", "verify", MIN_STERN_ROUNDS);
             if (sig.nbits != pub.nbits) {   // TODO #384, worded as the other CLIs
                 throw new CliError("verify: signature n is " + sig.nbits + ", public key n is " + pub.nbits);
             }
@@ -2295,7 +2295,8 @@ public final class HerraduraCli {
             List<SternRing.RingKey> ring = loadRingPubkeys(req(opt, "ring", "verify"), ringNOut);
             int ringN = ringNOut[0];
             Codec.RingSigDecoded sig = Codec.decodeRingSig(readString(req(opt, "sig", "verify")));
-            requireRounds(sig.rounds, minRounds(opt, "verify"), "hpks-ring signature", "verify");
+            requireRounds(sig.rounds, sternMinRounds(opt, "verify"), "hpks-ring signature", "verify",
+                          MIN_STERN_ROUNDS);
             if (sig.nbits != ringN) {
                 throw new CliError("hpks-ring verify: signature n=" + sig.nbits + " != ring n=" + ringN);
             }
@@ -2874,7 +2875,7 @@ public final class HerraduraCli {
         return Codec.decodeHcredPubKey(pem);
     }
 
-    private static final int HCRED_SIGN_ROUNDS = 219; // production Stern-F soundness
+    private static final int HCRED_SIGN_ROUNDS = 206; // Stern-F: 128 bits with the 8-bit grinding (TODO #500)
     private static final int HCRED_CLI_ROUNDS = Hcred.CLI_ROUNDS; // production ZKBoo soundness
 
     private static void cmdCredIssue(Map<String, String> opt) throws IOException {
@@ -2931,7 +2932,8 @@ public final class HerraduraCli {
 
         if (opt.containsKey("cred")) {
             Codec.SternSigDecoded credSig = Codec.decodeHcredCredential(readString(opt.get("cred")));
-            requireRounds(credSig.sig.challenges.length, floor, "HCRED credential", "cred-verify");
+            requireRounds(credSig.sig.challenges.length, sternMinRounds(opt, "cred-verify"),
+                          "HCRED credential", "cred-verify", MIN_STERN_ROUNDS);
             String issuerPem = readString(req(opt, "issuer", "cred-verify"));
             Codec.PemBlock issuerBlock = Codec.pemUnwrap(issuerPem);
             if (!issuerBlock.label.equals(Codec.PEM_HPKS_STERN_PUB) && !issuerBlock.label.equals(Codec.PEM_HPKE_STERN_PUB)) {
@@ -3052,9 +3054,12 @@ public final class HerraduraCli {
      *  under Fiat-Shamir a forger grinds the commitment until the challenge is
      *  one of those.  219 is the 128-bit count ((2/3)^219 < 2^-128);
      *  `verify` / `cred-verify --min-rounds N` lowers it. */
-    private static final int MIN_VERIFY_ROUNDS = 219; // == SDF_PRODUCTION_ROUNDS == ZKP_NL_PROD_ROUNDS
-    /** sign --algo hpks-stern / hpks-ring default; was Stern.SDFR (32 demo). */
-    private static final int STERN_CLI_ROUNDS = 219;
+    private static final int MIN_VERIFY_ROUNDS = 219; // == ZKP_NL_PROD_ROUNDS: nl-zkboo / nl-zkbpp / HCRED proof
+    /** hpks-stern, hpks-ring and the HCRED credential grind Stern.STERN_GRIND_BITS
+     *  bits (TODO #500), so 206 rounds reach the same 128 bits. */
+    private static final int MIN_STERN_ROUNDS = 206;  // == Stern.STERN_F_PRODUCTION_ROUNDS
+    /** sign --algo hpks-stern / hpks-ring default; was Stern.SDFR (32 demo), 219 before v26.0.0. */
+    private static final int STERN_CLI_ROUNDS = 206;
     /** herradura.h SDF_MAX_ROUNDS: the most rounds any verifier accepts (TODO #236). */
     private static final int SDF_MAX_ROUNDS = 4096;
 
@@ -3062,10 +3067,20 @@ public final class HerraduraCli {
         return numArg(opt, "min-rounds", 1, SDF_MAX_ROUNDS, MIN_VERIFY_ROUNDS, cmd);
     }
 
+    /** The floor for the Stern artifacts that grind (TODO #500). */
+    private static int sternMinRounds(Map<String, String> opt, String cmd) {
+        return numArg(opt, "min-rounds", 1, SDF_MAX_ROUNDS, MIN_STERN_ROUNDS, cmd);
+    }
+
     private static void requireRounds(int rounds, int floor, String what, String cmd) {
+        requireRounds(rounds, floor, what, cmd, MIN_VERIFY_ROUNDS);
+    }
+
+    /** full: the round count that is 128-bit soundness for this artifact. */
+    private static void requireRounds(int rounds, int floor, String what, String cmd, int full) {
         if (rounds >= floor) return;
         throw new CliError(cmd + ": " + what + " declares " + rounds + " rounds, below the "
-            + "--min-rounds floor of " + floor + " (" + MIN_VERIFY_ROUNDS + " = 128-bit "
+            + "--min-rounds floor of " + floor + " (" + full + " = 128-bit "
             + "Fiat-Shamir soundness); pass --min-rounds " + rounds + " to accept it anyway");
     }
 

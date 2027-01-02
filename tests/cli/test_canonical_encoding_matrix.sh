@@ -203,8 +203,16 @@ for i, line in enumerate(open(cells_f).read().splitlines()):
         open(os.path.join(d, "c%d.pem" % k), "w").write(pem_wrap(plabel, seq(raws)))
         want = "" if k in refs else "%s: field %d is %d bytes (expected at most %d)" % (plabel, k, cap + 1, cap)
         print("CAP|%d|%d|%s" % (i, k, want))
+# The pre-v26.0.0 Stern layouts (TODO #500): their 5-item rows exist only so a
+# loader gets far enough to name the artifact and refuse it, which every CLI
+# does before any field cap is read -- so no cell can reach their caps, and
+# tests/cli/test_round_floor.sh holds the refusal itself, in all four CLIs.
+PRE_GRIND = {("HERRADURA SIGNATURE", 5), ("HERRADURA HPKS-RING-V2 SIGNATURE", 5),
+             ("HERRADURA HCRED CREDENTIAL", 5)}
 for r in rows:
     key = (r["label"], r["min_items"], r["max_items"], r["when"])
+    if (r["label"], r["max_items"]) in PRE_GRIND and r["min_items"] == r["max_items"]:
+        continue
     if key not in used and r["label"] not in ("HERRADURA DIGEST", "HERRADURA PAKE RECORD"):
         print("UNUSED|%s|%d..%d|%s" % key)
 

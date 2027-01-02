@@ -37,7 +37,7 @@
     problem in the suite (Theorem 17, SecurityProofs-5.md §11.8.4).
     Replaces the GF(2^n)* discrete-log base that Shor's algorithm breaks in HPKS-NL
     and HPKE-NL.  Parameters: N=n, n_rows=n/2, t=n/16 (16 at n=256), SDFR=32 rounds
-    (demo; production requires ≥219 for 128-bit soundness).
+    (demo; production requires ≥206 for 128-bit soundness, with 8 bits of grinding).
 
     --- v1.5.13: HSKE-NL-A1 seed fix — ROL(base, n/8) breaks counter=0 step-1 degeneracy ---
 
@@ -314,9 +314,10 @@ RNLB  = 1      # centered-binomial eta=1: secret coefficients drawn from CBD(1) 
 # HPKS-Stern-F / HPKE-Stern-F code-based PQC parameters (SecurityProofs-5.md §11.8.4)
 SDFNR = KEYBITS // 2           # parity-check rows (syndrome bits; [N, N/2, t] code, N=KEYBITS)
 SDFT  = max(2, KEYBITS // 16)  # error weight t (= 16 at n=256; ≥ 2 at all widths)
-SDFR  = 32                     # ⚠ DEMO ONLY: Fiat-Shamir rounds (~19-bit soundness).
-                               # Production deployments MUST use rounds ≥ 219 for
-                               # 128-bit soundness (⌈λ / log2(3/2)⌉ at λ=128).
+SDFR  = 32                     # ⚠ DEMO ONLY: Fiat-Shamir rounds (~27-bit soundness).
+                               # Production deployments MUST use rounds ≥ 206 for
+                               # 128-bit soundness (⌈(λ - w) / log2(3/2)⌉ at λ=128,
+                               # w = 8 grinding bits, TODO #500).
                                # Signing emits a RuntimeWarning when called below
                                # the production threshold.
 
@@ -1995,8 +1996,46 @@ def rnl_kem_decap(sk: bytes, ct: bytes) -> bytes:
 # use the C or assembly targets, which use branchless bit-mask operations.
 # ---------------------------------------------------------------------------
 
-# Stern-F soundness threshold: ⌈λ / log2(3/2)⌉ for λ=128-bit security.
-_STERN_F_PRODUCTION_ROUNDS = 219
+# Stern-F soundness threshold: ⌈(λ − w) / log2(3/2)⌉ for λ = 128-bit security,
+# with w = _STERN_GRIND_BITS bits of grinding (TODO #500, v26.0.0; was 219, w = 0).
+_STERN_GRIND_BITS          = 8
+_STERN_F_PRODUCTION_ROUNDS = 206
+
+# Grinding the Fiat-Shamir challenge (TODO #500; SPEC.md §11, SecurityProofs-5.md
+# §11.8.8).  The challenge seed S (the short form's n-bit ch_st, the long form's
+# 256-bit state, the ring's D) is not used directly: the signer searches the
+# smallest 32-bit counter g whose WORK hash has its top _STERN_GRIND_BITS bits
+# zero, and the challenges come from the SEED hash of (S, g).  Both hashes take g,
+# so a forger pays 2^w work hashes for every challenge vector it tries; a counter
+# checked beside an unchanged challenge would add only 2^w in total
+# (SecurityProofsCode/stern_grinding_model.py §3).
+#   work(S, g) = HFSCX-256-DS(0x35, 0x00 || S || g_be32)
+#   seed(S, g) = HFSCX-256-DS(0x35, 0x01 || S || g_be32)
+_STERN_GRIND_DS  = 0x35
+_STERN_GRIND_MAX = 1 << 32
+
+
+def _stern_grind_ok(S: bytes, g: int) -> bool:
+    """True iff g is a 32-bit counter whose work hash over S has w zero top bits."""
+    if not (isinstance(g, int) and 0 <= g < _STERN_GRIND_MAX):
+        return False
+    d = hfscx_256_ds(_STERN_GRIND_DS, b'\x00' + bytes(S) + g.to_bytes(4, 'big'))
+    return (int.from_bytes(d, 'big') >> (256 - _STERN_GRIND_BITS)) == 0
+
+
+def _stern_grind_seed(S: bytes, g: int) -> bytes:
+    """The 256-bit challenge seed for (S, g)."""
+    return hfscx_256_ds(_STERN_GRIND_DS, b'\x01' + bytes(S) + g.to_bytes(4, 'big'))
+
+
+def _stern_grind(S: bytes) -> int:
+    """The signer's search: the smallest counter g with _stern_grind_ok(S, g)."""
+    g = 0
+    while not _stern_grind_ok(S, g):
+        g += 1
+        if g >= _STERN_GRIND_MAX:
+            raise RuntimeError("Stern grinding: no counter below 2^32")
+    return g
 
 
 def _csprng_weight_t(n: int, t: int) -> int:
@@ -2163,7 +2202,8 @@ def hpks_stern_f_sign(msg: 'BitArray', e_int: int, seed: 'BitArray',
     messages that verify, with no secret at all.  Universal forgery, demonstrated
     in SecurityProofsCode/stern_f_weight_binding.py §1.
 
-    Soundness: (2/3)^rounds; production needs rounds ≥ 219 for 128-bit soundness.
+    Soundness: (2/3)^rounds · 2^-_STERN_GRIND_BITS; production needs rounds ≥ 206
+    for 128-bit soundness (TODO #500).
     """
     if n      is None: n      = KEYBITS
     if rounds is None: rounds = SDFR
@@ -2171,7 +2211,7 @@ def hpks_stern_f_sign(msg: 'BitArray', e_int: int, seed: 'BitArray',
     t      = max(2, n // 16)
 
     if rounds < _STERN_F_PRODUCTION_ROUNDS:
-        bits = rounds * math.log2(1.5)
+        bits = rounds * math.log2(1.5) + _STERN_GRIND_BITS      # TODO #500
         warnings.warn(
             f"HPKS-Stern-F: rounds={rounds} gives ~{bits:.1f}-bit soundness; "
             f"production deployments require rounds ≥ {_STERN_F_PRODUCTION_ROUNDS} "
@@ -2201,6 +2241,8 @@ def hpks_stern_f_sign(msg: 'BitArray', e_int: int, seed: 'BitArray',
     for c0, c1, c2 in commits:
         flat += [c0, c1, c2]
     ch_st = _stern_hash(n, *flat)
+    grind = _stern_grind(ch_st.bytes)                         # TODO #500
+    ch_st = BitArray(n, int.from_bytes(_stern_grind_seed(ch_st.bytes, grind), 'big') >> (256 - n))
     challenges = []
     for i in range(rounds):
         ch_st = nl_fscx_v1(ch_st, BitArray(n, i))
@@ -2212,7 +2254,7 @@ def hpks_stern_f_sign(msg: 'BitArray', e_int: int, seed: 'BitArray',
         if   b == 0: responses.append((sr, sy))             # reveal (σ(r), σ(y))
         elif b == 1: responses.append((pi_seed, r_int))     # reveal (σ_seed, r)
         else:        responses.append((pi_seed, y_int))     # reveal (σ_seed, y)
-    return (commits, challenges, responses)
+    return (commits, challenges, responses, grind)
 
 
 def hpks_stern_f_verify(msg: 'BitArray', sig, seed: 'BitArray',
@@ -2221,13 +2263,18 @@ def hpks_stern_f_verify(msg: 'BitArray', sig, seed: 'BitArray',
     if n is None: n = KEYBITS
     n_rows = n // 2
     t      = max(2, n // 16)
-    commits, challenges, responses = sig
+    if len(sig) != 4:
+        return False
+    commits, challenges, responses, grind = sig
 
-    # Re-derive and check Fiat-Shamir challenges
+    # Re-derive and check Fiat-Shamir challenges: the grinding work first (TODO #500)
     flat = [msg]
     for c0, c1, c2 in commits:
         flat += [c0, c1, c2]
     ch_st = _stern_hash(n, *flat)
+    if not _stern_grind_ok(ch_st.bytes, grind):
+        return False
+    ch_st = BitArray(n, int.from_bytes(_stern_grind_seed(ch_st.bytes, grind), 'big') >> (256 - n))
     for i, b in enumerate(challenges):
         ch_st = nl_fscx_v1(ch_st, BitArray(n, i))
         if (ch_st.uint & 0xFFFFFFFF) % 3 != b:
@@ -2970,19 +3017,27 @@ def hpks_stern_l_sign(msg: 'BitArray', e_int: int, seed_int: int,
         c, d = _sternl_round_commit(H_rows, e_int, r_int, pi_seed, n)
         commits.append(c); data.append(d)
     st = _sternl_fs_state(msg, [c for tr in commits for c in tr])
+    grind = _stern_grind(st.bytes)                            # TODO #500
+    st = BitArray(_STERN_W, int.from_bytes(_stern_grind_seed(st.bytes, grind), 'big'))
     challenges = []
     for i in range(rounds):
         st = nl_fscx_v1(st, BitArray(_STERN_W, i))
         challenges.append((st.uint & 0xFFFFFFFF) % 3)
-    return commits, challenges, [_sternl_respond(b, d) for b, d in zip(challenges, data)]
+    return (commits, challenges,
+            [_sternl_respond(b, d) for b, d in zip(challenges, data)], grind)
 
 
 def hpks_stern_l_verify(msg: 'BitArray', sig, seed_int: int, syndrome: int,
                         n: int = STERN_LONG_N) -> bool:
-    commits, challenges, responses = sig
+    if len(sig) != 4:
+        return False
+    commits, challenges, responses, grind = sig
     if not commits or len(commits) != len(challenges) or len(commits) != len(responses):
         return False
     st = _sternl_fs_state(msg, [c for tr in commits for c in tr])
+    if not _stern_grind_ok(st.bytes, grind):                  # TODO #500
+        return False
+    st = BitArray(_STERN_W, int.from_bytes(_stern_grind_seed(st.bytes, grind), 'big'))
     for i, b in enumerate(challenges):
         st = nl_fscx_v1(st, BitArray(_STERN_W, i))
         if (st.uint & 0xFFFFFFFF) % 3 != b:
@@ -3173,10 +3228,13 @@ def _ring_digest(ring: '_Ring', rounds: int, msg32: bytes, commits: list) -> byt
     return _ring_h(_RING_T_CH, header, msg32, ring.enc, *[b''.join(c) for c in commits])
 
 
-def hpks_stern_ring_sig_len(D: bytes, k: int, n: int, rounds: int) -> int:
-    """The byte length of a ring signature with digest D (its challenges decide it)."""
+def hpks_stern_ring_sig_len(D: bytes, grind: int, k: int, n: int, rounds: int) -> int:
+    """The byte length of a ring signature with digest D and grinding counter
+    grind (the challenges they derive decide it): D, the 4-byte counter, then
+    per round the unopened commitment and the opening."""
     vlen = k * (n // 8) + (k + 7) // 8
-    return 32 + sum(96 + (2 * vlen if b == 0 else vlen) for b in _ring_challenges(D, rounds))
+    chs = _ring_challenges(_stern_grind_seed(D, grind), rounds)
+    return 36 + sum(96 + (2 * vlen if b == 0 else vlen) for b in chs)
 
 
 def hpks_stern_ring_sign(msg, e_int: int, j: int, ring_keys: list,
@@ -3185,7 +3243,7 @@ def hpks_stern_ring_sign(msg, e_int: int, j: int, ring_keys: list,
 
     ring_keys = [(seed, syndrome), ...] -- seed an int or an n-bit BitArray,
     syndrome the n/2-bit int stern_f_keygen / stern_l_keygen return.  Returns the
-    signature bytes: D, then per round the unopened commitment and the opening.
+    signature bytes: D, the 4-byte grinding counter, then per round the unopened commitment and the opening.
     """
     if n is None: n = KEYBITS
     if rounds is None: rounds = _STERN_F_PRODUCTION_ROUNDS
@@ -3220,8 +3278,10 @@ def hpks_stern_ring_sign(msg, e_int: int, j: int, ring_keys: list,
                         _ring_h(_RING_T_C2, s2, ring.venc(v))))
         states.append((r, y, pi_seed, s1, s2, u, v))
     D = _ring_digest(ring, rounds, msg32, commits)
-    out = bytearray(D)
-    for b, c, (r, y, pi_seed, s1, s2, u, v) in zip(_ring_challenges(D, rounds), commits, states):
+    grind = _stern_grind(D)                                   # TODO #500
+    out = bytearray(D) + grind.to_bytes(4, 'big')
+    for b, c, (r, y, pi_seed, s1, s2, u, v) in zip(
+            _ring_challenges(_stern_grind_seed(D, grind), rounds), commits, states):
         if b == 0:
             out += c[0] + s1 + s2 + ring.venc(u) + ring.venc(v)
         elif b == 1:
@@ -3242,13 +3302,16 @@ def hpks_stern_ring_verify(msg, sig: bytes, ring_keys: list, n: int = None,
         ring = _Ring(ring_keys, n)
     except ValueError:
         return False
-    if not 1 <= rounds <= 0xFFFF or not isinstance(sig, (bytes, bytearray)) or len(sig) < 32:
+    if not 1 <= rounds <= 0xFFFF or not isinstance(sig, (bytes, bytearray)) or len(sig) < 36:
         return False
     D = bytes(sig[:32])
-    if len(sig) != hpks_stern_ring_sig_len(D, ring.k, n, rounds):
+    grind = int.from_bytes(sig[32:36], 'big')
+    if not _stern_grind_ok(D, grind):                         # TODO #500: the work first
         return False
-    vl, pos, commits = ring.vlen(), 32, []
-    for b in _ring_challenges(D, rounds):
+    if len(sig) != hpks_stern_ring_sig_len(D, grind, ring.k, n, rounds):
+        return False
+    vl, pos, commits = ring.vlen(), 36, []
+    for b in _ring_challenges(_stern_grind_seed(D, grind), rounds):
         unopened = bytes(sig[pos:pos + 32])
         a, c = bytes(sig[pos + 32:pos + 64]), bytes(sig[pos + 64:pos + 96])
         pos += 96
@@ -6552,7 +6615,10 @@ def main():
     fake_commits = [(fake_c1, fake_c2, fake_c3)] * fake_rounds
     fake_challenges = [0] * fake_rounds
     fake_responses  = [(fake_pi_seed, fake_y)] * fake_rounds
-    eve_sf_sig = (fake_commits, fake_challenges, fake_responses)
+    # She can do the grinding work (TODO #500) -- it costs 2^8 hashes -- so the
+    # refusal below comes from the challenges, not from the counter.
+    _eve_st = _stern_hash(KEYBITS, decoy, *[c for tr in fake_commits for c in tr])
+    eve_sf_sig = (fake_commits, fake_challenges, fake_responses, _stern_grind(_eve_st.bytes))
     if hpks_stern_f_verify(decoy, eve_sf_sig, sf_seed, sf_syn):
         print("[FAIL] Eve forged HPKS-Stern-F (Eve wins)!")
     else:

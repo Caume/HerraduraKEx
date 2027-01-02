@@ -1481,6 +1481,7 @@ public final class Codec {
         byte[] challenges = packChallenges(sig.challenges);
         byte[] responses = packSternPairs(sig.resp0, sig.resp1, rounds, n / 8);
         byte[] der = derSeq(derInt(BigInteger.valueOf(n), -1), derInt(BigInteger.valueOf(rounds), -1),
+                             derInt(BigInteger.valueOf(sig.grind), -1),           // TODO #500
                              derInt(commits), derInt(challenges), derInt(responses));
         return pemWrap(PEM_SIGNATURE, der);
     }
@@ -1496,20 +1497,36 @@ public final class Codec {
         if (!b.label.equals(PEM_SIGNATURE)) {
             throw new IllegalArgumentException("Expected " + PEM_SIGNATURE + ", got " + b.label);
         }
-        return decodeSternSigDer(b);
+        return decodeSternSigDer(b, "verify", "hpks-stern signature");
+    }
+
+    /** A Stern-F signature, ring signature or HCRED credential from before
+     *  v26.0.0 has one DER item fewer: no grinding counter (TODO #500). */
+    static String sternPreGrind(String cmd, String what) {
+        return cmd + ": this " + what + " was made before v26.0.0 and has no grinding counter "
+            + "(TODO #500); re-sign it with this release";
     }
 
     /** Shared DER body parser for {@link #decodeSternSig} and
-     * {@link #decodeHcredCredential} (identical wire shape, different label). */
-    private static SternSigDecoded decodeSternSigDer(PemBlock blk) {
+     * {@link #decodeHcredCredential} (identical wire shape, different label):
+     * SEQ(n, rounds, grind, commitments, challenges, responses). */
+    private static SternSigDecoded decodeSternSigDer(PemBlock blk, String cmd, String what) {
         List<BigInteger> ints = derParseSeq(blk);
+        if (ints.size() == 5) throw new IllegalArgumentException(sternPreGrind(cmd, what));
+        if (ints.size() != 6)
+            throw new IllegalArgumentException("malformed PEM '" + blk.label + "': " + ints.size()
+                + " DER items, expected 6");
         int nbits = boundedSternN(ints.get(0), "verify");
         int rounds = bounded(ints.get(1), 1, SDF_MAX_ROUNDS, "round count", "verify");
+        BigInteger gv = ints.get(2);
+        if (gv.signum() < 0 || gv.bitLength() > 32)
+            throw new IllegalArgumentException("verify: grinding counter is " + gv + " (expected 0..4294967295)");
+        long grind = gv.longValueExact();
         int nbytes = nbits / 8;
         int cb = commitBytes(nbits);
-        byte[] commits = toFixedBytes(ints.get(2), 3 * rounds * cb);
-        byte[] challenges = toFixedBytes(ints.get(3), (rounds + 3) / 4);
-        byte[] responses = toFixedBytes(ints.get(4), 2 * rounds * nbytes);
+        byte[] commits = toFixedBytes(ints.get(3), 3 * rounds * cb);
+        byte[] challenges = toFixedBytes(ints.get(4), (rounds + 3) / 4);
+        byte[] responses = toFixedBytes(ints.get(5), 2 * rounds * nbytes);
 
         BigInteger[] c0 = new BigInteger[rounds], c1 = new BigInteger[rounds], c2 = new BigInteger[rounds];
         for (int i = 0; i < rounds; i++) {
@@ -1523,7 +1540,7 @@ public final class Codec {
             resp0[i] = new BigInteger(1, slice(responses, (2 * i) * nbytes, nbytes));
             resp1[i] = new BigInteger(1, slice(responses, (2 * i + 1) * nbytes, nbytes));
         }
-        return new SternSigDecoded(nbits, new Stern.SternSignature(c0, c1, c2, ch, resp0, resp1));
+        return new SternSigDecoded(nbits, new Stern.SternSignature(c0, c1, c2, ch, resp0, resp1, grind));
     }
 
     private static byte[] packSternTriples(BigInteger[] a, BigInteger[] b, BigInteger[] c, int rounds, int nbytes) {
@@ -2171,7 +2188,7 @@ public final class Codec {
     }
 
     /** Same DER shape as {@link #encodeSternSig}/{@link #decodeSternSig}
-     * (SEQUENCE(n, rounds, commits, challenges, responses)), just under
+     * (SEQUENCE(n, rounds, grind, commits, challenges, responses)), just under
      * the HCRED CREDENTIAL label — the issuer credential is literally an
      * HPKS-Stern-F signature over the credential statement. */
     public static String encodeHcredCredential(Stern.SternSignature sig) { return encodeHcredCredential(sig, Herradura.N); }
@@ -2183,6 +2200,7 @@ public final class Codec {
         byte[] challenges = packChallenges(sig.challenges);
         byte[] responses = packSternPairs(sig.resp0, sig.resp1, rounds, n / 8);
         byte[] der = derSeq(derInt(BigInteger.valueOf(n), -1), derInt(BigInteger.valueOf(rounds), -1),
+                             derInt(BigInteger.valueOf(sig.grind), -1),           // TODO #500
                              derInt(commits), derInt(challenges), derInt(responses));
         return pemWrap(PEM_HCRED_CRED, der);
     }
@@ -2192,7 +2210,7 @@ public final class Codec {
         if (!b.label.equals(PEM_HCRED_CRED)) {
             throw new IllegalArgumentException("Expected " + PEM_HCRED_CRED + ", got " + b.label);
         }
-        return decodeSternSigDer(b);
+        return decodeSternSigDer(b, "cred-verify", "HCRED credential");
     }
 
     private static byte[] outsToBytes(Hcred.Outputs outs) {
@@ -2487,7 +2505,8 @@ public final class Codec {
 
     // -----------------------------------------------------------------
     // HPKS-Ring (TODO #415): PEM "HERRADURA HPKS-RING-V2 SIGNATURE" =
-    // SEQ(n, k, rounds, D, blob) -- D the 32-byte transcript digest, blob the
+    // SEQ(n, k, rounds, D, grind, blob) -- D the 32-byte transcript digest,
+    // grind the 32-bit grinding counter (TODO #500), blob the
     // rest of SternRing's signature, minimal DER, its exact length fixed by the
     // challenges D derives.  Byte-for-byte with herradura_cli.py's _pack_ring_sig.
     // -----------------------------------------------------------------
@@ -2500,7 +2519,8 @@ public final class Codec {
         byte[] der = derSeq(derInt(BigInteger.valueOf(n), -1), derInt(BigInteger.valueOf(k), -1),
                             derInt(BigInteger.valueOf(rounds), -1),
                             derInt(Arrays.copyOfRange(sig, 0, 32)),
-                            derInt(new BigInteger(1, Arrays.copyOfRange(sig, 32, sig.length)), -1));
+                            derInt(BigInteger.valueOf(SternRing.be32(sig, 32)), -1),   // TODO #500
+                            derInt(new BigInteger(1, Arrays.copyOfRange(sig, 36, sig.length)), -1));
         return pemWrap(PEM_HPKS_RING_SIG, der);
     }
 
@@ -2521,15 +2541,18 @@ public final class Codec {
             throw new IllegalArgumentException("Expected " + PEM_HPKS_RING_SIG + ", got " + b.label);
         }
         List<BigInteger> ints = derParseSeq(b);
+        if (ints.size() == 5) throw new IllegalArgumentException(sternPreGrind("verify", "HPKS-Ring signature"));
         int n = boundedSternN(ints.get(0), "verify");
         int k = bounded(ints.get(1), 1, RING_MAX_K, "ring member count", "verify");
         int rounds = bounded(ints.get(2), 1, SDF_MAX_ROUNDS, "round count", "verify");
         byte[] d = fitBytes(ints.get(3), 32, "digest", "verify");
-        int blen = SternRing.sigLen(d, k, n, rounds) - 32;
-        byte[] body = fitBytes(ints.get(4), blen, "signature body", "verify");
-        byte[] sig = new byte[32 + blen];
+        byte[] g = fitBytes(ints.get(4), 4, "grinding counter", "verify");
+        int blen = SternRing.sigLen(d, SternRing.be32(g, 0), k, n, rounds) - 36;
+        byte[] body = fitBytes(ints.get(5), blen, "signature body", "verify");
+        byte[] sig = new byte[36 + blen];
         System.arraycopy(d, 0, sig, 0, 32);
-        System.arraycopy(body, 0, sig, 32, blen);
+        System.arraycopy(g, 0, sig, 32, 4);
+        System.arraycopy(body, 0, sig, 36, blen);
         return new RingSigDecoded(sig, n, k, rounds);
     }
 

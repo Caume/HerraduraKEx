@@ -1187,7 +1187,7 @@ ba_rand(&msg, urnd);
 
 /* The round count is per-signature, not per-build (TODO #236): allocate for
  * the count you want, and pass SDF_ROUNDS for the build default.  Use
- * SDF_PRODUCTION_ROUNDS (219) for 128-bit Fiat-Shamir soundness.  A verifier
+ * SDF_PRODUCTION_ROUNDS (206, with 8 bits of grinding) for 128-bit Fiat-Shamir soundness.  A verifier
  * takes the count from sig->rounds, so it need not have been built with the
  * same SDF_ROUNDS as the signer. */
 stern_sig_alloc(&sig, SDF_ROUNDS);

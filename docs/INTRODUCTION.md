@@ -1162,8 +1162,10 @@ take one thing from this section, take that the weight check is the scheme.
 Each round, a cheating prover survives with probability 2/3 — it can anticipate two
 of the three challenges, never all three.  After 32 rounds (the suite library's demo default)
 the probability a cheater passes every check is (2/3)^32 ≈ 5.6 × 10^{-6}, which is far
-from negligible: reaching 128-bit soundness takes 219 rounds, which is the CLIs' default and the
-floor every CLI verifier enforces unless given `--min-rounds` (TODO #364).  Note the surviving probability is 2/3 per round, not 1/3
+from negligible: reaching 128-bit soundness takes 206 rounds, which is the CLIs' default and the
+floor every CLI verifier enforces unless given `--min-rounds` (TODO #364).  That count
+assumes the 8 bits of grinding the signature carries (TODO #500): each challenge vector a
+forger tries costs 2^8 hashes first, so the rounds owe 120 bits, not 128.  Without it, 219.  Note the surviving probability is 2/3 per round, not 1/3
 — see the (2/3)^R bound in the ZKBoo section below.
 
 **Fiat-Shamir Stern (HPKS-Stern-F):** Replace the verifier's random challenge b with

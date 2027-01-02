@@ -2886,7 +2886,7 @@ func testSternWitnessBinding() {
 	if rerr == nil {
 		vlen := k*(n/8) + (k+7)/8
 		un := [][]byte{rsig[:32]}
-		pos := 32
+		pos := 36 // D, then the grinding counter (TODO #500)
 		for _, b := range HpksSternRingChallenges(rsig, rounds) {
 			un = append(un, rsig[pos:pos+32])
 			if b == 0 {

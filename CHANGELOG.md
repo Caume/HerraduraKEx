@@ -2,6 +2,37 @@
 
 All notable changes to the Herradura Cryptographic Suite are documented here.
 
+## [26.0.0] - 2027-01-01
+
+### Changed — TODO #500: Stern-F, HPKS-Ring and HCRED credentials grind 8 bits (BREAKING, wire format)
+
+TODO #496 showed that grinding the Fiat-Shamir challenge adds w bits against a forger,
+provided the counter feeds the challenges.  It is adopted at w = 8 for `hpks-stern`
+(short form and `--level 128`), `hpks-ring` and the HCRED credential, in all four ports
+(SPEC.md §11, §11.1, §11.2; `MIGRATING.md` section 69):
+
+- `work(S, g) = HFSCX-256-DS(0x35, 0x00 ‖ S ‖ g)` must have 8 zero top bits, and the
+  challenge chain starts from `seed(S, g) = HFSCX-256-DS(0x35, 0x01 ‖ S ‖ g)`; the signer
+  takes the smallest 32-bit counter, the verifier checks the work first.
+- The rounds now owe 120 bits: `SDF_PRODUCTION_ROUNDS`, the CLIs' signing default and
+  the verifiers' default `--min-rounds` for these three artifacts go from 219 to 206.
+  A short-form PEM shrinks from 47,519 to 44,702 bytes; signing costs about 3.8 ms more
+  in C.
+- The counter travels in the signature, after the round count (or after D, in a ring
+  signature).  A pre-v26 signature or credential is refused by name in every CLI.
+- Not changed: `nl-zkboo` / `nl-zkbpp` and the HCRED presentation proof (219), and the
+  32-bit assembly and Arduino demos.
+
+Tests: all four CLIs sign and verify one another's short-form, long-form and ring
+signatures and HCRED credentials (a 4x4 matrix).  `tests/cli/test_round_floor.sh` now checks
+the floor's boundary (205 rounds refused, 206 accepted), that each signer takes the smallest
+working counter, and that every CLI refuses a pre-v26 signature, ring signature and
+credential by name.  `KAT/operation_replay.json` pins the counter of the short- and long-form rows and
+every byte of the two ring rows, checked by the C, Go and Java consumers (a wrong pinned
+counter fails).  `stern_grinding_model.py` now tests the shipped grinding, including that
+a different counter that passes the work is refused; `stern_f_multiround_fs.py` and
+`stern_f_round_count_resolution.py` measure the chain at 206 rounds.
+
 ## [25.4.6] - 2027-01-01
 
 ### Research — TODO #496: does grinding the Fiat–Shamir challenge add w bits? Measured

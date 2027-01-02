@@ -2750,7 +2750,8 @@ const (
 	SdfNRows            = 256 / 2  // 128 parity-check rows
 	SdfT                = 256 / 16 // 16 error weight
 	SdfRounds           = 32       // ZKP rounds (soundness (2/3)^32; demo only)
-	SdfProductionRounds = 219      // rounds required for 128-bit soundness
+	SdfProductionRounds = 206      // rounds for 128-bit soundness with SternGrindBits of grinding (TODO #500; 219 before)
+	SternGrindBits      = 8        // bits of grinding on the Fiat-Shamir challenge (TODO #500)
 	// SdfMaxRounds bounds a round count decoded from a PEM, mirroring
 	// herradura.h's SDF_MAX_ROUNDS (TODO #236, #240).  A hostile signature must
 	// not be able to name 2^31 rounds and have the reader allocate for it.
@@ -2942,7 +2943,56 @@ func SternFKeygen(n int) (*BitArray, *BitArray, *big.Int) {
 	return seed, e, SternSyndrome(seed, e)
 }
 
-func sternFsChallenges(rounds int, msg *BitArray, c0, c1, c2 []*BitArray) []int {
+// Grinding the Fiat-Shamir challenge (TODO #500, v26.0.0; SPEC.md §11).  The
+// challenge seed S (the short form's N-bit chSt, the long form's 256-bit state,
+// the ring's D) is not used directly: the signer takes the smallest 32-bit
+// counter g whose work hash has its top SternGrindBits bits zero, and the
+// challenges come from the seed hash of (S, g):
+//
+//	work(S, g) = HFSCX-256-DS(0x35, 0x00 || S || g_be32)
+//	seed(S, g) = HFSCX-256-DS(0x35, 0x01 || S || g_be32)
+const sternGrindDS = 0x35
+
+func sternGrindHash(which byte, S []byte, g uint32) []byte {
+	buf := make([]byte, 0, 1+len(S)+4)
+	buf = append(buf, which)
+	buf = append(buf, S...)
+	buf = append(buf, byte(g>>24), byte(g>>16), byte(g>>8), byte(g))
+	return Hfscx256DS(sternGrindDS, buf, nil)
+}
+
+// SternGrindOK reports whether g's work hash over S has its top SternGrindBits bits zero.
+func SternGrindOK(S []byte, g uint32) bool {
+	d := sternGrindHash(0x00, S, g)
+	w := SternGrindBits
+	i := 0
+	for ; w >= 8; i, w = i+1, w-8 {
+		if d[i] != 0 {
+			return false
+		}
+	}
+	return w == 0 || d[i]>>uint(8-w) == 0
+}
+
+// SternGrindSeed is the 256-bit challenge seed for (S, g).
+func SternGrindSeed(S []byte, g uint32) []byte { return sternGrindHash(0x01, S, g) }
+
+// SternGrind is the signer's search: the smallest counter g with SternGrindOK(S, g).
+func SternGrind(S []byte) uint32 {
+	var g uint32
+	for !SternGrindOK(S, g) {
+		if g == 0xFFFFFFFF {
+			log.Fatalf("Stern grinding: no counter below 2^32")
+		}
+		g++
+	}
+	return g
+}
+
+// sternFsChallenges derives the challenges; with search it grinds and stores
+// the counter in *grind, otherwise it checks *grind's work first (ok false if
+// that fails).
+func sternFsChallenges(rounds int, msg *BitArray, c0, c1, c2 []*BitArray, grind *uint32, search bool) ([]int, bool) {
 	n := msg.Size()
 	// chSt = SternHash(0, msg, c0[0], c1[0], c2[0], ...) (TODO #348)
 	flat := []*BitArray{msg}
@@ -2950,13 +3000,20 @@ func sternFsChallenges(rounds int, msg *BitArray, c0, c1, c2 []*BitArray) []int 
 		flat = append(flat, c0[i], c1[i], c2[i])
 	}
 	chSt := SternHash(0, flat...)
+	S := chSt.Bytes()
+	if search {
+		*grind = SternGrind(S)
+	} else if !SternGrindOK(S, *grind) {
+		return nil, false
+	}
+	chSt = NewBitArray(n, new(big.Int).SetBytes(SternGrindSeed(S, *grind)[:n/8]))
 	chals := make([]int, rounds)
 	for i := 0; i < rounds; i++ {
 		idxBA := NewBitArray(n, big.NewInt(int64(i))) // whole round index (TODO #390)
 		chSt = NlFscxV1(chSt, idxBA)
 		chals[i] = int(uint32(chSt.LowUint64()) % 3)
 	}
-	return chals
+	return chals, true
 }
 
 // SternRound holds one round of a Stern ZKP signature.
@@ -2969,6 +3026,7 @@ type SternRound struct {
 // SternSig is a Fiat-Shamir Stern signature.
 type SternSig struct {
 	Rounds []SternRound
+	Grind  uint32 // the grinding counter (TODO #500)
 }
 
 // HpksSternFSign produces a Stern-F signature over msg using secret (e, seed).
@@ -3008,7 +3066,7 @@ func HpksSternFSign(msg, e, seed *BitArray, rounds int) *SternSig {
 		c1s[i] = c1
 		c2s[i] = c2
 	}
-	chals := sternFsChallenges(rounds, msg, c0s, c1s, c2s)
+	chals, _ := sternFsChallenges(rounds, msg, c0s, c1s, c2s, &sig.Grind, true)
 	for i := 0; i < rounds; i++ {
 		bv := chals[i]
 		sig.Rounds[i].B = bv
@@ -3041,7 +3099,11 @@ func HpksSternFVerify(msg *BitArray, sig *SternSig, seed *BitArray, syndrome *bi
 		c1s[i] = r.C1
 		c2s[i] = r.C2
 	}
-	chals := sternFsChallenges(rounds, msg, c0s, c1s, c2s)
+	grind := sig.Grind
+	chals, ok := sternFsChallenges(rounds, msg, c0s, c1s, c2s, &grind, false)
+	if !ok {
+		return false // the grinding work first (TODO #500)
+	}
 	for i, r := range sig.Rounds {
 		if chals[i] != r.B {
 			return false
@@ -3259,6 +3321,7 @@ type SternLRound struct {
 // SternLSig is a long-form Fiat-Shamir Stern signature.
 type SternLSig struct {
 	Rounds []SternLRound
+	Grind  uint32 // the grinding counter (TODO #500)
 }
 
 type sternLSecrets struct{ r, y, pi, sr, sy []byte }
@@ -3344,6 +3407,8 @@ func HpksSternLSign(msg *BitArray, e, seed []byte, rounds int) *SternLSig {
 		sig.Rounds[i], sec[i] = sternLCommit(H, e, r, pi, n)
 	}
 	st := sternLFsState(msg, sig.Rounds)
+	sig.Grind = SternGrind(st.Bytes()) // TODO #500
+	st = NewBitArray(sternLW, new(big.Int).SetBytes(SternGrindSeed(st.Bytes(), sig.Grind)))
 	for i := range sig.Rounds {
 		st, sig.Rounds[i].B = sternLNextChallenge(st, i)
 		sternLRespond(&sig.Rounds[i], sec[i])
@@ -3358,6 +3423,10 @@ func HpksSternLVerify(msg *BitArray, sig *SternLSig, seed, syndrome []byte) bool
 	}
 	n := len(seed) * 8
 	st := sternLFsState(msg, sig.Rounds)
+	if !SternGrindOK(st.Bytes(), sig.Grind) { // TODO #500: the work first
+		return false
+	}
+	st = NewBitArray(sternLW, new(big.Int).SetBytes(SternGrindSeed(st.Bytes(), sig.Grind)))
 	for i, r := range sig.Rounds {
 		var b int
 		st, b = sternLNextChallenge(st, i)
@@ -3604,15 +3673,28 @@ func (R *sternRing) digest(rounds int, msg []byte, commits []byte) []byte {
 	return ringH(ringTCh, hdr, msg, R.enc, commits)
 }
 
-// HpksSternRingChallenges is the challenge trit of each round, from the
-// signature's digest D (the first 32 bytes).
-func HpksSternRingChallenges(D []byte, rounds int) []int { return ringChallenges(D[:32], rounds) }
+func ringBE32(p []byte) uint32 {
+	return uint32(p[0])<<24 | uint32(p[1])<<16 | uint32(p[2])<<8 | uint32(p[3])
+}
 
-// HpksSternRingSigLen is the byte length of a ring signature with digest D.
-func HpksSternRingSigLen(D []byte, k, n, rounds int) int {
+// ringChallengesG: the expander runs over seed(D, g), not D (TODO #500).
+func ringChallengesG(D []byte, g uint32, rounds int) []int {
+	return ringChallenges(SternGrindSeed(D, g), rounds)
+}
+
+// HpksSternRingChallenges is the challenge trit of each round, from the
+// signature's digest D and grinding counter (its first 36 bytes).
+func HpksSternRingChallenges(sig []byte, rounds int) []int {
+	return ringChallengesG(sig[:32], ringBE32(sig[32:36]), rounds)
+}
+
+// HpksSternRingSigLen is the byte length of a ring signature with digest D and
+// grinding counter g: D, the 4-byte counter, then per round the unopened
+// commitment and the opening.
+func HpksSternRingSigLen(D []byte, g uint32, k, n, rounds int) int {
 	vlen := k*(n/8) + (k+7)/8
-	l := 32
-	for _, b := range ringChallenges(D, rounds) {
+	l := 36
+	for _, b := range ringChallengesG(D, g, rounds) {
 		if b == 0 {
 			l += 96 + 2*vlen
 		} else {
@@ -3624,7 +3706,7 @@ func HpksSternRingSigLen(D []byte, k, n, rounds int) int {
 
 // HpksSternRingSign ring-signs the 32-byte msg as ring[j] (secret e, n/8 bytes);
 // the ring may be in any order.  The signature is D, then per round the
-// unopened commitment and the opening.
+// unopened commitment and the opening (after D, the 4-byte grinding counter).
 func HpksSternRingSign(msg, e []byte, j int, ring []RingMember, n, rounds int) ([]byte, error) {
 	if len(msg) != 32 {
 		return nil, fmt.Errorf("hpks-ring: the message is a 256-bit digest")
@@ -3673,8 +3755,10 @@ func HpksSternRingSign(msg, e []byte, j int, ring []RingMember, n, rounds int) (
 		states[i] = s
 	}
 	D := R.digest(rounds, msg, commits)
+	g := SternGrind(D) // TODO #500
 	sig := append([]byte{}, D...)
-	for i, b := range ringChallenges(D, rounds) {
+	sig = append(sig, byte(g>>24), byte(g>>16), byte(g>>8), byte(g))
+	for i, b := range ringChallengesG(D, g, rounds) {
 		s, c := states[i], commits[96*i:96*i+96]
 		switch b {
 		case 0:
@@ -3692,20 +3776,23 @@ func HpksSternRingSign(msg, e []byte, j int, ring []RingMember, n, rounds int) (
 // HpksSternRingVerify reports whether sig is a ring signature on the 32-byte
 // msg by some member of ring (any order) at width n and this round count.
 func HpksSternRingVerify(msg, sig []byte, ring []RingMember, n, rounds int) bool {
-	if len(msg) != 32 || rounds < 1 || rounds > 0xFFFF || len(sig) < 32 {
+	if len(msg) != 32 || rounds < 1 || rounds > 0xFFFF || len(sig) < 36 {
+		return false
+	}
+	D, g := sig[:32], ringBE32(sig[32:36])
+	if !SternGrindOK(D, g) { // TODO #500: the work first
 		return false
 	}
 	R, err := newSternRing(ring, n)
 	if err != nil {
 		return false
 	}
-	D := sig[:32]
-	if len(sig) != HpksSternRingSigLen(D, R.k, n, rounds) {
+	if len(sig) != HpksSternRingSigLen(D, g, R.k, n, rounds) {
 		return false
 	}
-	vl, pos := R.vlen, 32
+	vl, pos := R.vlen, 36
 	commits := make([]byte, 0, 96*rounds)
-	for _, b := range ringChallenges(D, rounds) {
+	for _, b := range ringChallengesG(D, g, rounds) {
 		un, a, c, w := sig[pos:pos+32], sig[pos+32:pos+64], sig[pos+64:pos+96], sig[pos+96:pos+96+vl]
 		if b == 0 {
 			w2 := sig[pos+96+vl : pos+96+2*vl]

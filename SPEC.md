@@ -833,10 +833,35 @@ its own document rather than a condensed section here; see
 `SecurityProofs-7.md` for the accompanying Σ-protocol/ZKBoo analysis.
 One step is stated here because the four CLIs once disagreed on it
 (TODO #390): the Fiat-Shamir challenges of hpks-stern and the
-HCRED credential signature are derived from `ch_st = stern_hash(msg ‖
-commitments)` by `ch_st = nl_fscx_v1(ch_st, i)` for round `i = 0, 1, …`,
-where `i` is the WHOLE round index as an n-bit integer (not its low byte),
-and round `i`'s challenge is `(ch_st mod 2^32) mod 3`.
+HCRED credential signature are derived from `ch_st` by
+`ch_st = nl_fscx_v1(ch_st, i)` for round `i = 0, 1, …`, where `i` is the
+WHOLE round index as an n-bit integer (not its low byte), and round `i`'s
+challenge is `(ch_st mod 2^32) mod 3`.
+
+**Grinding (TODO #500, v26.0.0).** The chain does not start at
+`S = stern_hash(msg ‖ commitments)` itself. With `w = 8` and `g` a 32-bit
+counter, big-endian:
+
+- `work(S, g) = HFSCX-256-DS(0x35, 0x00 ‖ S ‖ g)` and
+  `seed(S, g) = HFSCX-256-DS(0x35, 0x01 ‖ S ‖ g)`, where `S` is n/8 octets;
+- the signer takes the SMALLEST `g` whose `work(S, g)` has its top `w` bits
+  zero, and the chain starts at `ch_st` = the high n bits of `seed(S, g)`;
+- the verifier checks `work(S, g)` first and refuses the signature if its
+  top `w` bits are not zero; a larger counter that also passes is accepted,
+  as the check has no way to tell.
+
+Each challenge vector a forger tries costs 2^w work hashes, so the rounds
+have to supply 128 − w bits: `SDF_PRODUCTION_ROUNDS` = ⌈120 / log2(3/2)⌉ =
+206 (219 before, with no grinding), and every CLI verifier's default
+`--min-rounds` for hpks-stern, hpks-ring and the HCRED credential is 206.
+`SecurityProofsCode/stern_grinding_model.py` checks that the counter has to
+feed the challenges for grinding to add anything. The signature carries
+`g` after the round count: `SEQ(n, rounds, g, commitments, challenges,
+responses)`, in the `HERRADURA SIGNATURE` and `HERRADURA HCRED CREDENTIAL`
+PEMs alike. One with the pre-v26 layout (5 items, no `g`) is refused by name
+in every CLI. The ZKP-NL signatures (`nl-zkboo`, `nl-zkbpp`) and the HCRED
+presentation proof do not grind and keep 219, and neither do the 32-bit
+assembly and Arduino demos.
 
 ### 11.1 The long form: N = 2304, the 128-bit set (TODO #382)
 
@@ -864,17 +889,18 @@ responses, weight check and ds tags); these rules apply above N = 256:
   `k = H_5(π-seed)`: state `k`, key `ROL(k, 32)`, eight 32-bit draws per
   state, `j = (v · (i + 1)) >> 32`.
 - **Message and challenges.** The signed message is 256 bits (the whole
-  HFSCX-256 pre-hash, or the input's first 32 octets). `ch_st =
-  H_0(msg ‖ c0_0 ‖ c1_0 ‖ c2_0 ‖ …)` and advances by `nl_fscx_v1(ch_st, i)`
-  at 256 bits, exactly as above.
+  HFSCX-256 pre-hash, or the input's first 32 octets). `S =
+  H_0(msg ‖ c0_0 ‖ c1_0 ‖ c2_0 ‖ …)`, 32 octets; the grinding above runs over
+  it, `ch_st` is all 256 bits of `seed(S, g)`, and it advances by
+  `nl_fscx_v1(ch_st, i)` at 256 bits, exactly as above.
 - **Demo KEM (`hpke-stern`).** `K = H_4(seed, e′)`; the payload is one
   32-octet block, `E = fscx_revolve(P, K, 64)`.  Library only since v20.0.0
   (TODO #413): the CLI's ciphertext carried e′, so anyone holding it and the
   public key decrypted it, and `enc`/`dec --algo hpke-stern` are refused.
 - **Wire.** The short form's PEM layouts with `n = 2304`: keys
   `(e or syndrome, seed, n)`, each N/8 octets; a signature
-  `(n, rounds, commitments, challenges, responses)` with 3 × 32 commitment
-  octets and 2 × N/8 response octets a round (147,249 DER octets at 219
+  `(n, rounds, g, commitments, challenges, responses)` with 3 × 32 commitment
+  octets and 2 × N/8 response octets a round (138,514 DER octets at 206
   rounds).
 
 Random draws keep the short form's order (seed, then the error; per round
@@ -926,25 +952,28 @@ names and refuses them.
   with n, k and rounds as 2-octet integers, `msg` the 32-octet pre-hash (or the
   input's first 32 octets), and the ring in canonical order. Each round's
   challenge `b ∈ {0, 1, 2}` comes from the octets of
-  `H_6(D ‖ ctr)` for ctr = 0, 1, … (4 octets): an octet of 255 is skipped, and
+  `H_6(seed(D, g) ‖ ctr)` for ctr = 0, 1, … (4 octets), where `g` is §11's
+  grinding counter over `S = D` (TODO #500): an octet of 255 is skipped, and
   any other gives `b = octet mod 3`.
-- **Signature.** The signature is `D`, then per round the ONE unopened
-  commitment and the opening:
+- **Signature.** The signature is `D`, the 4-octet counter `g`, then per
+  round the ONE unopened commitment and the opening:
   - `b = 0`: `c0 ‖ salt1 ‖ salt2 ‖ Π(r) ‖ Π(y)`, and `Π(r) ⊕ Π(y)` must lie in `S`;
   - `b = 1`: `c2 ‖ π-seed ‖ salt1 ‖ r`;
   - `b = 2`: `c1 ‖ π-seed ‖ salt2 ‖ y`.
 
   The verifier rebuilds the two opened commitments of every round, from
   `H~ w` and `Π(w)` for the revealed `w`, then recomputes D and compares it.
-  The length is fixed by the challenges: 32 + Σ (96 + vector or two vectors).
-- **Wire.** PEM `HERRADURA HPKS-RING-V2 SIGNATURE`, `SEQ(n, k, rounds, D, body)`.
-  D is a fixed 32 octets; the body is the rest, minimal DER. The verifier
-  refuses `rounds` below `--min-rounds` (219 by default).
+  The verifier checks `work(D, g)` before anything else. The length is fixed
+  by the challenges: 36 + Σ (96 + vector or two vectors).
+- **Wire.** PEM `HERRADURA HPKS-RING-V2 SIGNATURE`, `SEQ(n, k, rounds, D, g, body)`.
+  D is a fixed 32 octets and `g` 4; the body is the rest, minimal DER. One
+  with the pre-v26 five items is refused by name. The verifier refuses
+  `rounds` below `--min-rounds` (206 by default).
 
 Soundness: three valid openings of one commitment give `r ⊕ y ∈ S` with
 `H~ (r ⊕ y) = 0`, which is a member's key, or else a hash collision. So a
 forger answers at most two of the three challenges per round:
-(2/3)^219 < 2^-128. Anonymity: each opening is uniform whoever signed, and the
+(2/3)^206 · 2^-8 < 2^-128. Anonymity: each opening is uniform whoever signed, and the
 salts keep `c1` and `c2` hiding even from someone who holds every member's key
 (`c0` is hidden by the unopened 256-bit `π-seed`). `KAT/operation_replay.json`
 pins whole signatures at N = 256 and N = 2304 in all four ports.

@@ -9,7 +9,7 @@
 #   keys        genpkey --level 128 in every CLI; every CLI's pkey --pubout of
 #               every key is byte-identical, and --text agrees (level 128)
 #   hpks-stern  every CLI signs, every CLI verifies (4x4), at a reduced round
-#               count; one 219-round C signature verified at the default floor
+#               count; one 206-round C signature verified at the default floor
 #   hpks-ring   a two-member ring, 4x4
 #   hpke-stern  every CLI refuses enc --algo hpke-stern (retired by TODO #413)
 #   warning     the stderr warning names the key's own N, never sends an N = 2304
@@ -170,7 +170,8 @@ for s in "${LANGS[@]}"; do
     ${CLI[$s]} sign --algo hpks-stern --key "$TMP/k_$s.pem" --in "$TMP/msg.bin" \
         --rounds $R --out "$TMP/s_$s.pem" 2>/dev/null || fail "hpks-stern sign ($s)"
 done
-# The layout, read off the DER: item 2 is rounds x 3 x 32 bytes, item 4 rounds x 2 x N/8.
+# The layout, read off the DER: item 3 is rounds x 3 x 32 bytes, item 5 rounds x 2 x N/8
+# (item 2 is the grinding counter, TODO #500).
 # TODO #432: each is a DER INTEGER, kept in its shortest form, so a field whose random
 # bytes start with 0x00 encodes one byte short (1 signature in 256 per field).  Check
 # the VALUE instead: it fits in the expected E bytes and needs more than E - 16 of them.
@@ -189,7 +190,7 @@ assert not fits((1 << (8 * (e - 16))) - 1, e), "a value 16 bytes short accepted"
 label, der = H._read_pem(sys.argv[2])
 vals = H._codec_mod.der_parse_seq(der, label)
 r = int(sys.argv[3])
-ok = fits(vals[2], r * 96) and fits(vals[4], r * 2 * 288)
+ok = len(vals) == 6 and fits(vals[3], r * 96) and fits(vals[5], r * 2 * 288)   # TODO #500: item 2 is grind
 print("ok" if ok else H._codec_mod.der_scan(der, label))
 PYEOF
 )
@@ -207,10 +208,10 @@ python3 - "$ROOT" "$TMP/s_go.pem" "$TMP/s_bad.pem" <<'PYEOF'
 import os, sys
 sys.path.insert(0, os.path.join(sys.argv[1], "src/python"))
 import herradura_cli as H
-commits, chals, resps, n = H._unpack_stern_sig(sys.argv[2])
+commits, chals, resps, grind, n = H._unpack_stern_sig(sys.argv[2])
 a, v = resps[-1]
 resps[-1] = (a, v ^ 1)            # one bit of the last response
-open(sys.argv[3], "w").write(H._pack_stern_sig((commits, chals, resps), n))
+open(sys.argv[3], "w").write(H._pack_stern_sig((commits, chals, resps, grind), n))
 PYEOF
 ${CLI[c]} genpkey --algo hpks-stern --bits 256 --out "$TMP/k256.pem" 2>/dev/null
 ${CLI[c]} sign --algo hpks-stern --key "$TMP/k256.pem" --in "$TMP/msg.bin" --rounds $R \
@@ -233,12 +234,12 @@ for v in "${LANGS[@]}"; do
     rejects "hpks-stern $R-round signature at the default floor ($v)" $V verify --algo hpks-stern \
         --pubkey "$TMP/k_go_pub.pem" --in "$TMP/msg.bin" --sig "$TMP/s_go.pem"
 done
-# The production count, at the default floor.
+# The production count (206, with 8 bits of grinding; TODO #500), at the default floor.
 ${CLI[c]} sign --algo hpks-stern --key "$TMP/k_c.pem" --in "$TMP/msg.bin" \
-    --out "$TMP/s219.pem" 2>/dev/null || fail "hpks-stern 219-round sign (c)"
+    --out "$TMP/s206.pem" 2>/dev/null || fail "hpks-stern 206-round sign (c)"
 for v in "${LANGS[@]}"; do
-    accepts "hpks-stern 219 rounds c->$v (default floor)" ${CLI[$v]} verify --algo hpks-stern \
-        --pubkey "$TMP/k_c_pub.pem" --in "$TMP/msg.bin" --sig "$TMP/s219.pem"
+    accepts "hpks-stern 206 rounds c->$v (default floor)" ${CLI[$v]} verify --algo hpks-stern \
+        --pubkey "$TMP/k_c_pub.pem" --in "$TMP/msg.bin" --sig "$TMP/s206.pem"
 done
 
 # ── hpks-ring ─────────────────────────────────────────────────────────────────

@@ -12,8 +12,8 @@ named tool prints.
 
 | count | value | emitted by |
 |---|---|---|
-| suite-internal primitive manifest | 245 | `spec/check_language_parity.py` (`PRIMITIVES`, four cells each) |
-| PARAMETERS table | 123 | `spec/check_language_parity.py` (TODO #278, four cells each) |
+| suite-internal primitive manifest | 250 | `spec/check_language_parity.py` (`PRIMITIVES`, four cells each) |
+| PARAMETERS table | 125 | `spec/check_language_parity.py` (TODO #278, four cells each) |
 | findings-gating analysis scripts | 143 | `SecurityProofsCode/run_findings_gates.py --list` (TODO #289) |
 | fresh-sampling findings gates | 40 | `SecurityProofsCode/run_findings_gates.py --list` (`SAMPLED_GATES`, TODO #300) |
 | nominal job false-failure rate | 5.7e-05 | `SecurityProofsCode/run_findings_gates.py --list` (per `analysis-findings` run, TODO #304, #358) |

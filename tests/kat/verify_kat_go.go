@@ -762,6 +762,12 @@ func verifyOperationReplay(v map[string]interface{}) int {
 					break
 				}
 			}
+			if uint32(expect["grind"].(float64)) != sig.Grind { // TODO #500
+				fmt.Printf("FAIL op %s: grinding counter is %d, vector says %v\n", name, sig.Grind, expect["grind"])
+				fails++
+			} else {
+				fmt.Println("PASS op " + name + " grinding counter")
+			}
 			if bad >= 0 {
 				fmt.Printf("FAIL op %s: challenge %d is %d, vector says %v\n",
 					name, bad, sig.Rounds[bad].B, chs[bad])
@@ -861,6 +867,7 @@ func verifyOperationReplay(v map[string]interface{}) int {
 			check("op "+name+" commitments", gc.String(), wc.String())
 			check("op "+name+" challenges", ge.String(), we.String())
 			check("op "+name+" responses", gr.String(), wr.String())
+			check("op "+name+" grinding counter", fmt.Sprint(sig.Grind), fmt.Sprint(int64(expect["grind"].(float64))))
 
 		case "hpks_stern_ring_sign", "hpks_stern_ring_sign_l":
 			// HPKS-Ring (TODO #415), at N = 256 and N = 2304: the whole

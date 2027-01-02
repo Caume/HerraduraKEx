@@ -1378,9 +1378,9 @@ public final class SelfTest {
             // TODO #415: the signature carries D and, per round, ONE unopened
             // commitment; all rounds + 1 must differ (fresh randomness).
             java.util.Set<String> seen = new java.util.HashSet<>();
-            int dups = 0, vlen = k * (Herradura.N / 8) + (k + 7) / 8, pos = 32;
+            int dups = 0, vlen = k * (Herradura.N / 8) + (k + 7) / 8, pos = 36;   // D, grind (TODO #500)
             seen.add(java.util.Arrays.toString(java.util.Arrays.copyOf(rsig, 32)));
-            for (int b : SternRing.challenges(rsig, rounds)) {
+            for (int b : SternRing.challengesG(rsig, SternRing.be32(rsig, 32), rounds)) {
                 if (!seen.add(java.util.Arrays.toString(java.util.Arrays.copyOfRange(rsig, pos, pos + 32)))) dups++;
                 pos += 96 + (b == 0 ? 2 * vlen : vlen);
             }

@@ -3183,3 +3183,42 @@ typed with a leading `herradura`.  The pip-installed command is still `herradura
 - **Every build output is in `bin/`** and `.gitignore` ignores `bin/*` (except the two
   launchers), so a stale binary from v24 in an old path is untracked, not ignored: delete
   it.
+
+## 69. Stern-F, HPKS-Ring and HCRED credential signatures grind 8 bits and sign at 206 rounds (v26.0.0)
+
+**A MAJOR bump: a signature format changes** (TODO #500).  The Fiat-Shamir challenge of
+`hpks-stern` (both the short form and `--level 128`), `hpks-ring` and the HCRED
+credential that `cred-issue` writes is now ground: the signer searches the smallest
+32-bit counter whose work hash has 8 zero top bits, the challenges are derived from a
+seed hash of that counter, and the verifier checks the work before anything else
+(SPEC.md §11).  Each challenge vector a forger tries then costs 2^8 hashes, so 206
+rounds reach the 128 bits that 219 reached before; signatures are 5.9% smaller.
+
+| | v25.4.6 | v26.0.0 |
+|---|---|---|
+| `HERRADURA SIGNATURE` (hpks-stern) | `SEQ(n, rounds, commitments, challenges, responses)` | `SEQ(n, rounds, grind, commitments, challenges, responses)` |
+| `HERRADURA HCRED CREDENTIAL` | the same five items | the same six items |
+| `HERRADURA HPKS-RING-V2 SIGNATURE` | `SEQ(n, k, rounds, D, body)` | `SEQ(n, k, rounds, D, grind, body)` |
+| `sign --algo hpks-stern` / `hpks-ring`, `cred-issue` default `--rounds` | 219 | 206 |
+| `verify` / `cred-verify` default `--min-rounds` for those three | 219 | 206 |
+| `SDF_PRODUCTION_ROUNDS` (and its ports' names) | 219 | 206 |
+
+**What breaks.**  A signature or credential written before v26.0.0 is refused, by
+name, by every CLI: `verify: this hpks-stern signature was made before v26.0.0 and
+has no grinding counter (TODO #500); re-sign it with this release` (and the same for
+an HPKS-Ring signature or, under `cred-verify`, an HCRED credential).  Re-sign with
+v26.0.0; keys are unchanged, so nothing else needs regenerating.  A signature made
+by v26.0.0 does not verify under v25, which reads the counter as the commitments.
+
+**Library callers.**  The Python `hpks_stern_f_sign` / `hpks_stern_l_sign` return
+`(commits, challenges, responses, grind)` and their verifiers want that 4-tuple;
+C's `SternSig` / `SternLSig` and Go's `SternSig` / `SternLSig` gain a `grind`
+field, Java's `Stern.SternSignature` a `grind` field and a constructor argument.
+A ring signature's bytes are `D ‖ grind (4 octets, big-endian) ‖ body`, so code
+that walked one from offset 32 starts at 36 and derives its challenges from
+`seed(D, grind)`.  Anything that signed at `SDF_PRODUCTION_ROUNDS` keeps working
+and now signs at 206.
+
+**Unchanged.**  `nl-zkboo` / `nl-zkbpp` signatures and the HCRED presentation proof
+(`cred-prove`) do not grind and keep their 219 floor; the 32-bit assembly and Arduino
+demos keep their 4-round signatures; no key format changes.

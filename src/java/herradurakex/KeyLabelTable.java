@@ -61,7 +61,7 @@ final class KeyLabelTable {
         {"HERRADURA CIPHERTEXT", "3", "6"},
         {"HERRADURA DIGEST", "1", "1"},
         {"HERRADURA ENCRYPTED PRIVATE KEY", "6", "6"},
-        {"HERRADURA HCRED CREDENTIAL", "5", "5"},
+        {"HERRADURA HCRED CREDENTIAL", "5", "6"},
         {"HERRADURA HDRBG STATE", "2", "2"},
         {"HERRADURA HKEX-GF PRIVATE KEY", "3", "3"},
         {"HERRADURA HKEX-GF PUBLIC KEY", "2", "2"},
@@ -85,7 +85,7 @@ final class KeyLabelTable {
         {"HERRADURA HPKS PUBLIC KEY", "2", "2"},
         {"HERRADURA HPKS-NL PRIVATE KEY", "3", "3"},
         {"HERRADURA HPKS-NL PUBLIC KEY", "2", "2"},
-        {"HERRADURA HPKS-RING-V2 SIGNATURE", "5", "5"},
+        {"HERRADURA HPKS-RING-V2 SIGNATURE", "5", "6"},
         {"HERRADURA HPKS-STERN PRIVATE KEY", "3", "3"},
         {"HERRADURA HPKS-STERN PUBLIC KEY", "3", "3"},
         {"HERRADURA HPKS-WOTS PRIVATE KEY", "2", "2"},
@@ -105,7 +105,7 @@ final class KeyLabelTable {
         {"HERRADURA OPRF PRIVATE KEY", "2", "2"},
         {"HERRADURA PAKE RECORD", "3", "3"},
         {"HERRADURA SESSION KEY", "2", "2"},
-        {"HERRADURA SIGNATURE", "4", "5"},
+        {"HERRADURA SIGNATURE", "4", "6"},
     };
 
     /** TODO #372 / #373: per DER-SEQUENCE label, each field's width cap
@@ -500,6 +500,21 @@ final class KeyLabelTable {
                 if (n > 4 && lz[4] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 4);
                 return null;
             }
+            if (n >= 6 && n <= 6) {
+                if (n > 0) { long c = 2L; if (L.applyAsInt(0) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 0, (long) L.applyAsInt(0), c); }
+                if (n > 1) { long c = 2L; if (L.applyAsInt(1) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 1, (long) L.applyAsInt(1), c); }
+                if (n > 2) { long c = 2L; if (L.applyAsInt(2) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 2, (long) L.applyAsInt(2), c); }
+                if (n > 3) { long c = 32L; if (L.applyAsInt(3) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 3, (long) L.applyAsInt(3), c); }
+                if (n > 4) { long c = 4L; if (L.applyAsInt(4) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 4, (long) L.applyAsInt(4), c); }
+                if (n > 5) { long c = F0.applyAsLong(2) * (96L + 2L * (F0.applyAsLong(1) * (F0.applyAsLong(0)/8L) + (F0.applyAsLong(1) + 7L)/8L)); if (L.applyAsInt(5) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 5, (long) L.applyAsInt(5), c); }
+                if (n > 0 && lz[0] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 0);
+                if (n > 1 && lz[1] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 1);
+                if (n > 2 && lz[2] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 2);
+                if (n > 3) { long c = 32L; if (!(ew[3] == c || (lz[3] == 2 && ew[3] + 1 == c) || (c == 0 && ew[3] == 1 && L.applyAsInt(3) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 3, (long) ew[3], c); }
+                if (n > 4 && lz[4] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 4);
+                if (n > 5 && lz[5] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 5);
+                return null;
+            }
             return null;
         case "HERRADURA OPRF PRIVATE KEY":
             if (n >= 2 && n <= 2) {
@@ -612,6 +627,21 @@ final class KeyLabelTable {
                 if (n > 2) { long c = F0.applyAsLong(1) * 3L * Math.min(F0.applyAsLong(0)/8L, 32L); if (!(ew[2] == c || (lz[2] == 2 && ew[2] + 1 == c) || (c == 0 && ew[2] == 1 && L.applyAsInt(2) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 2, (long) ew[2], c); }
                 if (n > 3) { long c = (F0.applyAsLong(1) + 3L)/4L; if (!(ew[3] == c || (lz[3] == 2 && ew[3] + 1 == c) || (c == 0 && ew[3] == 1 && L.applyAsInt(3) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 3, (long) ew[3], c); }
                 if (n > 4) { long c = F0.applyAsLong(1) * 2L * (F0.applyAsLong(0)/8L); if (!(ew[4] == c || (lz[4] == 2 && ew[4] + 1 == c) || (c == 0 && ew[4] == 1 && L.applyAsInt(4) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 4, (long) ew[4], c); }
+                return null;
+            }
+            if (n >= 6 && n <= 6) {
+                if (n > 0) { long c = 2L; if (L.applyAsInt(0) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 0, (long) L.applyAsInt(0), c); }
+                if (n > 1) { long c = 2L; if (L.applyAsInt(1) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 1, (long) L.applyAsInt(1), c); }
+                if (n > 2) { long c = 4L; if (L.applyAsInt(2) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 2, (long) L.applyAsInt(2), c); }
+                if (n > 3) { long c = F0.applyAsLong(1) * 3L * Math.min(F0.applyAsLong(0)/8L, 32L); if (L.applyAsInt(3) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 3, (long) L.applyAsInt(3), c); }
+                if (n > 4) { long c = (F0.applyAsLong(1) + 3L)/4L; if (L.applyAsInt(4) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 4, (long) L.applyAsInt(4), c); }
+                if (n > 5) { long c = F0.applyAsLong(1) * 2L * (F0.applyAsLong(0)/8L); if (L.applyAsInt(5) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 5, (long) L.applyAsInt(5), c); }
+                if (n > 0 && lz[0] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 0);
+                if (n > 1 && lz[1] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 1);
+                if (n > 2 && lz[2] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 2);
+                if (n > 3) { long c = F0.applyAsLong(1) * 3L * Math.min(F0.applyAsLong(0)/8L, 32L); if (!(ew[3] == c || (lz[3] == 2 && ew[3] + 1 == c) || (c == 0 && ew[3] == 1 && L.applyAsInt(3) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 3, (long) ew[3], c); }
+                if (n > 4) { long c = (F0.applyAsLong(1) + 3L)/4L; if (!(ew[4] == c || (lz[4] == 2 && ew[4] + 1 == c) || (c == 0 && ew[4] == 1 && L.applyAsInt(4) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 4, (long) ew[4], c); }
+                if (n > 5) { long c = F0.applyAsLong(1) * 2L * (F0.applyAsLong(0)/8L); if (!(ew[5] == c || (lz[5] == 2 && ew[5] + 1 == c) || (c == 0 && ew[5] == 1 && L.applyAsInt(5) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 5, (long) ew[5], c); }
                 return null;
             }
             return null;
@@ -763,6 +793,21 @@ final class KeyLabelTable {
                 if (n > 2) { long c = F0.applyAsLong(1) * 3L * Math.min(F0.applyAsLong(0)/8L, 32L); if (!(ew[2] == c || (lz[2] == 2 && ew[2] + 1 == c) || (c == 0 && ew[2] == 1 && L.applyAsInt(2) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 2, (long) ew[2], c); }
                 if (n > 3) { long c = (F0.applyAsLong(1) + 3L)/4L; if (!(ew[3] == c || (lz[3] == 2 && ew[3] + 1 == c) || (c == 0 && ew[3] == 1 && L.applyAsInt(3) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 3, (long) ew[3], c); }
                 if (n > 4) { long c = F0.applyAsLong(1) * 2L * (F0.applyAsLong(0)/8L); if (!(ew[4] == c || (lz[4] == 2 && ew[4] + 1 == c) || (c == 0 && ew[4] == 1 && L.applyAsInt(4) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 4, (long) ew[4], c); }
+                return null;
+            }
+            if (n >= 6 && n <= 6) {
+                if (n > 0) { long c = 2L; if (L.applyAsInt(0) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 0, (long) L.applyAsInt(0), c); }
+                if (n > 1) { long c = 2L; if (L.applyAsInt(1) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 1, (long) L.applyAsInt(1), c); }
+                if (n > 2) { long c = 4L; if (L.applyAsInt(2) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 2, (long) L.applyAsInt(2), c); }
+                if (n > 3) { long c = F0.applyAsLong(1) * 3L * Math.min(F0.applyAsLong(0)/8L, 32L); if (L.applyAsInt(3) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 3, (long) L.applyAsInt(3), c); }
+                if (n > 4) { long c = (F0.applyAsLong(1) + 3L)/4L; if (L.applyAsInt(4) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 4, (long) L.applyAsInt(4), c); }
+                if (n > 5) { long c = F0.applyAsLong(1) * 2L * (F0.applyAsLong(0)/8L); if (L.applyAsInt(5) > c) return String.format("%s: field %d is %d bytes (expected at most %d)", label, 5, (long) L.applyAsInt(5), c); }
+                if (n > 0 && lz[0] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 0);
+                if (n > 1 && lz[1] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 1);
+                if (n > 2 && lz[2] == 1) return String.format("%s: field %d is encoded with a leading zero byte (expected minimal)", label, 2);
+                if (n > 3) { long c = F0.applyAsLong(1) * 3L * Math.min(F0.applyAsLong(0)/8L, 32L); if (!(ew[3] == c || (lz[3] == 2 && ew[3] + 1 == c) || (c == 0 && ew[3] == 1 && L.applyAsInt(3) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 3, (long) ew[3], c); }
+                if (n > 4) { long c = (F0.applyAsLong(1) + 3L)/4L; if (!(ew[4] == c || (lz[4] == 2 && ew[4] + 1 == c) || (c == 0 && ew[4] == 1 && L.applyAsInt(4) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 4, (long) ew[4], c); }
+                if (n > 5) { long c = F0.applyAsLong(1) * 2L * (F0.applyAsLong(0)/8L); if (!(ew[5] == c || (lz[5] == 2 && ew[5] + 1 == c) || (c == 0 && ew[5] == 1 && L.applyAsInt(5) == 0))) return String.format("%s: field %d is encoded in %d bytes (expected exactly %d)", label, 5, (long) ew[5], c); }
                 return null;
             }
             return null;

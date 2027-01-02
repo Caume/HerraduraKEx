@@ -890,7 +890,10 @@ anything relies on it:
 - **Grinding in the shipped code path.**  With a prototype grinding hash spliced in
   at the shipped signer's and verifier's challenge seed (n = 64, R = 4, w = 4), an
   honest signature verifies, a counter without the w zero bits is refused, and the
-  forger's mean cost matches (3/2)^R · 2^w within its 99.9% interval.  Grinding
+  forger's mean cost matches (3/2)^R · 2^w within its 99.9% interval.  Since
+  v26.0.0 the gate runs these checks on the SHIPPED grinding instead (below),
+  and adds one: a different counter that also passes the work is refused,
+  because the challenges follow the counter.  Grinding
   taxes the forger; it does not change soundness, and the forger still forges.
 - **The claim, measured** in the random-oracle model, 6,000 forgeries per cell:
 
@@ -916,10 +919,23 @@ one HFSCX-256-DS call is 14.8 µs and a 219-round signature takes 0.13 s.
 HFSCX-256 is slow enough that w = 16 makes signing about eight times slower for a
 12% smaller signature; w = 8 is cheap but saves only 6%.  Adopting either changes
 the signature format (a counter in the signature, a work check in every verifier,
-`--min-rounds` accounting for w), so it is a MAJOR version and is left as a
-decision (TODO #500).  HPKS-Ring, the long form and ZKBoo/ZKB++ derive their
-challenges the same way, in one shot from one hash of every commitment, so the
-measurement applies to them as well.
+`--min-rounds` accounting for w), so it is a MAJOR version.  HPKS-Ring, the long
+form and ZKBoo/ZKB++ derive their challenges the same way, in one shot from one
+hash of every commitment, so the measurement applies to them as well.
+
+**Adopted at w = 8 (TODO #500, v26.0.0).**  The short form, the long form,
+HPKS-Ring and the HCRED credential signature grind 8 bits and sign at 206 rounds,
+and every CLI verifier's default floor for them is 206 (SPEC.md §11 states the
+construction: work and seed hashes under HFSCX-256-DS tag 0x35, the smallest
+counter, the work checked first).  206 rounds supply
+206 · log2(3/2) = 120.50 bits, 0.50 over the 120 the rounds now owe, and
+`stern_f_multiround_fs.py` / `stern_f_round_count_resolution.py` measure the
+chain at 206.  Measured, C CLI, same host: a short-form PEM goes from 47,519 to
+44,702 B (−5.9%), a long-form (N = 2304) signature from 147,249 to 138,514 DER
+octets.  Left as they were: nl-zkboo / nl-zkbpp, whose relation #493 showed
+invertible, so a faster forgery is not the gap worth closing; the HCRED
+presentation proof (KKW), which keeps its 219 floor; and the 32-bit assembly and
+Arduino demos, which run 4 rounds with no security at those parameters.
 
 ---
 

@@ -8,14 +8,16 @@
 # answered without the witness for two of its three challenges, and under
 # Fiat-Shamir a forger grinds the commitment until the challenge is one of those.
 # A 1-round artifact verified in all four CLIs.  Now `verify` and `cred-verify`
-# refuse fewer than `--min-rounds N` (default 219, the 128-bit count).
+# refuse fewer than `--min-rounds N` (default: the 128-bit count, 219 for ZKBoo and
+# the HCRED proof, 206 for the Stern artifacts, which grind 8 bits; TODO #500).
 #
 # A floor all four ports got wrong the same way would pass every cross-port
 # check (CLAUDE.md, #298), so the subject here is each VERIFIER's own refusal,
 # matched on the floor's own message, with the same artifact accepted at
 # `--min-rounds` equal to its count as the accept-control.  Artifacts are made
 # at low round counts, so the matrix is cheap; the default-flags interop cell
-# (219 rounds both sides) is run once per verifier on the C signer's output.
+# (206 rounds both sides) is run once per verifier on the C signer's output, and so
+# is the Stern floor's boundary: 205 rounds refused, 206 accepted (TODO #500).
 #
 # Also (TODO #390): signatures above 255 rounds, where C and Go used the round
 # index's low byte; see that section below.
@@ -112,8 +114,9 @@ done
 $C cred-prove --in "$TMP/hc.pem" --msg nonce --rounds $R --out "$TMP/proof.pem" 2>/dev/null
 $C cred-issue --our "$TMP/st.pem" --in "$TMP/hc_pub.pem" --rounds $R --out "$TMP/cred.pem" 2>/dev/null
 $C cred-issue --our "$TMP/st.pem" --in "$TMP/hc_pub.pem" --rounds 1 --out "$TMP/cred1.pem" 2>/dev/null
-# Default flags: 219 rounds.
+# Default flags: 206 rounds (TODO #500).  205 is one below the Stern floor.
 $C sign --algo hpks-stern --key "$TMP/st.pem" --in "$TMP/msg.bin" --out "$TMP/st_dflt.pem" 2>/dev/null
+$C sign --algo hpks-stern --key "$TMP/st.pem" --in "$TMP/msg.bin" --rounds 205 --out "$TMP/st205.pem" 2>/dev/null
 
 for v in "${LANGS[@]}"; do
     V=${CLI[$v]}
@@ -140,8 +143,13 @@ for v in "${LANGS[@]}"; do
     # The proof passes at --min-rounds 2; the 1-round credential must not.
     floored "hcred 1-round credential c->$v refused at --min-rounds $R" $V "${pr[@]}" --min-rounds $R \
         --cred "$TMP/cred1.pem" --issuer "$TMP/st_pub.pem"
-    accepts "hpks-stern default flags c->$v (219 rounds)" \
+    accepts "hpks-stern default flags c->$v (206 rounds)" \
         $V verify --algo hpks-stern --pubkey "$TMP/st_pub.pem" --in "$TMP/msg.bin" --sig "$TMP/st_dflt.pem"
+    floored "hpks-stern 205 rounds c->$v refused at the default floor (206)" \
+        $V verify --algo hpks-stern --pubkey "$TMP/st_pub.pem" --in "$TMP/msg.bin" --sig "$TMP/st205.pem"
+    accepts "hpks-stern 205 rounds c->$v at --min-rounds 205 (control)" \
+        $V verify --algo hpks-stern --pubkey "$TMP/st_pub.pem" --in "$TMP/msg.bin" --sig "$TMP/st205.pem" \
+        --min-rounds 205
     for bad in 0 4097; do
         refused "$v verify refuses --min-rounds $bad" \
             $V verify --algo hpks-stern --pubkey "$TMP/st_pub.pem" --in "$TMP/msg.bin" \
@@ -164,11 +172,20 @@ import os, sys
 sys.path.insert(0, os.path.join(sys.argv[1], "src/python"))
 import herradura_cli as H
 S = H._suite_mod
-commits, chals, _resp, n = H._unpack_stern_sig(sys.argv[2])
+commits, chals, _resp, grind, n = H._unpack_stern_sig(sys.argv[2])
 data = S.hfscx_256(open(sys.argv[3], "rb").read())   # sign's default --digest hfscx-256
 msg = S.BitArray(n, int.from_bytes(data[:n // 8].ljust(n // 8, b"\0"), "big"))
+seed = S._stern_hash(n, msg, *[c for t in commits for c in t]).bytes
+# TODO #500: the signer takes the SMALLEST counter whose work hash has 8 zero
+# top bits, and the chain starts at the high n bits of seed(S, g).  Restated
+# here with the work test written out, so a rule all four got wrong shows.
+work = lambda g: S.hfscx_256_ds(0x35, b"\x00" + seed + g.to_bytes(4, "big"))[0] == 0
+if not work(grind) or any(work(g) for g in range(grind)):
+    print("not the smallest working counter: %d" % grind); sys.exit()
+start = S.BitArray(n, int.from_bytes(S.hfscx_256_ds(0x35, b"\x01" + seed + grind.to_bytes(4, "big")),
+                                     "big") >> (256 - n))
 def derive(idx):
-    st = S._stern_hash(n, msg, *[c for t in commits for c in t])
+    st = start
     out = []
     for i in range(len(commits)):
         st = S.nl_fscx_v1(st, S.BitArray(n, idx(i)))
@@ -202,6 +219,46 @@ for v in "${LANGS[@]}"; do
             --pubkey "$TMP/hc_pub.pem" --msg nonce --min-rounds $R \
             --cred "$TMP/cred${RR}_$s.pem" --issuer "$TMP/st_pub.pem"
     done
+done
+
+# ── Pre-v26.0.0 artifacts (TODO #500) ─────────────────────────────────────────
+# A Stern signature, ring signature or HCRED credential without the grinding
+# counter is the pre-v26 layout, and every CLI must refuse it BY NAME -- never
+# read it as some other layout, or fail with a generic count error.  Each is
+# made here from a v26 artifact the same verifier accepts (the controls above),
+# by dropping the counter: DER item 2 (after n, rounds) of the signature and the
+# credential, item 4 (after D) of the ring signature.
+drop_grind() { python3 - "$ROOT" "$1" "$2" "$3" <<'PYEOF'
+import os, sys
+sys.path.insert(0, os.path.join(sys.argv[1], "src/python"))
+import codec as K
+label, der = K.pem_unwrap(open(sys.argv[2]).read())
+vals = K.der_parse_seq(der, label)
+assert len(vals) == 6, "not a v26 artifact: %d items" % len(vals)
+del vals[int(sys.argv[4])]
+open(sys.argv[3], "w").write(K.pem_wrap(label, K.der_seq(*[K.der_int(v) for v in vals])))
+PYEOF
+}
+drop_grind "$TMP/st_dflt.pem" "$TMP/st_old.pem" 2
+drop_grind "$TMP/ring_c.pem" "$TMP/ring_old.pem" 4
+drop_grind "$TMP/cred.pem" "$TMP/cred_old.pem" 2
+named() {     # label, expected "what", then argv
+    local label="$1" what="$2"; shift 2
+    local out rc
+    out=$("$@" 2>&1) && rc=0 || rc=$?
+    if [ "$rc" -ne 0 ] && grep -qF "this $what was made before v26.0.0 and has no grinding counter" <<<"$out"
+    then pass "$label"; else fail "$label: expected the pre-v26 refusal (rc=$rc): $out"; fi
+}
+for v in "${LANGS[@]}"; do
+    V=${CLI[$v]}
+    named "pre-v26 hpks-stern signature refused by name ($v)" "hpks-stern signature" \
+        $V verify --algo hpks-stern --pubkey "$TMP/st_pub.pem" --in "$TMP/msg.bin" --sig "$TMP/st_old.pem"
+    named "pre-v26 HPKS-Ring signature refused by name ($v)" "HPKS-Ring signature" \
+        $V verify --algo hpks-ring --ring "$RING" --in "$TMP/msg.bin" --sig "$TMP/ring_old.pem" \
+        --min-rounds $R
+    named "pre-v26 HCRED credential refused by name ($v)" "HCRED credential" \
+        $V cred-verify --proof "$TMP/proof.pem" --pubkey "$TMP/hc_pub.pem" --msg nonce \
+        --min-rounds $R --cred "$TMP/cred_old.pem" --issuer "$TMP/st_pub.pem"
 done
 
 echo
